@@ -41,7 +41,7 @@ def register(ctx: PluginContext) -> None:
 - 只能依赖 `netlab.plugin_api.v1`，不得导入 `netlab.core.*`；
 - 插件私有数据放 `params`/`data`/`state`，不要改 Node/Edge 核心字段；
 - 工程只锁 `id + version`；缺插件时工程降级打开，节点标为未解析。
-- `capabilities` 取值限定 `compute/method/element/analysis/data_io/panel/template/engine/visual`。
+- `capabilities` 取值限定 `compute/method/element/analysis/data_io/panel/template/engine/visual`；`ctx.register_*` 时由 `PluginFacade` 校验声明，未声明能力立即拒绝。
 
 ## Manifest 字段（plugin.json）
 

@@ -10,7 +10,7 @@
 
 - 在一个界面内完成插件的**扫描、识别、加载、卸载、启用、禁用、重载、配置、依赖检查、权限展示、运行状态、日志与诊断**。
 - 扫描阶段**只读**插件目录与 `plugin.json`，绝不 import 插件代码；只有执行“加载”/“扫描并加载”时才导入插件。
-- 插件是**受信任的进程内 Python 代码**，不是 OS 沙箱；权限页展示声明与风险，不构成强制隔离（最终权限边界仍属待用户裁定事项，见 §8）。
+- 插件是**受信任的进程内 Python 代码**，不是 OS 沙箱；能力声明由 `PluginFacade` 在 `PluginContext.register_*` 时强制校验，权限页展示声明与风险；OS/进程级隔离不强制（最终权限边界仍属待用户裁定事项，见 §8）。
 - 不提供在线市场、自动下载或自动 `pip install`。
 
 ## 2. 入口
@@ -101,7 +101,7 @@ netlab/server_plugin_center/
 - 配置 schema 支持 JSON Schema 子集：`object/array/string/number/integer/boolean/null`，`properties/required/default/enum/min/max/minLength/maxLength/pattern/items/additionalProperties`。
 - 配置保存在插件私有数据目录，不写入插件包；非法配置只报告错误，不覆盖原文件。
 - 权限目录当前包含 `filesystem:plugin_data`、`filesystem:read/write`、`network:none/outbound`、`subprocess:none/spawn`、`clipboard:read/write`、`recorder`、`analysis`。未知权限只产生警告，不判非法（PlotKit 使用 `recorder/analysis`）。
-- **待用户裁定**：插件权限的强制边界（当前为声明式展示，未做 OS/进程级限制）；Runtime 快照的持久化格式。裁定前保持最小只读原则，并在文档中如实标注。
+- **待用户裁定**：插件权限的强制边界（能力声明已由 `PluginFacade` 在注册期强制校验；当前未做 OS/进程级限制）；Runtime 快照的持久化格式。裁定前保持最小只读原则，并在文档中如实标注。
 
 ## 9. 依赖解析
 

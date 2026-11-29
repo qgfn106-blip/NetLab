@@ -7,6 +7,7 @@ import { normalizeCardFields } from "./card_fields.js";
 import { applyGridPayload } from "./grid_prefs.js";
 import { toast } from "./desktop.js";
 import { jsonRequest } from "./net.js";
+import { openPluginCenter } from "./plugin_center.js";
 import { openCacheDialog } from "./cache.js";
 import { SHEET_SIZES, requestDraw } from "./canvas_render.js";
 import { closeMenus } from "./ui_helpers.js";
@@ -137,6 +138,12 @@ function menuDefinition() {
         { sep: true },
         { label: "\u91CD\u65B0\u6253\u5F00\u5F15\u5BFC\u9875", action: () => showGuide(true) },
         { label: "\u81EA\u52A8\u4FDD\u5B58", hint: state.project.autosave ? "\u5F53\u524D\uFF1A\u5F00" : "\u5F53\u524D\uFF1A\u5173", action: () => void saveAutosaveSetting({ autosave_enabled: !state.project.autosave }) }
+      ]
+    },
+    {
+      label: "\u63D2\u4EF6",
+      items: [
+        { label: "\u63D2\u4EF6\u4E2D\u5FC3\u2026", hint: "\u626B\u63CF / \u52A0\u8F7D / \u4F9D\u8D56 / \u6743\u9650 / \u914D\u7F6E / \u8BCA\u65AD", action: () => void openPluginCenter() }
       ]
     },
     {

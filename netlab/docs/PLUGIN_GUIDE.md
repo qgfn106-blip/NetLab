@@ -1,6 +1,6 @@
 # Netlab 插件包指南（R40）
 
-> 最后更新：2026-11-07（补「加载与启用」流程、capabilities 取值与端点清单，以 plugins.py/server.py 为准）
+> 最后更新：2026-11-30（补充 Plugin API v2 原生生命周期、依赖/配置/权限 manifest 字段、插件中心操作与诊断）
 
 每个插件一个子目录：`extensions/plugins/<反向域名 id>/`，目录名必须与
 `plugin.json` 的 `id` 完全一致。
@@ -41,13 +41,65 @@ def register(ctx: PluginContext) -> None:
 - 只能依赖 `netlab.plugin_api.v1`，不得导入 `netlab.core.*`；
 - 插件私有数据放 `params`/`data`/`state`，不要改 Node/Edge 核心字段；
 - 工程只锁 `id + version`；缺插件时工程降级打开，节点标为未解析。
-- `capabilities` 取值限定 `compute/method/element/analysis/data_io/panel/template/engine/visual`（`netlab/core/model/plugins.py:55-65`）。
+- `capabilities` 取值限定 `compute/method/element/analysis/data_io/panel/template/engine/visual`。
 
-## 加载与启用（3.20.1）
+## Manifest 字段（plugin.json）
+
+| 字段 | 必填 | 说明 |
+| --- | --- | --- |
+| `schema` | 是 | 固定 `netlab-plugin/1` |
+| `id` | 是 | 反向域名格式，必须等于目录名 |
+| `name` / `version` | 是 | 显示名与语义化版本（`MAJOR.MINOR[.PATCH][-pre][+build]`） |
+| `plugin_api` | 是 | `1.0` 或 `2.0`（主版本必须匹配） |
+| `netlab` | 是 | 宿主版本范围，如 `>=3.0 <4.0`；严格语法，不支持 `\|\|`、`~=`、通配符 |
+| `entry` | 是 | `模块:函数`，加载时调用该函数并传入 `PluginContext` |
+| `capabilities` | 是 | 非空数组，取值见上 |
+| `dependencies` | 否 | `{"<plugin_id>": "<version range>"}`；缺失/冲突/循环会在依赖页报告 |
+| `permissions` | 否 | 声明式权限列表，插件中心展示风险；不是强制沙箱 |
+| `configuration` / `config_schema` | 否 | JSON Schema 子集，插件中心自动生成配置表单并持久化到私有数据目录 |
+| `author` / `description` | 否 | 展示信息 |
+
+## Plugin API v2：原生生命周期（可选）
+
+当插件需要自己的求解引擎并希望完全掌控编译与运行时，使用 `netlab.plugin_api.v2`：
+
+```python
+from netlab.plugin_api.v2 import PluginCompiledModel, PluginModel, PluginRuntime
+
+
+class MyCompiled(PluginCompiledModel):
+    mode = "my-mode"
+
+
+class MyRuntime(PluginRuntime):
+    def step(self, dt, *, deadline=None): ...
+    def stats(self): return {}
+    def reset(self): ...
+    def zero_time(self): ...
+    def probes(self): return {}
+    def snapshot(self): return {}
+    def restore(self, snapshot): ...
+    def dispose(self): ...
+
+
+class MyModel(PluginModel):
+    def compile(self) -> MyCompiled: ...
+    def create_runtime(self, compiled, *, initial_state=None, block_instances=None, solver_options=None) -> MyRuntime: ...
+```
+
+- 在 manifest 中声明 `plugin_api: "2.0"`，并在 `EngineSpec.factory` 中提供模型工厂；注册期只做**无副作用静态校验**，不会调用 `factory(None)`，函数工厂在首次真实装配时用真实 Scene 校验 `compile/create_runtime`。
+- v1 `EngineSpec`（`build/step/reset/probes/stats`）仍受支持；v2 是加性扩展，不破坏 v1。
+- `PluginRuntime.snapshot()/restore()` 必须返回/接受可序列化 dict；禁止把活引擎对象放进快照。
+
+## 加载与启用（插件中心）
 
 1. 把插件目录放到 `NetlabHome/extensions/plugins/<id>/`（目录名与 `plugin.json` 的 `id` 一致）。
-2. 打开 UI「插件管理」→「扫描插件目录」（`POST /api/plugins/scan`）→ 启用（`POST /api/plugins/{id}/enable`，体 `{enabled: true}`）；改动后「重新加载」（`POST /api/plugins/{id}/reload`）。
-3. 路由以实现为准：仅 `GET /api/plugins`、`GET /api/plugins/{id}`、`POST /api/plugins/scan`、`POST /api/plugins/{id}/enable`、`POST /api/plugins/{id}/reload`；**无** `/disable`、`/open-folder` 路由（`netlab/server.py:658-710`）。
+2. 打开 UI **插件 → 插件中心…**（或模块库工具栏「插件管理」）。
+3. 点击「扫描」只读发现插件；「扫描并加载」会按依赖顺序加载可加载插件。
+4. 在列表或详情页执行加载/卸载/启用/禁用/重载/删除；删除会移入 `.trash`，有依赖者时需确认级联。
+5. 配置、日志、诊断分别在插件详情的对应标签页；所有操作走 `/api/plugins/center` 系列接口（见 [PLUGIN_CENTER.md](PLUGIN_CENTER.md)）。
+
+> 旧 `/api/plugins*` 接口仍保留兼容；新插件与脚本应使用 `/api/plugins/center*`。
 
 ## 官方 PlotKit 插件（D125）
 

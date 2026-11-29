@@ -42,6 +42,7 @@ from .core.model.templates import build_template, template_catalog  # noqa: F401
 from . import vscode_bridge
 from .core.model.plugins import get_plugin_manager
 from .server_plugins import router as plugins_router
+from .server_plugin_center import router as plugin_center_router
 from .server_help import build_router as build_help_router
 from .server_fem import build_router as build_fem_router
 from .server_blocks import build_router as build_blocks_router
@@ -123,6 +124,7 @@ app = FastAPI(
     lifespan=lifespan,
 )
 app.mount("/static", StaticFiles(directory=str(STATIC_DIR)), name="static")
+app.include_router(plugin_center_router)
 app.include_router(plugins_router)
 app.include_router(
     build_help_router(

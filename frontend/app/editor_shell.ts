@@ -26,6 +26,7 @@ import { applyGridPayload, normaliseAngleSet } from './grid_prefs.js';
 import { desktopBridge, isDesktop, callBridge, toast, showBanner, hideBanner } from './desktop.js';
 import { openExportDialog, type ExportChoice, type ExportDestination, type ExportStyle } from './export_dialog.js';
 import { api, jsonRequest, plotkitFrameUrl } from './net.js';
+import { openPluginCenter } from './plugin_center.js';
 import { openCacheDialog, checkCacheQuietly } from './cache.js';
 import { appearancePanelTitle, collectAppearanceTargets, renderAppearancePanel } from './appearance_panel.js';
 import { placeFloatWindow, placeDocWindow, raiseFloatWindow, toggleFloatMaximize, initFloatWindow } from './float.js';
@@ -197,6 +198,12 @@ export function menuDefinition() {
         { sep: true },
         { label: '重新打开引导页', action: () => showGuide(true) },
         { label: '自动保存', hint: state.project.autosave ? '当前：开' : '当前：关', action: () => void saveAutosaveSetting({ autosave_enabled: !state.project.autosave }) },
+      ],
+    },
+    {
+      label: '插件',
+      items: [
+        { label: '插件中心…', hint: '扫描 / 加载 / 依赖 / 权限 / 配置 / 诊断', action: () => void openPluginCenter() },
       ],
     },
     {

@@ -1,6 +1,6 @@
 # 核心接口契约设计冻结（阶段 4 / P1-A）
 
-> 状态：设计规范（`Proposed`，设计冻结草案，待评审）。本文给出**精确的 Python Protocol / ABC 方法签名、参数、返回、异常**，不是概念描述；所有代码块须 `ast.parse` 可解析。本文是目标设计口径，不是当前实现，也不是实施授权。
+> 状态：设计规范（`Proposed`，设计冻结草案，待评审）；其中 `PluginFacade` 已有实现（`netlab/core/model/plugin_facade.py`，2026-11-30），其余仍为目标设计口径。本文给出**精确的 Python Protocol / ABC 方法签名、参数、返回、异常**，不是概念描述；所有代码块须 `ast.parse` 可解析。本文是目标设计口径，不是实施授权。
 > 依据：`NETLAB_V2_PLANNING_REVIEW.md:100-108`（补 6 份文档第 4 份：精确方法签名）、`:132-136`（必须给出可执行 Python Protocol 签名）、`CORE_MODEL_V2.md` §4、`ENGINE_SPI_V2.md` §3。（注：文中引用的内部设计文档 / ADR 已迁 Private-Docs，不重建）
 > 边界：本文代码是**接口草案**，不导入、不注册、不执行；不写生产代码、不改冻结区、不改 FEM。
 
@@ -253,6 +253,12 @@ class PluginFacade(Protocol):
     def write_parameter(self, name: str, value: float) -> None:
         """仅白名单且 writable 的 Parameter；否则抛 ModelValidationError。"""
         ...
+
+
+# 实现现状（2026-11-30）：netlab/core/model/plugin_facade.py 的 PluginFacade
+# 已提供能力声明校验（未声明能力抛 PluginFacadeError）、编译摘要只读、
+# read_probe/read_parameter 与 writable_parameters 白名单写入；
+# 它当前是独立门面，尚未替换 PluginManager 注入给插件的 PluginContext。
 
 
 @runtime_checkable

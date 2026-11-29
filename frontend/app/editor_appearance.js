@@ -1,4 +1,5 @@
 import { ENDPOINTS } from "./endpoints.js";
+import { openPluginCenter } from "./plugin_center.js";
 import { state, ui } from "./state.js";
 import { el, div, button } from "./ui.js";
 import { normalizeCardFields } from "./card_fields.js";
@@ -236,57 +237,7 @@ async function openViewDesigner() {
   }
 }
 async function openPluginManager() {
-  const render = async () => {
-    const response = await jsonRequest(ENDPOINTS.plugins, "GET");
-    if (!response) return;
-    const plugins = response.plugins || [];
-    const list = div("plugin-list");
-    if (!plugins.length) list.appendChild(div("help", "\u5C1A\u672A\u53D1\u73B0\u63D2\u4EF6\u3002\u628A\u63D2\u4EF6\u5305\u653E\u5230 NetlabHome/extensions/plugins/<id>/ \u540E\u70B9\u300C\u626B\u63CF\u300D\u3002"));
-    for (const plugin of plugins) {
-      const row = div("plugin-row");
-      const head = div("plugin-head");
-      head.appendChild(el("b", null, `${plugin.name || plugin.id}  `));
-      head.appendChild(el("span", "plugin-version", `v${plugin.version || "?"}`));
-      head.appendChild(el("span", `plugin-status ${plugin.status || ""}`, plugin.status || "unknown"));
-      row.appendChild(head);
-      row.appendChild(div("help", `${plugin.id} \xB7 API ${plugin.plugin_api} \xB7 ${plugin.description || "\u65E0\u63CF\u8FF0"}`));
-      row.appendChild(div("help", `\u80FD\u529B\uFF1A${(plugin.capabilities || []).join(", ") || "\u2014"}`));
-      if (plugin.error) row.appendChild(div("plugin-error", plugin.error));
-      const actions = div("modal-actions");
-      actions.appendChild(button(plugin.status === "loaded" ? "\u7981\u7528" : "\u542F\u7528", "btn tiny", async () => {
-        await jsonRequest(ENDPOINTS.pluginEnable(plugin.id), "POST", { enabled: plugin.status !== "loaded" });
-        await render();
-      }));
-      actions.appendChild(button("\u91CD\u65B0\u52A0\u8F7D", "btn tiny", async () => {
-        await jsonRequest(ENDPOINTS.pluginReload(plugin.id), "POST", {});
-        await render();
-      }));
-      row.appendChild(actions);
-      list.appendChild(row);
-    }
-    ui.modalCard.replaceChildren();
-    ui.modalCard.append(
-      el("h3", null, "\u63D2\u4EF6\u7BA1\u7406"),
-      div("help", "\u63D2\u4EF6\u662F\u53D7\u4FE1\u4EFB\u7684\u8FDB\u7A0B\u5185 Python \u5305\uFF0C\u4E0D\u662F\u6C99\u7BB1\u3002\u5DE5\u7A0B\u53EA\u5F15\u7528\u63D2\u4EF6 id/version\uFF1B\u7F3A\u5305\u65F6\u5DE5\u7A0B\u4F1A\u964D\u7EA7\u6253\u5F00\u3002"),
-      list
-    );
-    const footer = div("modal-actions");
-    footer.appendChild(button("\u626B\u63CF\u63D2\u4EF6\u76EE\u5F55", "btn", async () => {
-      await jsonRequest(ENDPOINTS.pluginScan, "POST", {});
-      await render();
-    }));
-    footer.appendChild(button("\u5173\u95ED", "btn", () => {
-      ui.modal.classList.add("hidden");
-      ui.modalCard.replaceChildren();
-    }));
-    ui.modalCard.appendChild(footer);
-    ui.modal.classList.remove("hidden");
-  };
-  try {
-    await render();
-  } catch (error) {
-    toast(`\u63D2\u4EF6\u7BA1\u7406\u6253\u5F00\u5931\u8D25\uFF1A${error.message || error}`, "error", 6e3);
-  }
+  await openPluginCenter();
 }
 async function compareBuiltinBlock(spec) {
   try {

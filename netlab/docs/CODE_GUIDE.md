@@ -2,7 +2,7 @@
 
 > 面向**接手这个仓库的工程师**。目标：半天内建立地图，知道“某个功能该改哪个文件”，并能安全地加东西。
 >
-> 本文事实来自当前工作树（**初版 2026-11-07 复核**）。结论后附 `文件:行` 证据；**行号与行数为当时快照，随代码演进会漂移，以实际源码为准**（需要精确行数时以仓库当前源码 `wc -l` 为准）。
+> 本文事实来自当前工作树（**初版 2026-11-07 复核；2026-11-30 补充插件中心与三层执行链**）。结论后附 `文件:行` 证据；**行号与行数为当时快照，随代码演进会漂移，以实际源码为准**（需要精确行数时以仓库当前源码 `wc -l` 为准）。
 >
 > 编码/格式规范（Python black+flake8、前端 TypeScript+esbuild）以 [CODE_STANDARDS.md](CODE_STANDARDS.md) 为唯一 SSOT（决策 D119）。
 >
@@ -112,8 +112,10 @@ NetlabHome/
 | 模块 | 行数 | 职责 |
 | --- | ---: | --- |
 | `scene.py` | 2036 | **`Scene`**：把可序列化的节点/边记录装配成可运行引擎（SignalEngine/CircuitEngine/插件 mode）；`set_algebraic_solver()` 开启 R36 P2/P3 代数环求解；`SignalEngine.probes()` 暴露 `state:<node>:<index>` 状态通道；block 节点 `internal_sim` 参与实例缓存键。 |
-| `plugins.py` | 635 | R40 插件包管理：manifest 校验、依赖拓扑、动态加载/卸载、能力校验、启用状态与 `get_plugin_manager()`。 |
-| `engine_registry.py` | 55 | R40 插件引擎注册表：新 mode 的 `EngineSpec` 与 `create_engine()`；拒绝覆盖内置三模式。 |
+| `plugins.py` | 750 | 插件包管理：manifest 校验、严格 semver 依赖拓扑、动态加载/卸载、能力校验、启用状态、`unload/forget` 与 `get_plugin_manager()`。 |
+| `engine_registry.py` | 375 | 插件引擎注册表：`EngineSpec`/v2 原生生命周期、无副作用注册校验、`create_engine(..., plan=)`、`engine_registry_scope()`；拒绝覆盖内置三模式。 |
+| `semver.py` | 125 | 严格语义化版本与范围解析（支持 prerelease；拒绝 `||`、`~=`、通配符等未支持语法）。 |
+| `plugin_facade.py` | 140 | 插件能力门面：能力声明校验、编译摘要只读、探针读取、参数白名单写入。 |
 | `ui_profile.py` | 109 | R40 `netlab-ui/1`：主题令牌、布局、simple/professional 模式归一化（令牌→CSS 变量，不执行插件 HTML/CSS/JS）。 |
 | `templates.py` | 1447 | 内置模板（16 个：信号链、控制环、RC/RLC、运放、三极管……）与 `SIM_PRESETS`。 |
 | `project.py` | 981 | `.netlab` 工程文件的构建、校验、迁移（v5→v6）、checksum、原子保存/加载、`plugins` 锁段。 |
@@ -154,11 +156,26 @@ NetlabHome/
 
 > 桌面壳现状：`netlab/desktop/__init__.py` 的 docstring 仍写着 PySide6/QtWebEngine，但 `__main__.py:15` 实际导入的是 `webview_app.main`（pywebview）。Qt 原生界面已于 2026-11-02 备份到分支后删除。读代码以 `webview_app.py` / `webview_bridge.py` 为准。
 
-### 2.4.1 插件 API（`netlab/plugin_api/v1/`）
+### 2.4.1 插件 API（`netlab/plugin_api/v1/`、`v2/`）
 
 | 文件 | 行数 | 职责 |
 | --- | ---: | --- |
-| `__init__.py` | 226 | 稳定插件门面：规格 dataclass、`EngineProtocol`、`PluginContext.register_*`；插件只允许依赖此模块。 |
+| `v1/__init__.py` | 226 | 稳定插件门面：规格 dataclass、`EngineProtocol`、`PluginContext.register_*`、`RuntimeSnapshot`；插件只允许依赖此模块。 |
+| `v2/__init__.py` | 147 | 可选原生生命周期：`PluginModel.compile()` / `create_runtime()`、`PluginCompiledModel`、`PluginRuntime`；v1 保持兼容。 |
+
+### 2.4.2 插件中心（`netlab/plugin_center/`、`netlab/server_plugin_center/`）
+
+| 文件 | 行数 | 职责 |
+| --- | ---: | --- |
+| `netlab/plugin_center/scanner.py` | — | 只读扫描插件目录、manifest 校验、重复 id 检测；绝不 import 插件。 |
+| `netlab/plugin_center/dependencies.py` | — | 依赖图、拓扑顺序、缺失/版本冲突/循环检测。 |
+| `netlab/plugin_center/configuration.py` | — | JSON Schema 子集校验与 `config.json` 持久化。 |
+| `netlab/plugin_center/permissions.py` | — | 权限目录与声明式风险展示。 |
+| `netlab/plugin_center/diagnostics.py` | — | 环境检查、插件检查、日志环形缓冲。 |
+| `netlab/plugin_center/service.py` | 326 | `PluginCenterService`：聚合扫描、依赖、配置、权限、诊断与 `PluginManager` 生命周期。 |
+| `netlab/server_plugin_center/__init__.py` | 154 | `/api/plugins/center` 路由（总览/扫描/详情/加载/卸载/启停/重载/删除/配置/日志/诊断）。 |
+
+详见 [PLUGIN_CENTER.md](PLUGIN_CENTER.md)。
 
 ### 2.5 前端
 
@@ -166,7 +183,8 @@ NetlabHome/
 | --- | ---: | --- |
 | `frontend/app.ts`（源）/ `app.js`（esbuild 产物） | 15634 / 14119 | 全部前端逻辑：API 封装、画布、面板渲染、实时轮询、图表绘制、相图播放条、CSV/A-B-C-D 导出、PlotKit 发送、块行为/结构对比、插件管理/视图设计。 |
 | `frontend/index.html` | 689 | 单页骨架：各 `tab-pane` 容器与脚本入口。 |
-| `frontend/style.css` | 2280 | 全部样式（含主题变量）。 |
+| `frontend/style.css` | 2605 | 全部样式（含主题变量与插件中心布局）。 |
+| `frontend/app/plugin_center.ts` | 799 | 插件中心界面：总览、搜索筛选、列表操作、九标签详情、依赖图、配置表单、日志与诊断。 |
 | `frontend/desktop-shim.ts`（源）/ `.js`（产物） | 376 / 308 | 桌面模式下把 Promise 风格原生桥映射成 QWebChannel 风格。 |
 
 ---

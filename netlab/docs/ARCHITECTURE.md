@@ -486,6 +486,20 @@ Pydantic 模型全部 `extra="forbid"`，未知字段直接 422；`NodeUpdate` /
 | 运行时 | `Node` / `Connection` / `CircuitElement` | 引擎内部（按 name） | 每步计算，持有闭包与数值状态 |
 | 传输 | `dict` | JSON | 前后端契约 |
 
+#### 7.1.1 Model / CompiledModel / Runtime 三层执行对象（2026-11-29 起）
+
+`Scene` 仍是可编辑的持久记录容器；执行链上新增三个职责严格分离的对象（`netlab/core/model/model.py`、`compiled_model.py`、`runtime.py`）：
+
+| 层 | 类型 | 是否可变 | 职责 |
+| --- | --- | --- | --- |
+| 静态模型 | `Model`（frozen dataclass） | 否 | 从 `Scene` 提取与运行态无关的拓扑、参数、指纹；不含 UI、Runtime 状态与输入 |
+| 编译产物 | `CompiledModel`（frozen dataclass） | 否 | 拓扑顺序、邻接表、组件执行描述、自由度布局、方程结构、装配计划、编译器版本、模型指纹与诊断；可复现、可缓存 |
+| 运行时 | `Runtime` | 是 | 独立 `Scene`、克隆的 block 实例、组件状态、时钟、引擎；只从编译产物创建，不共享源 Scene 的可变记录 |
+
+- `Runtime.__init__` 把 `CompiledModel.execution_payload()` 装入**新的**独立 `Scene`，并把 `CompiledModel` 作为 `plan` 传给引擎；`SignalEngine` / `CircuitEngine` 按 `plan.order` 装配，计划与场景节点集合不一致时抛 `ComputeError`。
+- `CompiledModel._topological_order` 忽略禁用边和延迟边（延迟边只影响求值时序，不构成拓扑依赖）；circuit 模式由 MNA 处理物理闭环，不误报代数环。
+- 快照契约统一为可序列化 dict：`scene-checkpoint/1.0` 与 `plugin-runtime-snapshot/1.0` 均含 `mode/model_fingerprint/scene_fingerprint/state/checksum`，不含活引擎对象。
+
 **id 与 name 的分工**：
 
 - `id` 是 12 位十六进制（导入时可用 `[0-9a-fA-F-]{1,40}`），用于 CRUD 与 UI 选择，永不变。
@@ -646,13 +660,17 @@ TEMPLATES["my_template"] = {...}           # templates：直接写 dict
 
 注意：`Scene.load_payload` **忽略 `sim`**；`Simulation.load_scene` 在场景装好后读取 `payload["sim"]` 并 `apply_config`。两段逻辑分开，模板可以只描述拓扑。
 
-### 8.6 插件包与全栈扩展（首版已实现）
+### 8.6 插件包与全栈扩展（Plugin API v1/v2 + 插件中心已实现）
 
-四个注册表仍是内置扩展骨架；面向用户的可分发扩展升级为 **plugin package + `netlab.plugin_api.v1`**：
+四个注册表仍是内置扩展骨架；面向用户的可分发扩展升级为 **plugin package + `netlab.plugin_api.v1`/`v2`**：
+
+- `netlab.plugin_api.v2` 提供可选的原生生命周期（`PluginModel.compile()` / `create_runtime()`、`PluginCompiledModel`、`PluginRuntime`），v1 保持兼容；
+- 插件中心（`netlab/plugin_center`、`netlab/server_plugin_center`、`frontend/app/plugin_center.ts`）提供扫描/加载/卸载/启用/禁用/重载/配置/依赖/权限/状态/日志/诊断，详见 [PLUGIN_CENTER.md](PLUGIN_CENTER.md)。
 
 - 插件通过 `plugin.json` 声明 id、版本、API、能力、依赖、入口；
 - compute/method/element/analysis/data-format/template/panel 全部走稳定门面；
-- 自定义求解引擎只能注册为新 mode，`EngineProtocol` 固定为 `build/step/reset/probes/stats`；
+- 自定义求解引擎只能注册为新 mode；v1 `EngineProtocol` 为 `build/step/reset/probes/stats`，v2 原生生命周期为 `compile/create_runtime`；
+- `engine_registry_scope()` 提供项目/测试级注册表作用域，`PluginFacade` 实现能力声明校验与参数白名单；
 - `NodeRecord`/`EdgeRecord` 核心字段不变，插件私有持久化数据只进 `ext[plugin_id]`；
 - 工程 `format_version` 已升 7（`format_version = 7`），新增 `plugins` 锁段；缺插件时降级打开并标“未解析”；
 - UI 增加简洁画布与视图内设计，配置存为 `netlab-ui/1` profile。

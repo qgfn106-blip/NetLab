@@ -130,6 +130,45 @@ def _function_level_import_modules(path: str) -> set[str]:
     return mods
 
 
+# ---- N-10: 模块顶层 compute 依赖的静态约束（Import / ImportFrom、绝对与相对）----
+_CORE_LAYER_MODULES = (
+    "model.py",
+    "compiled_model.py",
+    "runtime.py",
+    "graph.py",
+    "project.py",
+    "networks.py",
+    "workspace.py",
+    "scene.py",
+    "scene_edit.py",
+    "scene_io.py",
+)
+
+
+def _module_body_imported_modules(path: str) -> set[str]:
+    """返回模块顶层 import 的模块名（同时覆盖 ImportFrom/Import 与相对导入）。"""
+    tree = ast.parse(Path(path).read_text(encoding="utf-8"))
+    mods: set[str] = set()
+    for node in tree.body:
+        if isinstance(node, ast.ImportFrom):
+            if node.module:
+                mods.add(node.module)
+            else:
+                for alias in node.names:
+                    mods.add(alias.name)
+        elif isinstance(node, ast.Import):
+            for alias in node.names:
+                mods.add(alias.name)
+    return mods
+
+
+def test_n10_core_layer_has_no_top_level_compute_imports() -> None:
+    for filename in _CORE_LAYER_MODULES:
+        mods = _module_body_imported_modules(f"netlab/core/model/{filename}")
+        offenders = sorted(m for m in mods if "compute" in m.split("."))
+        assert not offenders, f"{filename} 顶层仍有 compute 依赖: {offenders}"
+
+
 def test_r4a_used_symbols_imported_lazily() -> None:
     # 被使用的 compute 符号必须在函数体内 lazy import（顶层不得有）
     expect = {

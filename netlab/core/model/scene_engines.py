@@ -238,8 +238,30 @@ def _runtime_pilot_mode() -> str:
     return value
 
 
+def _validated_plan_order(scene: "Scene", plan: Any) -> tuple[str, ...]:
+    """取 CompiledModel.order 并校验它与场景节点集合一致。
+
+    Runtime 会把编译产物直接传入；若计划与场景不匹配，说明编译产物被篡改
+    或 Runtime 装错了 payload，必须立即失败而不是静默重排。
+    """
+    if plan is None:
+        return tuple(scene.nodes)
+    order = tuple(getattr(plan, "order", ()) or ())
+    if not order:
+        return tuple(scene.nodes)
+    known = set(scene.nodes)
+    if set(order) != known:
+        missing = sorted(known - set(order))
+        extra = sorted(set(order) - known)
+        raise ComputeError(
+            f"编译计划与场景节点不一致：缺少 {missing[:3]}，多出 {extra[:3]}"
+        )
+    return order
+
+
 class SignalEngine(_Engine):
-    def __init__(self, scene: "Scene") -> None:
+    def __init__(self, scene: "Scene", *, plan: Any = None) -> None:
+        self.execution_plan = plan
         self.network = Network(
             solve_algebraic=bool(getattr(scene, "solve_algebraic", False)),
             clock=scene.clock,
@@ -252,7 +274,8 @@ class SignalEngine(_Engine):
         self.block_buffers: dict[str, dict[str, dict[str, Any]]] = {}
         #: N-36：最近一步开始前的功能块快照，供超时回滚复用。
         self._last_block_snapshots: dict[str, Any] = {}
-        for record in scene.nodes.values():
+        for node_id in _validated_plan_order(scene, plan):
+            record = scene.nodes[node_id]
             try:
                 _spec, params, handler = prepare_compute(record.kind, record.params)
             except Exception as exc:
@@ -617,9 +640,10 @@ class SignalEngine(_Engine):
 
 
 class CircuitEngine(_Engine):
-    def __init__(self, scene: "Scene") -> None:
+    def __init__(self, scene: "Scene", *, plan: Any = None) -> None:
         from ..compute.nodal import CircuitNode, CircuitSolver, create_element, create_element_from_pins
         self.scene = scene
+        self.execution_plan = plan
         # R24/D51：电路模块按"电气直连"展开——模块引脚与内部端口网络合并，
         # 内部器件进父矩阵。没有模块时 extra_* 为空，行为与之前完全一致。
         from ..compute.circuit_modules import flatten_circuit
@@ -635,10 +659,15 @@ class CircuitEngine(_Engine):
             for record_id, record in all_nodes.items()
             if isinstance(getattr(record, "data", None), dict)
         }
+        plan_order = _validated_plan_order(scene, plan)
+        ordered_ids = [node_id for node_id in plan_order if node_id in all_nodes]
+        ordered_ids.extend(
+            node_id for node_id in all_nodes if node_id not in set(ordered_ids)
+        )
         net_records = {
-            record.id: record
-            for record in all_nodes.values()
-            if record.kind in ("node", "ground")
+            node_id: all_nodes[node_id]
+            for node_id in ordered_ids
+            if all_nodes[node_id].kind in ("node", "ground")
         }
         parent = {node_id: node_id for node_id in net_records}
 

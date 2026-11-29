@@ -72,6 +72,17 @@
     "/api/plugins",
     "/api/plugins/:param/enable",
     "/api/plugins/:param/reload",
+    "/api/plugins/center",
+    "/api/plugins/center/:param",
+    "/api/plugins/center/:param/config",
+    "/api/plugins/center/:param/diagnostics",
+    "/api/plugins/center/:param/enable",
+    "/api/plugins/center/:param/load",
+    "/api/plugins/center/:param/reload",
+    "/api/plugins/center/:param/unload",
+    "/api/plugins/center/diagnostics",
+    "/api/plugins/center/logs",
+    "/api/plugins/center/scan",
     "/api/plugins/scan",
     "/api/positions",
     "/api/precompute/progress",
@@ -385,19 +396,63 @@
       "path": "/api/plotkit/precompute"
     },
     {
-      "method": "GET",
+      "method": "*",
       "path": "/api/plugins"
     },
     {
-      "method": "POST",
+      "method": "*",
       "path": "/api/plugins/:param/enable"
     },
     {
-      "method": "POST",
+      "method": "*",
       "path": "/api/plugins/:param/reload"
     },
     {
+      "method": "GET",
+      "path": "/api/plugins/center"
+    },
+    {
+      "method": "GET",
+      "path": "/api/plugins/center/:param"
+    },
+    {
+      "method": "PUT",
+      "path": "/api/plugins/center/:param/config"
+    },
+    {
+      "method": "*",
+      "path": "/api/plugins/center/:param/diagnostics"
+    },
+    {
+      "method": "*",
+      "path": "/api/plugins/center/:param/enable"
+    },
+    {
+      "method": "*",
+      "path": "/api/plugins/center/:param/load"
+    },
+    {
+      "method": "*",
+      "path": "/api/plugins/center/:param/reload"
+    },
+    {
+      "method": "*",
+      "path": "/api/plugins/center/:param/unload"
+    },
+    {
+      "method": "GET",
+      "path": "/api/plugins/center/diagnostics"
+    },
+    {
+      "method": "*",
+      "path": "/api/plugins/center/logs"
+    },
+    {
       "method": "POST",
+      "path": "/api/plugins/center/scan"
+    },
+    {
+      "method": "*",
       "path": "/api/plugins/scan"
     },
     {

@@ -14,7 +14,7 @@ from netlab.core.compute.math_accel.ordering_eval import (
     matrix_from_project,
 )
 
-PROJECT_ROOT = Path(__file__).resolve().parents[2]
+PROJECT_ROOT = Path(__file__).resolve().parent / "fixtures" / "projects"
 
 
 def _tridiagonal(n: int = 40) -> sparse.csc_matrix:
@@ -25,7 +25,7 @@ def _tridiagonal(n: int = 40) -> sparse.csc_matrix:
 
 def test_matrix_from_project_real_circuit() -> None:
     matrix, meta = matrix_from_project(
-        PROJECT_ROOT / "MyProject" / "grid_inverter_switch.netlab"
+        PROJECT_ROOT / "grid_inverter_switch.netlab"
     )
     assert matrix.shape[0] == matrix.shape[1] > 0
     assert matrix.nnz > 0

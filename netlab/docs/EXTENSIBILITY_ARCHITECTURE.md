@@ -1,12 +1,17 @@
-# Netlab 全栈扩展架构（Plugin API v1）
+# Netlab 全栈扩展架构（Plugin API v1/v2）
 
-> 最后更新：2026-11-07（§6.8/§8.1/§8.2/§8.3/§9.1 以 3.20.1 代码校正：PanelSpec/VisualSpec 字段、netlab-ui/1 严格白名单、工程 ui 段旧键、实现现状标注）
-> 状态：设计规范
+> 最后更新：2026-11-30（补充 Plugin API v2 原生生命周期、严格 semver、引擎注册作用域、PluginFacade 与插件中心实现现状）
+> 状态：设计规范（本文仍有前瞻性设计；实现现状见 §10.4、§11.1 与 [PLUGIN_CENTER.md](PLUGIN_CENTER.md)）
 > 决策记录：ADR 已迁 Private-Docs，不重建。
 > 迁移指南：[EXTENDING.md](EXTENDING.md)（现有内置扩展方式）
 > 术语：[GLOSSARY.md](GLOSSARY.md)
 
 本文定义 Netlab 的插件化扩展边界：**节点与连接仍是唯一的数据图结构**，插件只扩展种类、算法、数据和表现。本文是设计规范；首版实现已完成（2026-11-06，§7.74），后续按 §14 迭代。
+
+> **实现现状（2026-11-30）**：
+> - `netlab.plugin_api.v2` 提供可选的原生生命周期（`PluginModel.compile()` / `create_runtime()`、`PluginCompiledModel`、`PluginRuntime`）；v1 `EngineSpec` 与适配器保持兼容。详见 [ENGINE_SPI_V2.md](ENGINE_SPI_V2.md)。
+> - 插件中心已作为正式应用功能落地（`netlab/plugin_center`、`netlab/server_plugin_center`、`frontend/app/plugin_center.ts`），详见 [PLUGIN_CENTER.md](PLUGIN_CENTER.md)。
+> - 版本范围使用 `netlab/core/semver.py` 的严格语义化版本解析；`engine_registry_scope()` 提供项目/测试级注册表作用域；`PluginFacade` 实现能力声明校验、编译摘要只读与参数白名单写入。
 
 ---
 
@@ -670,13 +675,17 @@ class VisualSpec:                # netlab/plugin_api/v1/__init__.py:118
 
 所有请求沿用现有 `extra="forbid"` 与统一错误体；管理页不执行插件代码以外的任意输入。
 
+### 10.4 实现现状（2026-11-30）
+
+插件中心已按本节的意图实现并扩展为完整管理功能，使用新的 `/api/plugins/center` 系列接口（总览、扫描、详情九区、加载/卸载/启用/重载/删除、配置读写、日志、诊断）；旧的 `/api/plugins` 接口保留兼容。入口为顶部菜单 **插件 → 插件中心…** 与模块库工具栏 **插件管理**。详见 [PLUGIN_CENTER.md](PLUGIN_CENTER.md)。
+
 ---
 
 ## 11. 兼容性
 
 ### 11.1 版本规则
 
-- `plugin_api`: `1.0`；同主版本兼容，主版本升级需迁移。
+- `plugin_api`: `1.0` 为基线；`2.0` 为加性扩展（可选原生生命周期），同主版本兼容，主版本升级需迁移。
 - `netlab`: Python 包语义化版本；插件 manifest 声明范围。
 - `schema`: `netlab-plugin/1`；manifest 结构变化时升版本。
 - `ui schema`: `netlab-ui/1`。
@@ -689,7 +698,7 @@ class VisualSpec:                # netlab/plugin_api/v1/__init__.py:118
 
 ### 11.3 与内置注册表
 
-- 内置 `COMPUTE_SPECS` 等仍是核心；插件注册到独立 `PLUGIN_REGISTRY`，catalog 合并输出。
+- 内置 `COMPUTE_SPECS` 等仍是核心；插件注册项经 `_qualify` 加 `<plugin_id>.` 前缀后写入对应注册表（`COMPUTE_SPECS`/`METHOD_SPECS`/`ELEMENT_SPECS`/analysis/engine 等），catalog 合并输出；实现上不存在独立的 `PLUGIN_REGISTRY`。
 - 插件 kind 不得与内置 kind 同名；加载时先校验后注册。
 - 插件被禁用后，其 kind 从 catalog 消失；已有工程引用进入未解析。
 

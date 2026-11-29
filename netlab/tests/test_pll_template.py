@@ -9,7 +9,7 @@ from netlab.core.model.project import load_project, project_scene_payload
 
 
 def test_pll_template_project_loads_and_locks() -> None:
-    path = Path(__file__).resolve().parents[2] / "MyProject" / "pll_template.netlab"
+    path = Path(__file__).resolve().parent / "fixtures" / "projects" / "pll_template.netlab"
     project = load_project(path)
     assert project["metadata"]["r31"] == "P11-03"
     network = project["networks"][0]

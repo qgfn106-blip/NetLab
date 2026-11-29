@@ -91,12 +91,17 @@ class Model:
         )
 
     def _fingerprint_payload(self) -> dict[str, Any]:
+        """计算身份指纹：只含影响数值/拓扑/求解的字段，不含表现层。
+
+        position/size/appearance（节点）与 route/waypoints/anchors/layout/
+        appearance（连接）只影响画布呈现，修改它们不应触发编译缓存失效。
+        """
         return {
             "mode": self.mode,
             "integration": self.integration,
             "solve_algebraic": self.solve_algebraic,
-            "nodes": [node.to_model_fields() for node in self.nodes],
-            "edges": [edge.to_model_fields() for edge in self.edges],
+            "nodes": [node.to_fingerprint_fields() for node in self.nodes],
+            "edges": [edge.to_fingerprint_fields() for edge in self.edges],
             "blocks": deep_thaw(self.blocks),
         }
 

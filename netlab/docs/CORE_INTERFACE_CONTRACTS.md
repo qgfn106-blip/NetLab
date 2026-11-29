@@ -258,7 +258,9 @@ class PluginFacade(Protocol):
 # 实现现状（2026-11-30）：netlab/core/model/plugin_facade.py 的 PluginFacade
 # 已提供能力声明校验（未声明能力抛 PluginFacadeError）、编译摘要只读、
 # read_probe/read_parameter 与 writable_parameters 白名单写入；
-# 它当前是独立门面，尚未替换 PluginManager 注入给插件的 PluginContext。
+# 已接入 PluginManager._load_record：注入的 PluginContext 在 register_* 时经 PluginFacade
+# 校验能力声明（未声明立即拒绝），注册项仍由 Manager 原子落表；OS 级文件/网络/子进程
+# 权限不在门面边界内，需等待权限安全边界决策。
 
 
 @runtime_checkable

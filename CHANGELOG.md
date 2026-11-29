@@ -11,7 +11,7 @@ Keep a Changelog, and versions follow the package metadata in
 - 三层模型架构：新增 `Model` / `CompiledModel` / `Runtime` 分层与 `EngineAssembly`；编译产物不可变，Runtime 使用独立场景与组件运行态注册表，快照携带校验和并支持恢复组件状态；插件模式继续兼容 `step(dt)` 旧接口，Runtime 之间拷贝块实例以保证状态隔离。
 - 应用内插件中心：新增 `netlab.plugin_center`（扫描/Manifest 校验/依赖解析/权限说明/配置/诊断/生命周期服务）与 `/api/plugins/center` API，前端提供总览、列表、详情九标签、依赖图、权限、配置、运行状态、日志与诊断；入口为“插件→插件中心…”和模块库“插件管理”。
 - Plugin API v2：可选 native lifecycle（`PluginModel.compile/create_runtime`、`PluginCompiledModel`、`PluginRuntime`），v1 `EngineSpec` 与适配器保持兼容。
-- 新增 `netlab/core/semver.py`（严格语义化版本与范围、prerelease 比较）、`engine_registry_scope()` 注册表作用域和 `PluginFacade` 门面。
+- 新增 `netlab/core/semver.py`（严格语义化版本与范围、prerelease 比较）、`engine_registry_scope()` 注册表作用域和 `PluginFacade` 门面；`PluginContext.register_*` 经门面在注册期强制校验 manifest 能力声明。
 
 ### Changed
 

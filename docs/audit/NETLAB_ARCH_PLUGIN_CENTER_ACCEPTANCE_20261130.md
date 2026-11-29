@@ -17,11 +17,11 @@
 
 ## 1. 总体结论
 
-本轮完成了七项目标中的 5 项完整闭环、2 项部分闭环：
+本轮完成了七项目标中的 6 项完整闭环、1 项部分闭环（目标 1 因 N-07 项目级注册表容器化未接入）：
 
 | # | 目标 | 结论 |
 |---|---|---|
-| 1 | 修复已发现架构问题 | **部分实现**：N-01～N-06、N-09～N-12 已修复；N-07/N-08 为部分实现；N-13 不成立 |
+| 1 | 修复已发现架构问题 | **部分实现**：N-01～N-06、N-08～N-12 已修复；N-07 为部分实现；N-13 不成立 |
 | 2 | Model / CompiledModel / Runtime 真正职责分离 | **已实现通过**：九项证明全部有测试，见 §4 |
 | 3 | Plugin SPI V2 生命周期完善 | **已实现通过**：v2 native lifecycle + v1 兼容 + 无副作用注册校验，见 §5 |
 | 4 | 应用内建完整插件管理中心 | **已实现通过（权限执行除外）**：扫描/识别/加载/卸载/启用/禁用/配置/依赖/权限/状态/诊断全部有真实后端与 UI；权限执行待授权 |
@@ -29,7 +29,7 @@
 | 6 | 修正与代码不一致的全部文档 | **已实现通过**：见 §8 文档清单与 `docs/audit/NETLAB_REMEDIATION_TRACKER.md` 追加批次说明 |
 | 7 | 统一严格验收 | **已实现通过**：本报告 §4–§7 提供测试与运行证据，未通过/部分/待授权项均如实列出 |
 
-**关键限制**：插件仍是受信任的进程内 Python 代码，不是 OS 沙箱；插件权限声明当前只做展示与告警，不阻断能力，最终权限安全边界属于用户保留决策，未获授权前不实施强制拦截。
+**关键限制**：插件仍是受信任的进程内 Python 代码，不是 OS 沙箱；`PluginFacade` 已接入 `PluginContext`，在注册时校验能力声明并限制参数白名单，但不拦截文件/网络/子进程等 OS 级能力；最终权限安全边界属于用户保留决策，未获授权前不实施强制拦截。
 
 ## 2. 架构问题复核（N-01～N-13）
 
@@ -42,7 +42,7 @@
 | N-05 | 计算指纹混入表现层 position/size/appearance/route/waypoints | 增加 `to_fingerprint_fields()`，仅计算字段参与指纹；完整序列化保留表现层 | 已实现通过 | `netlab/core/model/instance_model.py`、`netlab/core/model/model.py:_fingerprint_payload`；`test_model_fingerprint_ignores_presentation_only_fields` |
 | N-06 | 拓扑排序未区分延迟边/禁用边/物理闭环 | 拓扑依赖跳过禁用边与延迟边；邻接表仅收启用边；circuit 模式按声明序交给 MNA，不再误报物理环 | 已实现通过 | `netlab/core/model/compiled_model.py:_topological_order`；`test_compiled_order_ignores_delayed_and_disabled_edges`、`test_circuit_physical_loop_is_not_reported_as_topology_cycle` |
 | N-07 | 注册表作用域 | 新增 `engine_registry_scope(inherit=False)` 上下文管理器，支持项目/测试隔离注册；主程序默认仍为进程级全局注册表 | **部分实现** | `netlab/core/model/engine_registry.py`；`test_engine_registry_scope.py`（3 passed） |
-| N-08 | PluginFacade 权限边界 | 新增 `netlab/core/model/plugin_facade.py`：能力声明校验、编译摘要只读、探针/参数白名单写入；尚未替换 PluginManager 注入的 PluginContext；权限强制拦截待授权 | **部分实现 + 待授权** | `netlab/tests/test_plugin_facade.py`（5 passed）；`netlab/docs/CORE_INTERFACE_CONTRACTS.md` 实现现状注记 |
+| N-08 | PluginFacade 权限边界 | 新增 `netlab/core/model/plugin_facade.py`：能力声明校验、编译摘要只读、探针/参数白名单写入；已接入 `PluginManager._load_record` 注入的 `PluginContext`，注册时立即拦截未声明能力；OS 级文件/网络/子进程权限仍待授权 | **已实现通过（门面）；OS 级权限待授权** | `netlab/tests/test_plugin_facade.py`（5 passed）、`test_plugin_manager.py::test_plugin_context_enforces_manifest_capabilities`；`netlab/docs/CORE_INTERFACE_CONTRACTS.md` 实现现状注记 |
 | N-09 | 版本解析过松 | 新增严格 `netlab/core/semver.py`：完整 SemVer、prerelease 比较、严格范围；拒绝 `||`、`~=`、通配符、尾随垃圾 | 已实现通过 | `test_semver.py`；`test_plugin_manager.py` 回归 |
 | N-10 | AST 导入约束 | 扩展 `test_b3_import_boundaries.py`，覆盖 `ast.Import`/`ImportFrom`，校验核心层模块顶层无 compute 导入 | 已实现通过 | `netlab/tests/test_b3_import_boundaries.py` |
 | N-11 | 文档过期 | 更新 `NETLAB_REMEDIATION_TRACKER.md`、`ARCHITECTURE.md`、`CODE_GUIDE.md`、`UI_SPEC.md`、`EXTENSIBILITY_ARCHITECTURE.md`、`PLUGIN_GUIDE.md`、`CORE_INTERFACE_CONTRACTS.md`、`CHANGELOG.md`；新增 `PLUGIN_CENTER.md` | 已实现通过 | 见 §8 |
@@ -124,8 +124,8 @@
 
 `python -m pytest netlab/tests -q --tb=short`：
 
-- 最终全量：**1795 passed, 1 skipped, 8 warnings in 329.32s**（exit 0，2026-11-30，包含新增 `test_plugin_center_api.py`）。
-- 基线全量（新增 API 测试前）：1793 passed, 1 skipped。
+- 最终全量：**1796 passed, 1 skipped, 8 warnings in 319.70s**（exit 0，2026-11-30，包含新增 `test_plugin_center_api.py` 与 `test_plugin_context_enforces_manifest_capabilities`）。
+- 基线全量（新增插件中心测试前）：1793 passed, 1 skipped。
 - 唯一 skip 为 `test_gui_smoke.py:130` 的 opt-in GUI smoke，按设计默认跳过；浏览器人工交互验收另见 §6 限制。
 
 ### 7.2 定向回归
@@ -170,11 +170,11 @@
 
 ## 9. 待用户裁定与已知限制
 
-1. **插件权限安全边界最终设计**：`PENDING_USER_AUTHORIZATION`。当前 `PluginManager` 使用受信任进程内 `PluginContext`；`PluginFacade` 提供能力声明校验与只读编译摘要，但未强制拦截文件/网络/子进程能力；`netlab/plugin_center/permissions.py` 仅展示与告警。
+1. **插件权限安全边界最终设计**：`PENDING_USER_AUTHORIZATION`。当前 `PluginManager` 使用受信任进程内 `PluginContext`；`PluginFacade` 已强制能力声明与参数白名单，但不拦截文件/网络/子进程等 OS 级能力；`netlab/plugin_center/permissions.py` 仅展示与告警。
 2. **Runtime 快照持久化格式**：`PENDING_USER_AUTHORIZATION`。已实现 `scene-checkpoint/1.0` 与 `plugin-runtime-snapshot/1.0` 的可序列化格式与校验和，但磁盘持久化位置、保留策略、跨版本迁移未获授权。
 3. **插件 API 兼容窗口/破坏性升级政策**：此前已裁定保留 v0–v7；v2 只做加性扩展。
 4. **N-07 完整项目级注册表容器化**：`engine_registry_scope()` 已提供隔离机制，但主程序默认仍为进程级全局注册表；若要求每个项目自动隔离，需另行改造 Project 生命周期。
-5. **N-08 权限边界接线**：`PluginFacade` 尚未替换 `PluginContext`；强制权限拦截需先完成第 1 项决策。
+5. **N-07 项目级注册表容器化**：`engine_registry_scope` 已提供作用域 API，主程序默认仍为进程级全局注册表；接入项目容器需先确认项目生命周期。OS 级权限拦截仍需先完成第 1 项决策。
 6. **N-13 分支清理**：未自动删除远端分支；建议按 PR 合并状态人工确认后删除，避免影响他人工作树。
 7. **浏览器人工 UI 验收**：未在本环境执行真实浏览器点击；已用 typecheck/build/端点快照与后端 API 测试覆盖。
 

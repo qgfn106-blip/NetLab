@@ -251,6 +251,7 @@ class PluginContext:
         manifest: Any = None,
         logger: logging.Logger | None = None,
         sink: Callable[[str, Any], None] | None = None,
+        facade: Any = None,
     ) -> None:
         self.plugin_id = plugin_id
         self.plugin_dir = Path(plugin_dir)
@@ -258,9 +259,13 @@ class PluginContext:
         self.manifest = manifest
         self.logger = logger or logging.getLogger(f"netlab.plugin.{plugin_id}")
         self._sink = sink
+        self.facade = facade
         self.registrations: list[tuple[str, Any]] = []
 
     def _register(self, capability: str, spec: Any) -> Any:
+        if self.facade is not None:
+            # 能力声明校验在门面内完成，注册项由门面的 sink 回写 registrations。
+            return self.facade.register(capability, spec)
         self.registrations.append((capability, spec))
         if self._sink is not None:
             self._sink(capability, spec)

@@ -56,6 +56,19 @@ class PluginFacade:
             self._sink(capability, spec)
         return spec
 
+    def register(self, capability: str, spec: Any) -> Any:
+        """通用注册入口：先校验能力声明，再进入暂存区。"""
+        return self._stage(capability, spec)
+
+    def register_compute(self, spec: Any) -> Any:
+        return self._stage("compute", spec)
+
+    def register_method(self, spec: Any) -> Any:
+        return self._stage("method", spec)
+
+    def register_element(self, spec: Any) -> Any:
+        return self._stage("element", spec)
+
     def register_port_type(self, port_type: Any) -> None:
         key = getattr(port_type, "name", None) or str(port_type)
         self.port_types[str(key)] = port_type

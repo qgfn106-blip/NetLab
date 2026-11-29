@@ -43,6 +43,7 @@ from .engine_registry import (
     register_engine,
     unregister_engine,
 )
+from .plugin_facade import PluginFacade
 from ..common.limits import ValidationError
 from ..semver import SEMVER_RE, parse_semver, satisfies
 
@@ -423,6 +424,11 @@ class PluginManager:
                 self.data_root / manifest.id,
                 manifest=manifest,
                 logger=logging.getLogger(f"netlab.plugin.{manifest.id}"),
+            )
+            context.facade = PluginFacade(
+                manifest.id,
+                manifest.capabilities,
+                sink=lambda capability, spec: context.registrations.append((capability, spec)),
             )
             function_name = manifest.entry.split(":", 1)[1]
             function = getattr(module, function_name)

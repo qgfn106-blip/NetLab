@@ -670,7 +670,7 @@ TEMPLATES["my_template"] = {...}           # templates：直接写 dict
 - 插件通过 `plugin.json` 声明 id、版本、API、能力、依赖、入口；
 - compute/method/element/analysis/data-format/template/panel 全部走稳定门面；
 - 自定义求解引擎只能注册为新 mode；v1 `EngineProtocol` 为 `build/step/reset/probes/stats`，v2 原生生命周期为 `compile/create_runtime`；
-- `engine_registry_scope()` 提供项目/测试级注册表作用域，`PluginFacade` 实现能力声明校验与参数白名单；
+- `engine_registry_scope()` 提供项目/测试级注册表作用域，`PluginFacade` 实现能力声明校验与参数白名单并接入 `PluginContext` 注册期校验；
 - `NodeRecord`/`EdgeRecord` 核心字段不变，插件私有持久化数据只进 `ext[plugin_id]`；
 - 工程 `format_version` 已升 7（`format_version = 7`），新增 `plugins` 锁段；缺插件时降级打开并标“未解析”；
 - UI 增加简洁画布与视图内设计，配置存为 `netlab-ui/1` profile。

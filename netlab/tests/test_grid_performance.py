@@ -9,11 +9,11 @@ from pathlib import Path
 from netlab.core.compute.simulation import Simulation
 from netlab.core.model.project import load_project, project_scene_payload
 
-ROOT = Path(__file__).resolve().parents[2]
+ROOT = Path(__file__).resolve().parent / "fixtures" / "projects"
 
 
 def _run(project_name: str, duration: float, dt: float) -> tuple[int, int, float]:
-    project = load_project(ROOT / "MyProject" / project_name)
+    project = load_project(ROOT / project_name)
     sim = Simulation()
     try:
         sim.load_scene(project_scene_payload(project))
@@ -40,7 +40,7 @@ def test_grid_performance_smoke() -> None:
 
 
 def test_precompute_can_be_cancelled() -> None:
-    project = load_project(ROOT / "MyProject" / "grid_inverter_avg.netlab")
+    project = load_project(ROOT / "grid_inverter_avg.netlab")
     sim = Simulation()
     result: list[dict] = []
     try:

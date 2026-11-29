@@ -389,25 +389,12 @@ def test_validate_migrates_legacy_workbench_and_keeps_checksum():
     assert len(payload["nodes"]) == len(project["networks"][0]["scene"]["nodes"])
 
 
-@pytest.mark.parametrize(
-    "name",
-    [
-        "grid_inverter_avg.netlab",
-        "grid_inverter_current.netlab",
-        "grid_inverter_switch.netlab",
-        "pll_template.netlab",
-        "underdamped_control.netlab",
-        "二次控制.netlab",
-        "控制工程实验.netlab",
-        "控制工程实验2.netlab",
-        "控制工程实验2_闭环分析示范.netlab",
-        "未命名工程.netlab",
-    ],
-)
-def test_myproject_files_open_with_current_schema(name):
-    path = Path(__file__).resolve().parents[2] / "MyProject" / name
-    if not path.exists():
-        pytest.skip(f"本地 MyProject 样例不存在：{path}")
+PROJECT_FIXTURES = Path(__file__).resolve().parent / "fixtures" / "projects"
+
+
+@pytest.mark.parametrize("name", sorted(path.name for path in PROJECT_FIXTURES.glob("*.netlab")))
+def test_fixture_projects_open_with_current_schema(name):
+    path = PROJECT_FIXTURES / name
     project = load_project(path)
     payload = project_scene_payload(project)
     assert isinstance(payload.get("nodes"), list)

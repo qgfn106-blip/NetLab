@@ -7,6 +7,8 @@
 from __future__ import annotations
 
 import inspect
+from collections.abc import Iterator
+from contextlib import contextmanager
 from dataclasses import dataclass
 from typing import Any
 
@@ -27,21 +29,35 @@ def is_builtin_mode(mode: str) -> bool:
     return mode in BUILTIN_MODES
 
 
-def _validate_native_engine_spec(spec: EngineSpec) -> None:
-    """注册阶段校验 v2 原生引擎是否具备完整生命周期方法。
+def _static_native_model_type(factory: Any) -> type[Any] | None:
+    """尽量在不实例化工厂的前提下推断 v2 原生模型类型。
 
-    EngineSpec.factory 的入参是 Scene；注册阶段还没有真实场景，因此用 None
-    做契约探针。v2 原生插件应接受该探针（只保存引用、不执行场景逻辑）。
+    - 工厂本身是类：直接用类对象做静态方法检查；
+    - 工厂带 model_type 属性：用该属性（插件可显式声明）；
+    - 其余（普通函数/lambda）无法可靠静态推断，交给首次真实装配校验。
     """
-    try:
-        model = spec.factory(None)
-    except Exception as exc:  # noqa: BLE001 - 转成明确的注册错误
-        raise ValidationError(
-            f"Engine SPI v2 原生引擎 {spec.mode!r} 工厂无法在注册阶段实例化：{exc}"
-        ) from exc
-    if model is None:
-        raise ValidationError(f"Engine SPI v2 原生引擎 {spec.mode!r} 工厂返回空实例")
-    missing = missing_native_lifecycle_methods(model)
+    if inspect.isclass(factory):
+        return factory
+    candidate = getattr(factory, "model_type", None)
+    if inspect.isclass(candidate):
+        return candidate
+    return None
+
+
+def _validate_native_engine_spec(spec: EngineSpec) -> None:
+    """注册阶段做无副作用的 v2 原生引擎静态校验。
+
+    绝不调用 EngineSpec.factory：工厂入参是真实 Scene，注册期没有场景，
+    以 None 探测会触发插件构造副作用。类工厂（或声明 model_type 的
+    工厂）在此检查 compile/create_runtime；普通函数工厂推迟到
+    _assemble_native_plugin_engine 用真实 Scene 创建后完整校验。
+    """
+    if not callable(spec.factory):
+        raise ValidationError(f"Engine SPI v2 原生引擎 {spec.mode!r} 工厂不可调用")
+    model_type = _static_native_model_type(spec.factory)
+    if model_type is None:
+        return
+    missing = missing_native_lifecycle_methods(model_type)
     if missing:
         raise ValidationError(
             f"Engine SPI v2 原生引擎 {spec.mode!r} 必须实现生命周期方法：{', '.join(missing)}"
@@ -82,11 +98,32 @@ def _builtin_factory(mode: str) -> Any:
     return None
 
 
-def create_engine(mode: str, scene: Any) -> Any:
-    """内建与插件引擎的统一创建入口（G7）。"""
+def _accepts_plan(factory: Any) -> bool:
+    """判断工厂是否接受编译计划参数（新内建引擎接受；旧插件工厂不接受）。"""
+    try:
+        parameters = inspect.signature(factory).parameters
+    except (TypeError, ValueError):
+        return False
+    if "plan" in parameters:
+        return True
+    return any(
+        parameter.kind is inspect.Parameter.VAR_KEYWORD
+        for parameter in parameters.values()
+    )
+
+
+def create_engine(mode: str, scene: Any, *, plan: Any = None) -> Any:
+    """内建与插件引擎的统一创建入口（G7）。
+
+    ``plan`` 是 Runtime 传入的 CompiledModel 执行计划；新内建引擎直接消费它，
+    旧插件工厂不声明该参数时保持原调用方式（兼容窗口内）。
+    """
     spec = ENGINE_SPECS.get(mode)
     if spec is not None:
-        engine = spec.factory(scene)
+        if _accepts_plan(spec.factory):
+            engine = spec.factory(scene, plan=plan)
+        else:
+            engine = spec.factory(scene)
         if engine is None:
             raise RuntimeError(f"引擎工厂没有返回实例：{mode}")
         try:
@@ -99,7 +136,7 @@ def create_engine(mode: str, scene: Any) -> Any:
     factory = _builtin_factory(mode)
     if factory is None:  # 防御：BUILTIN_MODES 与工厂映射不一致
         raise KeyError(f"未知引擎模式：{mode}")
-    return factory(scene)
+    return factory(scene, plan=plan)
 
 
 @dataclass(frozen=True, slots=True)
@@ -312,3 +349,27 @@ def reset_registry() -> None:
         ENGINE_SPECS.update(baseline)
     if owners:
         ENGINE_OWNERS.update(owners)
+
+
+@contextmanager
+def engine_registry_scope(*, inherit: bool = False) -> Iterator[None]:
+    """在独立注册表作用域内运行（用于按项目/按测试隔离插件引擎）。
+
+    默认进入空注册表：作用域内注册的引擎不会泄漏到进程级全局注册表，退出时
+    原注册表对象与内容原样恢复。``inherit=True`` 时复制当前注册集作为起点。
+    支持嵌套；非线程安全，跨线程并发注册须由调用方串行化。
+    """
+    previous_specs = dict(ENGINE_SPECS)
+    previous_owners = dict(ENGINE_OWNERS)
+    ENGINE_SPECS.clear()
+    ENGINE_OWNERS.clear()
+    if inherit:
+        ENGINE_SPECS.update(previous_specs)
+        ENGINE_OWNERS.update(previous_owners)
+    try:
+        yield
+    finally:
+        ENGINE_SPECS.clear()
+        ENGINE_SPECS.update(previous_specs)
+        ENGINE_OWNERS.clear()
+        ENGINE_OWNERS.update(previous_owners)

@@ -12,7 +12,7 @@ from collections.abc import Mapping
 
 import pytest
 
-from netlab.core.common.limits import ValidationError
+from netlab.core.common.limits import ComputeError, ValidationError
 from netlab.core.model.compiled_model import COMPILER_VERSION, CompiledModel, compile_model
 from netlab.core.model.instance_model import EdgeDesc, FrozenMapping, FrozenSequence
 from netlab.core.model.model import Model
@@ -109,6 +109,30 @@ def test_compiled_model_changes_when_model_changes() -> None:
     changed = Model.from_payload(payload)
     assert compile_model(model).fingerprint != compile_model(changed).fingerprint
     assert compile_model(model).model_fingerprint != compile_model(changed).model_fingerprint
+
+
+def test_model_fingerprint_ignores_presentation_only_fields() -> None:
+    payload = build_template("signal_chain")
+    base = Model.from_payload(payload)
+
+    styled = copy.deepcopy(payload)
+    styled["nodes"][0]["position"] = {"x": 123.0, "y": 456.0}
+    styled["nodes"][0]["size"] = {"width": 80.0, "height": 40.0}
+    styled["nodes"][0]["appearance"] = {"fill": "#ffffff", "stroke": "#000000"}
+    for edge in styled.get("edges", []):
+        edge["route"] = "orthogonal"
+        edge["waypoints"] = [{"x": 1.0, "y": 2.0}]
+        edge["anchors"] = {"source": {"x": 1.0, "y": 2.0}}
+        edge["layout"] = {"lane": 2}
+        edge["appearance"] = {"stroke": "#ff0000"}
+    styled_model = Model.from_payload(styled)
+
+    assert styled_model.fingerprint == base.fingerprint
+    assert styled_model.to_payload()["nodes"][0]["position"] == {"x": 123.0, "y": 456.0}
+
+    behavior = copy.deepcopy(payload)
+    behavior["nodes"][3]["params"]["gain"] = 2.5
+    assert Model.from_payload(behavior).fingerprint != base.fingerprint
 
 
 def test_runtime_instances_are_isolated_and_have_lifecycle() -> None:
@@ -337,6 +361,41 @@ def test_runtime_component_state_exports_and_rejects_bad_payloads() -> None:
     )
 
 
+def test_scene_checkpoint_and_runtime_snapshot_share_serializable_contract() -> None:
+    scene = Scene("signal")
+    scene.load_payload(build_template("signal_chain"))
+    runtime = scene.assembly.runtime
+
+    checkpoint = scene.capture_checkpoint()
+    assert "engine" not in checkpoint
+    assert checkpoint["kind"] == "scene-checkpoint"
+    assert checkpoint["version"] == "scene-checkpoint/1.0"
+    assert checkpoint["mode"] == "signal"
+    assert checkpoint["model_fingerprint"] == scene.model_fingerprint()
+    assert checkpoint["scene_fingerprint"]
+    assert checkpoint["checksum"]
+    assert isinstance(checkpoint["state"], dict)
+
+    snapshot = runtime.snapshot()
+    payload = snapshot.to_payload()
+    from netlab.plugin_api.v1 import RuntimeSnapshot as PluginRuntimeSnapshot
+
+    plugin_payload = PluginRuntimeSnapshot(
+        mode="signal", state={}, scene_fingerprint="fp"
+    ).to_payload()
+    common = {"version", "mode", "model_fingerprint", "state", "checksum"}
+    assert common <= set(payload)
+    assert {"mode", "model_fingerprint", "state", "checksum"} <= set(plugin_payload)
+    assert set(checkpoint) - {"kind", "compiled_fingerprint", "generation"} <= set(payload)
+
+    tampered = dict(checkpoint)
+    tampered["checksum"] = "0" * 64
+    from netlab.core.common.limits import ValidationError
+
+    with pytest.raises(ValidationError, match="校验和"):
+        scene.restore_checkpoint(tampered)
+
+
 def test_runtime_copies_block_instances_for_state_isolation(monkeypatch) -> None:
     from netlab.core.model import engine_registry
 
@@ -364,3 +423,107 @@ def test_runtime_snapshot_rejects_non_mapping_state() -> None:
     payload["state"] = [1]
     with pytest.raises(ValidationError, match="state 必须是 Mapping"):
         RuntimeSnapshot.from_payload(payload)
+
+
+def _reordered_signal_model() -> Model:
+    payload = build_template("signal_chain")
+    payload["nodes"] = list(reversed(payload["nodes"]))
+    return Model.from_payload(payload)
+
+
+def test_runtime_consumes_compiled_order_not_scene_insertion_order() -> None:
+    model = _reordered_signal_model()
+    compiled = model.compile()
+
+    # 声明顺序被反转，但计划顺序必须仍是拓扑序。
+    assert tuple(node.id for node in model.nodes) != compiled.order
+    assert set(compiled.order) == {
+        "a00000000001",
+        "a00000000002",
+        "a00000000003",
+        "a00000000004",
+    }
+    assert compiled.order[-1] == "a00000000004"
+
+    runtime = compiled.create_runtime()
+    assert runtime.engine.execution_plan is compiled
+    assert tuple(runtime.engine.node_map) == compiled.order
+
+    # 篡改计划必须让 Runtime 在装配期失败，而不是静默按场景重排。
+    tampered = copy.copy(compiled)
+    object.__setattr__(tampered, "order", compiled.order[:-1])
+    with pytest.raises(ComputeError, match="编译计划与场景节点不一致"):
+        tampered.create_runtime()
+
+
+def test_compiled_order_ignores_delayed_and_disabled_edges() -> None:
+    def payload(*, delay: bool, enabled: bool) -> dict:
+        return {
+            "mode": "signal",
+            "nodes": [
+                {"id": "n1", "name": "a", "kind": "manual"},
+                {"id": "n2", "name": "b", "kind": "manual"},
+            ],
+            "edges": [
+                {
+                    "id": "e1",
+                    "name": "ab",
+                    "source": "n1",
+                    "target": "n2",
+                    "kind": "scale",
+                    "delay": delay,
+                    "enabled": enabled,
+                    "params": {"gain": 1.0},
+                },
+                {
+                    "id": "e2",
+                    "name": "ba",
+                    "source": "n2",
+                    "target": "n1",
+                    "kind": "scale",
+                    "delay": False,
+                    "enabled": enabled,
+                    "params": {"gain": 1.0},
+                },
+            ],
+        }
+
+    delayed = Model.from_payload(payload(delay=True, enabled=True)).compile()
+    assert delayed.diagnostics == ()
+    assert set(delayed.order) == {"n1", "n2"}
+
+    disabled = Model.from_payload(payload(delay=False, enabled=False)).compile()
+    assert disabled.diagnostics == ()
+    assert disabled.adjacency == {"n1": [], "n2": []}
+
+
+def test_circuit_physical_loop_is_not_reported_as_topology_cycle() -> None:
+    payload = {
+        "mode": "circuit",
+        "nodes": [
+            {"id": "c1", "name": "a", "kind": "node"},
+            {"id": "c2", "name": "b", "kind": "node"},
+            {"id": "c3", "name": "gnd", "kind": "ground"},
+        ],
+        "edges": [
+            {
+                "id": "d1",
+                "name": "G1",
+                "source": "c1",
+                "target": "c2",
+                "kind": "vcvs",
+                "params": {"gain": 2.0},
+            },
+            {
+                "id": "d2",
+                "name": "G2",
+                "source": "c2",
+                "target": "c1",
+                "kind": "vcvs",
+                "params": {"gain": 2.0},
+            },
+        ],
+    }
+    compiled = Model.from_payload(payload).compile()
+    assert not any(item.code == "cycle_detected" for item in compiled.diagnostics)
+    assert compiled.order == ("c1", "c2", "c3")

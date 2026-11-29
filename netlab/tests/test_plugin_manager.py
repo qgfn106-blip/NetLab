@@ -70,3 +70,18 @@ def test_version_satisfies() -> None:
     assert version_satisfies("1.2.3", "1.2.3")
     with pytest.raises(ValueError):
         version_satisfies("1.0.0", "nope")
+
+def test_plugin_context_enforces_manifest_capabilities(tmp_path: Path) -> None:
+    """N-08: PluginContext 经 PluginFacade 在注册时立即校验能力声明。"""
+    _write_plugin(tmp_path)
+    plugin_py = tmp_path / "com.example.demo" / "plugin.py"
+    plugin_py.write_text(
+        "def register(ctx):\n"
+        "    ctx.register_visual(None)\n",
+        encoding="utf-8",
+    )
+    manager = PluginManager(root=tmp_path, data_root=tmp_path / "data")
+    records = manager.scan(load=True)
+    assert len(records) == 1
+    assert records[0]["status"] == "error"
+    assert "未在 manifest 声明能力" in records[0]["error"]

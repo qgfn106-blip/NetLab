@@ -9,8 +9,19 @@ Keep a Changelog, and versions follow the package metadata in
 ### Added
 
 - 三层模型架构：新增 `Model` / `CompiledModel` / `Runtime` 分层与 `EngineAssembly`；编译产物不可变，Runtime 使用独立场景与组件运行态注册表，快照携带校验和并支持恢复组件状态；插件模式继续兼容 `step(dt)` 旧接口，Runtime 之间拷贝块实例以保证状态隔离。
+- 应用内插件中心：新增 `netlab.plugin_center`（扫描/Manifest 校验/依赖解析/权限说明/配置/诊断/生命周期服务）与 `/api/plugins/center` API，前端提供总览、列表、详情九标签、依赖图、权限、配置、运行状态、日志与诊断；入口为“插件→插件中心…”和模块库“插件管理”。
+- Plugin API v2：可选 native lifecycle（`PluginModel.compile/create_runtime`、`PluginCompiledModel`、`PluginRuntime`），v1 `EngineSpec` 与适配器保持兼容。
+- 新增 `netlab/core/semver.py`（严格语义化版本与范围、prerelease 比较）、`engine_registry_scope()` 注册表作用域和 `PluginFacade` 门面；`PluginContext.register_*` 经门面在注册期强制校验 manifest 能力声明。
+
+### Changed
+
+- 插件 Manifest 的 `netlab` 版本范围改为严格解析：拒绝 `||`、`~=`、通配符和尾随垃圾；插件 API 主版本仅接受 1/2。
+- CompiledModel 拓扑序与邻接表现忽略禁用边和延迟边；电路模式不再把物理闭环误报为拓扑环；Runtime 将编译计划传入内置引擎并按 `compiled.order` 装配。
+- 计算指纹排除节点 position/size/appearance 与边 route/waypoints/anchors/layout/appearance，表现层改动不再使编译缓存失效。
 
 ### Security
+
+- 插件引擎注册期只做无副作用静态校验，不再以 `factory(None)` 探测插件工厂；真实校验推迟到首次装配。
 
 - VS Code 集成不再以 `--without-connection-token` 启动：每次拉起生成随机连接
   token（`--connection-token-file` + `?tkn=`），并停止复用 8790 上已有服务器，

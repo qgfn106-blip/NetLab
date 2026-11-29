@@ -182,11 +182,48 @@ class CompiledModel:
 
 @dataclass(frozen=True)
 class RuntimeSnapshot:
-    """运行快照骨架：mode + 引擎自带 checkpoint 状态。"""
+    """插件可见的运行快照：与核心 RuntimeSnapshot 使用同一字段契约。"""
 
     mode: str
     state: dict[str, Any]
     scene_fingerprint: str = ""
+    version: str = "plugin-runtime-snapshot/1.0"
+    model_fingerprint: str = ""
+    compiled_fingerprint: str = ""
+    generation: int = 0
+    checksum: str = ""
+
+    def __post_init__(self) -> None:
+        if not self.checksum:
+            object.__setattr__(self, "checksum", self.calculated_checksum())
+
+    def calculated_checksum(self) -> str:
+        import hashlib
+        import json
+
+        payload = {
+            "version": self.version,
+            "mode": self.mode,
+            "model_fingerprint": self.model_fingerprint,
+            "compiled_fingerprint": self.compiled_fingerprint,
+            "generation": self.generation,
+            "state": self.state,
+            "scene_fingerprint": self.scene_fingerprint,
+        }
+        raw = json.dumps(payload, ensure_ascii=False, sort_keys=True, default=str)
+        return hashlib.sha256(raw.encode("utf-8")).hexdigest()
+
+    def to_payload(self) -> dict[str, Any]:
+        return {
+            "version": self.version,
+            "mode": self.mode,
+            "model_fingerprint": self.model_fingerprint,
+            "compiled_fingerprint": self.compiled_fingerprint,
+            "generation": self.generation,
+            "state": self.state,
+            "scene_fingerprint": self.scene_fingerprint,
+            "checksum": self.checksum,
+        }
 
 
 @runtime_checkable
@@ -214,6 +251,7 @@ class PluginContext:
         manifest: Any = None,
         logger: logging.Logger | None = None,
         sink: Callable[[str, Any], None] | None = None,
+        facade: Any = None,
     ) -> None:
         self.plugin_id = plugin_id
         self.plugin_dir = Path(plugin_dir)
@@ -221,9 +259,13 @@ class PluginContext:
         self.manifest = manifest
         self.logger = logger or logging.getLogger(f"netlab.plugin.{plugin_id}")
         self._sink = sink
+        self.facade = facade
         self.registrations: list[tuple[str, Any]] = []
 
     def _register(self, capability: str, spec: Any) -> Any:
+        if self.facade is not None:
+            # 能力声明校验在门面内完成，注册项由门面的 sink 回写 registrations。
+            return self.facade.register(capability, spec)
         self.registrations.append((capability, spec))
         if self._sink is not None:
             self._sink(capability, spec)

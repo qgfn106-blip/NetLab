@@ -43,7 +43,9 @@ from .engine_registry import (
     register_engine,
     unregister_engine,
 )
+from .plugin_facade import PluginFacade
 from ..common.limits import ValidationError
+from ..semver import SEMVER_RE, parse_semver, satisfies
 
 logger = logging.getLogger("netlab.plugins")
 # REM-B2-01 (PS-01): plugins.py lives at <repo>/netlab/core/model/, repo root is parents[3].
@@ -53,7 +55,6 @@ PLUGIN_DATA_ROOT = Path(__file__).resolve().parents[3] / "extensions" / "plugin_
 LOCKFILE_NAME = "plugins_state.json"
 MAX_MANIFEST_BYTES = 200_000
 ID_RE = re.compile(r"^[a-z][a-z0-9_]*(\.[a-z][a-z0-9_]*)+$")
-SEMVER_RE = re.compile(r"^(\d+)\.(\d+)(?:\.(\d+))?(?:[-+][0-9A-Za-z.-]+)?$")
 # D7：这些插件是 NetLab 主流程的硬前置（分析工作台依赖 PlotKit），
 # 不允许用户禁用；旧状态文件里的遗留禁用记录在加载时清除。
 REQUIRED_PLUGIN_IDS = frozenset({"netlab.plotkit"})
@@ -72,11 +73,7 @@ _PLUGIN_LOCK = threading.RLock()
 
 
 def _parse_semver(value: str) -> tuple[int, int, int]:
-    match = SEMVER_RE.match(str(value or ""))
-    if not match:
-        raise ValueError(f"非法语义化版本：{value!r}")
-    major, minor, patch = match.groups()
-    return int(major), int(minor), int(patch or 0)
+    return parse_semver(value)
 
 
 def _compare(left: tuple[int, int, int], right: tuple[int, int, int]) -> int:
@@ -84,29 +81,8 @@ def _compare(left: tuple[int, int, int], right: tuple[int, int, int]) -> int:
 
 
 def version_satisfies(version: str, expression: str) -> bool:
-    """支持 >= > <= < = 与逗号组合；足够覆盖 manifest 的 netlab 范围。"""
-    current = _parse_semver(version)
-    expression = str(expression or "").strip()
-    if not expression:
-        return True
-    clauses = re.findall(r"(>=|<=|>|<|=)?\s*v?(\d+\.\d+(?:\.\d+)?)", expression)
-    if not clauses:
-        raise ValueError(f"非法版本范围：{expression!r}")
-    for raw_op, raw_version in clauses:
-        op = raw_op or "="
-        target = _parse_semver(raw_version)
-        relation = _compare(current, target)
-        if op == ">=" and relation < 0:
-            return False
-        if op == ">" and relation <= 0:
-            return False
-        if op == "<=" and relation > 0:
-            return False
-        if op == "<" and relation >= 0:
-            return False
-        if op == "=" and relation != 0:
-            return False
-    return True
+    """严格版本范围匹配；非法表达式抛 ValueError（N-09）。"""
+    return satisfies(version, expression)
 
 
 @dataclass
@@ -449,6 +425,11 @@ class PluginManager:
                 manifest=manifest,
                 logger=logging.getLogger(f"netlab.plugin.{manifest.id}"),
             )
+            context.facade = PluginFacade(
+                manifest.id,
+                manifest.capabilities,
+                sink=lambda capability, spec: context.registrations.append((capability, spec)),
+            )
             function_name = manifest.entry.split(":", 1)[1]
             function = getattr(module, function_name)
             function(context)
@@ -651,6 +632,27 @@ class PluginManager:
             for record in list(self._records.values()):
                 if record.status == "loaded" or record.registered:
                     self._unload_record(record)
+
+    def unload(self, plugin_id: str) -> dict[str, Any]:
+        """卸载运行时注册但保留插件目录与启用状态。"""
+        with _PLUGIN_LOCK:
+            record = self._records.get(plugin_id)
+            if record is None:
+                raise KeyError(plugin_id)
+            if plugin_id in REQUIRED_PLUGIN_IDS:
+                raise ValidationError(f"插件 {plugin_id} 是必需插件，不能被卸载")
+            if record.status == "loaded" or record.registered:
+                self._unload_record(record)
+            return record.summary()
+
+    def forget(self, plugin_id: str) -> None:
+        """移除记录（插件目录已被移走时使用），同时清理禁用状态。"""
+        with _PLUGIN_LOCK:
+            record = self._records.pop(plugin_id, None)
+            if record is not None and (record.status == "loaded" or record.registered):
+                self._unload_record(record)
+            self._disabled.discard(plugin_id)
+            self._save_state()
 
     def reload(self, plugin_id: str) -> dict[str, Any]:
         with _PLUGIN_LOCK:

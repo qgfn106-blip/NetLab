@@ -227,6 +227,16 @@ class NodeDesc:
             "appearance": deep_thaw(self.appearance),
         }
 
+    def to_fingerprint_fields(self) -> dict[str, Any]:
+        """计算指纹字段：排除 position/size/appearance 等纯表现层信息。"""
+        return {
+            "id": self.id,
+            "name": self.name,
+            "kind": self.kind,
+            "params": deep_thaw(self.params),
+            "data": deep_thaw(self.data),
+        }
+
 
 # ---- 连接描述 --------------------------------------------------------------
 
@@ -332,6 +342,24 @@ class EdgeDesc:
             "source_port": deep_thaw(self.source_port),
             "target_port": deep_thaw(self.target_port),
             "appearance": deep_thaw(self.appearance),
+        }
+
+    def to_fingerprint_fields(self) -> dict[str, Any]:
+        """计算指纹字段：排除 route/waypoints/anchors/layout/appearance 等纯表现层信息。"""
+        return {
+            "id": self.id,
+            "name": self.name,
+            "source": self.source,
+            "target": self.target,
+            "kind": self.kind,
+            "params": deep_thaw(self.params),
+            "delay": self.delay,
+            "auto_delay": self.auto_delay,
+            "enabled": self.enabled,
+            "source_pin": deep_thaw(self.source_pin),
+            "target_pin": deep_thaw(self.target_pin),
+            "source_port": deep_thaw(self.source_port),
+            "target_port": deep_thaw(self.target_port),
         }
 
 

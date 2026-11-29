@@ -95,7 +95,7 @@ flowchart LR
 ## 8. 实施状态（2026-11-29）
 
 - 新增 `netlab/plugin_api/v2/__init__.py`，定义 `PluginModel`、`PluginCompiledModel`、`PluginRuntime` 协议，以及 `PLUGIN_API_VERSION = "2.0"`。
-- `EngineSpec.version` 主版本 >= 2 的插件启用 native lifecycle；`engine_registry.register_engine()` 在注册期调用工厂探针并校验 `compile` / `create_runtime`，缺项抛 `ValidationError`。
+- `EngineSpec.version` 主版本 >= 2 的插件启用 native lifecycle；`engine_registry.register_engine()` 注册期只做无副作用静态校验（不调用 `factory(None)`）：类工厂或声明 `factory.model_type` 的工厂检查 `compile` / `create_runtime`，普通函数工厂在首次真实装配时用真实 `Scene` 创建后完整校验，缺项抛 `ValidationError`。
 - `assemble_engine()` 对 v2 原生插件走真实 `model.compile()` → `model.create_runtime(compiled, ...)`，返回独立 `EngineAssembly`，不再包 v1 适配器；v1 插件继续走 `_PluginCompiledModel` / `_PluginRuntime`。
 - 原生 `PluginRuntime` 除 `engine/scene/step/snapshot/restore/dispose` 外，还必须实现 `Scene.step/reset/zero_time` 调用的 `stats()`、`reset()`、`zero_time()`，以及探针接口 `probes()`；v2 不对运行时包适配器，缺方法时由插件实现方负责。
 - 插件 manifest 允许 `plugin_api` 主版本 1 或 2。

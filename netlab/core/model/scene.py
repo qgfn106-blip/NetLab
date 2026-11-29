@@ -15,6 +15,7 @@ import uuid
 from typing import Any, TYPE_CHECKING
 
 from .blocks import BlockRuntime, BlockStore
+from .instance_model import stable_fingerprint
 from .records import EdgeRecord, NodeRecord
 from ..common.clock import SimClock
 from .graph import Network, Node
@@ -211,12 +212,21 @@ class Scene(_SceneChannelsMixin, _SceneIOMixin, _SceneEditMixin):
         return Model.from_scene(self).fingerprint
 
     def capture_checkpoint(self) -> dict[str, Any]:
+        """捕获可序列化检查点：不持有活引擎对象，字段与 RuntimeSnapshot 对齐。"""
+        from .scene_engines import _scene_fingerprint
+
         engine = self.ensure_engine()
-        return {
-            "engine": engine,
-            "state": engine.capture_checkpoint(),
+        state = engine.capture_checkpoint()
+        payload = {
+            "version": "scene-checkpoint/1.0",
+            "kind": "scene-checkpoint",
+            "mode": self.mode,
             "model_fingerprint": self.model_fingerprint(),
+            "scene_fingerprint": _scene_fingerprint(self),
+            "state": state,
         }
+        payload["checksum"] = stable_fingerprint(payload)
+        return payload
 
     def rollback_last_step(self) -> None:
         """N-36：回滚最近一步的引擎事务，不再重建完整 Scene 深拷贝。"""
@@ -237,9 +247,21 @@ class Scene(_SceneChannelsMixin, _SceneIOMixin, _SceneEditMixin):
         expected = checkpoint.get("model_fingerprint")
         if expected is not None and expected != self.model_fingerprint():
             raise ValidationError("检查点模型指纹不匹配，拒绝恢复")
+        version = checkpoint.get("version", "")
+        if version == "scene-checkpoint/1.0":
+            from .scene_engines import _scene_fingerprint
+
+            if checkpoint.get("mode") not in (None, "", self.mode):
+                raise ValidationError("检查点模式不匹配，拒绝恢复")
+            if checkpoint.get("scene_fingerprint") not in (None, "", _scene_fingerprint(self)):
+                raise ValidationError("检查点场景结构指纹不匹配，拒绝恢复")
+            checksum = checkpoint.get("checksum")
+            body = {key: checkpoint.get(key) for key in ("version", "kind", "mode", "model_fingerprint", "scene_fingerprint", "state")}
+            if checksum and checksum != stable_fingerprint(body):
+                raise ValidationError("检查点校验和不匹配，拒绝恢复")
         engine = self.ensure_engine()
         # 旧检查点没有模型指纹时，只能保守要求同一引擎实例。
-        if expected is None and engine is not checkpoint.get("engine"):
+        if expected is None and version != "scene-checkpoint/1.0" and engine is not checkpoint.get("engine"):
             return
         engine.restore_checkpoint(state)
         runtime = getattr(self._assembly, "runtime", None)

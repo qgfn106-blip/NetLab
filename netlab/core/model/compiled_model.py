@@ -87,6 +87,10 @@ def _topological_order(node_ids: tuple[str, ...], edges: tuple[EdgeDesc, ...]) -
     indegree = {node_id: 0 for node_id in node_ids}
     outgoing: dict[str, list[str]] = {node_id: [] for node_id in node_ids}
     for edge in edges:
+        # 禁用边不参与执行，延迟边只影响求值时序而非拓扑依赖；
+        # 两者都不得计入依赖计数，否则会把可执行网络误判为代数环。
+        if not edge.enabled or edge.delay:
+            continue
         if edge.source in known and edge.target in known:
             outgoing[edge.source].append(edge.target)
             indegree[edge.target] += 1
@@ -162,7 +166,11 @@ def compile_model(model: Model) -> "CompiledModel":
                 }
             )
 
-    order, has_cycle = _topological_order(tuple(node_index), edges)
+    if model.mode == "circuit":
+        # 电路模式用 MNA 求解，物理闭环由方程系统处理，不属于拓扑代数环。
+        order, has_cycle = tuple(node_index), False
+    else:
+        order, has_cycle = _topological_order(tuple(node_index), edges)
     if has_cycle:
         diagnostics.append(
             {
@@ -175,7 +183,7 @@ def compile_model(model: Model) -> "CompiledModel":
 
     adjacency: dict[str, list[str]] = {node_id: [] for node_id in node_index}
     for edge in edges:
-        if edge.source in adjacency:
+        if edge.enabled and edge.source in adjacency:
             adjacency[edge.source].append(edge.target)
 
     components: list[ComponentDescriptor] = []

@@ -52,7 +52,12 @@ def test_precompute_failure_restores_same_circuit_engine_and_fields() -> None:
     assert result["error"] and "precompute boom" in result["error"]
     assert sim.scene.ensure_engine() is engine_before, "CircuitEngine 必须就地恢复同一实例（不得重建）"
     after_cp = sim.scene.capture_checkpoint()
-    assert after_cp["engine"] is engine_before
+    # 新契约：检查点是可序列化字典，不携带活引擎对象；引擎身份由 Scene 自身保证。
+    assert "engine" not in after_cp
+    assert after_cp["version"] == "scene-checkpoint/1.0"
+    assert after_cp["mode"] == "circuit"
+    assert after_cp["model_fingerprint"] == sim.scene.model_fingerprint()
+    assert after_cp["checksum"]
     assert repr(after_cp["state"]) == repr(before_state), "CircuitEngine state/solution 应回滚到预计算前"
     assert sim.time == pytest.approx(old_time)
     assert list(sim._frame_times) == old_ft

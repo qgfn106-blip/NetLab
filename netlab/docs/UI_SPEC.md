@@ -1,6 +1,6 @@
 # Netlab UI 规范（设计语言 · 接口 · 框架）
 
-> 最后修改：2026-11-07
+> 最后修改：2026-11-30（补充插件中心完整界面与 `/api/plugins/center` 接口）
 >
 > 本文是 UI 的唯一实现口径，覆盖 R30 / P10 的 6 张票（UI-01…UI-06）。
 > 需求口径仍以  R14、R30、D60、D61 为准；
@@ -367,12 +367,13 @@ applyAppearance(): 写 html[data-theme|data-motion|data-perf|data-density]
 | `ensureDocs()` / `openDoc(slug)` / `closeDoc()` | 文档加载与窗口 |
 | `renderDocNav()` / `renderDocBody()` / `renderMarkdown()` / `searchDocs(q)` | 文档渲染与检索（`searchDocs` 合并 `/api/help/search` 全局命中并分组，见 §8） |
 | `openViewDesigner()` / `applyUiTokens(tokens,mode)` / `loadUiProfile()` | 视图内设计面板：读 `GET /api/ui` 编辑 token/布局/节点字段并回写 `POST /api/ui`（`netlab-ui/1`） |
-| `openPluginManager()` | 插件管理弹窗：列表 + 启用/禁用 + 重新加载 + 扫描（§12 插件接口） |
+| `openPluginManager()` | 兼容包装：直接打开插件中心（`openPluginCenter()`，见 `frontend/app/plugin_center.ts`） |
+| `openPluginCenter()` | 插件中心：总览统计、搜索筛选、插件列表、扫描/扫描并加载、加载/卸载/启用/禁用/重载/删除、详情九标签（概览/Manifest/依赖/权限/配置/运行状态/日志/诊断/文件）、依赖图、配置表单、诊断报告 |
 | `initDocWin()` | 拖动/缩放/最小化/最大化/搜索键位 |
 | `attachParamHelp(btn, param, role)` / `typeLabelHelp(label, param)` | 参数 `?` 四段卡片 |
 | `syncFnRoleToSelection()` | 选中对象时切函数子导航角色 |
 | `updateInfoBar()` / `setInfo(key, value)` | 信息条 9 段 |
-| `menuDefinition()` | 9 组菜单的唯一数据源 |
+| `menuDefinition()` | 10 组菜单（新增「插件」组）的唯一数据源 |
 | `switchTab(name)` / `setPanelGroup(g)` / `setGroupSub(g, sub)` / `activeTab()` | 右栏分组路由 |
 | `togglePanel()` / `applyPanelHidden(h)` / `initPanelChrome()` | 右栏收起、宽度拖拽与持久化 |
 | `ensureStoppedOnBoot()` | 启动后强制 pause 两侧仿真（R30-6） |
@@ -390,7 +391,8 @@ applyAppearance(): 写 html[data-theme|data-motion|data-perf|data-density]
 | `GET /api/help/doc?path=&line=` | 只读渲染 `docs/*.md` 单页（纯文本 HTML，`path` 必须落在 `netlab/docs/` 内的 `.md`，否则 404），供搜索结果开新窗口 |
 | `GET /api/ui` | 返回 `{current, catalog…}`：当前 `netlab-ui/1` profile（`normalize_ui` 归一）+ 可选目录（tokens/layout/node/edge/modes 等，来自 `ui_catalog()`） |
 | `POST /api/ui` | 写入 `SERVICE.ui = normalize_ui(body)`；body 为 `{mode,tokens,layout,node,edge}`，不支持项抛 `ValidationError` |
-| `GET /api/plugins`、`GET /api/plugins/{id}`、`POST /api/plugins/scan`、`POST /api/plugins/{id}/enable`（体 `{enabled}`）、`POST /api/plugins/{id}/reload` | 插件管理弹窗所用；无 `/disable`、`/open-folder` 路由（详见 [EXTENSIBILITY_ARCHITECTURE.md](EXTENSIBILITY_ARCHITECTURE.md) §8） |
+| `GET /api/plugins`、`GET /api/plugins/{id}`、`POST /api/plugins/scan`、`POST /api/plugins/{id}/enable`（体 `{enabled}`）、`POST /api/plugins/{id}/reload` | 旧插件接口，保留兼容；插件中心不再依赖这些端点 |
+| `GET/POST /api/plugins/center*`（总览、扫描、详情、加载/卸载/启停/重载、删除、配置、日志、诊断） | 插件中心正式接口，完整清单见 [PLUGIN_CENTER.md](PLUGIN_CENTER.md) §6 |
 | `GET /api/settings` | 全部设置（含 `ui_accent/ui_motion/ui_perf/ui_guide`） |
 | `PATCH /api/settings` | 局部更新；`ui_motion∈{off,low,med,high}`、`ui_perf∈{perf,balanced,quality}`、`ui_guide∈{always,never}`、`ui_accent` 空串或 `#rrggbb` |
 
@@ -431,7 +433,7 @@ applyAppearance(): 写 html[data-theme|data-motion|data-perf|data-density]
 | 帮助全局搜索 + 分组（R14） | `searchDocs()` 合并 `/api/help/search`，`doc-sec`/`doc-kind` 分组徽标 | pytest `test_help_search.py`（元件/计算/模板/doc 四类与排序）；搜索「Bode」出分组 |
 | Bode 光标 + 拖动读数（R34） | `attachTfCursor()` + `tfBodeCursorFromEvent()`，`state.tfCursor/tfDragging` | 画布提示条「拖动读数 · ← → 吸附采样点（Shift ×10）」；Math 反查见 MATH.md |
 | 视图设计节点字段开关（R40） | `openViewDesigner()` 的 `addNodeToggle('show_detail'|'show_value')` | `GET/POST /api/ui` 往返；`normalize_ui` 校验 profile |
-| 插件管理弹窗 | `openPluginManager()` + `/api/plugins*` | enable/reload/scan 调用；无 `/disable` 路由 |
+| 插件中心 | `openPluginCenter()` + `/api/plugins/center*` | 总览/扫描/加载/卸载/启停/重载/删除/配置/日志/诊断全部走真实后端；旧 `/api/plugins*` 仅兼容 |
 
 ## 16. 扩展点与禁忌
 

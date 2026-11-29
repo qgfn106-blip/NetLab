@@ -152,9 +152,28 @@ def test_v2_registration_rejects_missing_methods():
         register_engine(_spec("spi2_missing_mode", _OnlyCompile, "2.0"))
 
 
-def test_v2_registration_rejects_none_factory():
-    with pytest.raises(ValidationError, match="工厂返回空实例"):
-        register_engine(_spec("spi2_none_mode", lambda scene: None, "2.0"))
+def test_v2_registration_never_instantiates_factory():
+    calls = []
+
+    def factory(scene):
+        calls.append(scene)
+        return _NativeEngine(scene)
+
+    factory.model_type = _NativeEngine
+    register_engine(_spec("spi2_lazy_mode", factory, "2.0"))
+    try:
+        assert calls == []
+    finally:
+        unregister_engine("spi2_lazy_mode")
+
+
+def test_v2_assembly_rejects_none_factory():
+    register_engine(_spec("spi2_none_mode", lambda scene: None, "2.0"))
+    try:
+        with pytest.raises(RuntimeError, match="引擎工厂没有返回实例"):
+            assemble_engine("spi2_none_mode", Scene(mode="spi2_none_mode"))
+    finally:
+        unregister_engine("spi2_none_mode")
 
 
 def test_v2_compile_must_return_independent_object():

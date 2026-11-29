@@ -17,7 +17,6 @@ from .instance_model import (
     deep_thaw,
     stable_fingerprint,
 )
-
 SNAPSHOT_VERSION = "runtime-snapshot/1.0"
 
 
@@ -40,6 +39,7 @@ class RuntimeSnapshot:
     compiled_fingerprint: str
     generation: int
     state: FrozenMapping
+    scene_fingerprint: str = ""
     checksum: str = ""
 
     def __post_init__(self) -> None:
@@ -55,6 +55,7 @@ class RuntimeSnapshot:
             "compiled_fingerprint": self.compiled_fingerprint,
             "generation": self.generation,
             "state": deep_thaw(self.state),
+            "scene_fingerprint": self.scene_fingerprint,
             "checksum": self.checksum,
         }
 
@@ -79,6 +80,7 @@ class RuntimeSnapshot:
             compiled_fingerprint=str(payload.get("compiled_fingerprint", "")),
             generation=int(payload.get("generation", 0) or 0),
             state=deep_freeze(state),
+            scene_fingerprint=str(payload.get("scene_fingerprint", "")),
             checksum=checksum,
         )
 
@@ -91,10 +93,18 @@ class RuntimeSnapshot:
                 "compiled_fingerprint": self.compiled_fingerprint,
                 "generation": self.generation,
                 "state": deep_thaw(self.state),
+                "scene_fingerprint": self.scene_fingerprint,
             }
         )
 
-    def verify(self, *, model_fingerprint: str, compiled_fingerprint: str, mode: str) -> None:
+    def verify(
+        self,
+        *,
+        model_fingerprint: str,
+        compiled_fingerprint: str,
+        mode: str,
+        scene_fingerprint: str = "",
+    ) -> None:
         from ..common.limits import ValidationError
 
         if self.version != SNAPSHOT_VERSION:
@@ -109,6 +119,8 @@ class RuntimeSnapshot:
             raise ValidationError("RuntimeSnapshot 的 CompiledModel 指纹与当前编译结果不匹配")
         if self.mode != mode:
             raise ValidationError("RuntimeSnapshot 的模式与当前运行时不一致")
+        if scene_fingerprint and self.scene_fingerprint and self.scene_fingerprint != scene_fingerprint:
+            raise ValidationError("RuntimeSnapshot 的场景结构指纹与当前运行时不一致")
 
 
 class Runtime:
@@ -151,7 +163,15 @@ class Runtime:
         create_engine = importlib.import_module(
             ".engine_registry", __package__
         ).create_engine
-        self._engine = create_engine(compiled.mode, self._scene)
+        # 把编译计划真正交给引擎：执行顺序/变量布局来自 CompiledModel，
+        # 不再让引擎仅凭 Scene 插入顺序重新推导。
+        try:
+            self._engine = create_engine(compiled.mode, self._scene, plan=compiled)
+        except TypeError as exc:
+            # 兼容测试/旧插件替换的两参数 create_engine 工厂；生产入口接受 plan。
+            if "plan" not in str(exc):
+                raise
+            self._engine = create_engine(compiled.mode, self._scene)
 
     # ---- 基本属性 ---------------------------------------------------------
     @property
@@ -342,6 +362,9 @@ class Runtime:
         return copy.deepcopy(self._engine.capture_checkpoint())
 
     def snapshot(self) -> RuntimeSnapshot:
+        # 延迟导入：避免 netlab.core.model 包导入期拉起 compute 依赖链（A7）。
+        from .scene_engines import _scene_fingerprint
+
         self._ensure_alive()
         checkpoint = self._engine.capture_checkpoint()
         self._sync_component_states(checkpoint)
@@ -357,9 +380,12 @@ class Runtime:
             compiled_fingerprint=self._compiled.fingerprint,
             generation=self._generation,
             state=deep_freeze(state),
+            scene_fingerprint=_scene_fingerprint(self._scene),
         )
 
     def restore(self, snapshot: RuntimeSnapshot | Mapping[str, Any]) -> None:
+        from .scene_engines import _scene_fingerprint
+
         self._ensure_alive()
         if not isinstance(snapshot, RuntimeSnapshot):
             snapshot = RuntimeSnapshot.from_payload(snapshot)
@@ -367,6 +393,7 @@ class Runtime:
             model_fingerprint=self._compiled.model_fingerprint,
             compiled_fingerprint=self._compiled.fingerprint,
             mode=self._compiled.mode,
+            scene_fingerprint=_scene_fingerprint(self._scene),
         )
         payload = deep_thaw(snapshot.state)
         engine_state: Any = payload

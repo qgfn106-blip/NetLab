@@ -3,6 +3,7 @@
 > 基线提交：5c076eae55f739e2265327c0c73a7dac3440358a ｜ 代码整改合并基线：e8720f2（P1 PR #71 merge 376b2bb；P2 PR #72 merge e8720f2；本文档经 PR #73 同步合入）；P3 Core V2 经 PR #75 merge 3817422（2026-11-26）；LM-05/06/07 经 PR #76 merge 1596c370（2026-11-26）
 > 版本：NetLab 3.20.2 / Project Schema 8 ｜ 审计日期：2026-11-24
 > 状态取值（严格）：已合并 / 部分落地已合并 / 本地完成待评审（历史状态，现已随 PR #75 合并）/ 实质能力已合入 main / 规划完成（未实施）/ 未开始。「提交」列：具体 commit 与合并结果（PR/merge commit）。
+> **2026-11-30 追加**：本表是 2026-11-24 P0–P3 整改批次的历史台账；其后 main 已推进到 `2e062c4`（PR #80/#81，含 Model/CompiledModel/Runtime 三层分离、SPI v2 与 3.20.2）。本轮「全面架构完善与插件管理中心」的逐项复核、修复与验收证据另见 [NETLAB_ARCH_PLUGIN_CENTER_ACCEPTANCE_20261130.md](NETLAB_ARCH_PLUGIN_CENTER_ACCEPTANCE_20261130.md)。
 
 ## 总表
 
@@ -63,3 +64,9 @@
 - P2-06 文档契约已改「覆盖」；save_text 残余直写已接 ensure_allowed_path；「任意路径逃逸风险」经 desktop/bridge.py ensure_allowed_path 已受保护、不成立。
 - P3 追加实施与 P2-05 增强均已随 PR #75（merge 3817422，2026-11-26，基 main=5c076eae）合并；P3-02 analysis 分层 a3ccfa8、P3-05 四层门禁 a3ccfa8；全量 pytest 1811 passed/14 skipped/0 failed、覆盖率 87%（≥81）；前端 typecheck/build/test:utils 96 passed/parity 117 TS、1143 声明、107 运行模块/分层守卫 OK（24 模块、0 cycles）/端点快照 91 路径/101 条目/check_architecture A2 TS 环 0/L1 smoke passed；P3-06 全量拆分 dd0e924，app.ts 5 行。
 - P0-03 修复结论与回归数据见 docs/audit/findings/loop_math_fix.md；最新全量以 1817 passed/14 skipped/0 failed（LM-05/06/07 修复后）为准（历史基线 1789/82.70% 见 §62），P0-04 带夹具全量与 requirements --all(43) 已回填 reports/evidence/；LM-05/06/07 已随 PR #76 合并 main=1596c370（2026-11-26，caa6887 + d44c79e，六项 CI 全绿）。
+
+## 2026-11-30 批次状态
+
+- 基线：`origin/main=2e062c4`（PR #81，2026-11-29）。
+- 本轮分支：`feat/2026-11-30-arch-plugin-center`；内容：N-01/N-03/N-04/N-05/N-06/N-07/N-08/N-09/N-10/N-12 修复或补齐，插件中心后端/前端/测试/文档落地。
+- 详细验收状态与未决项：见 [NETLAB_ARCH_PLUGIN_CENTER_ACCEPTANCE_20261130.md](NETLAB_ARCH_PLUGIN_CENTER_ACCEPTANCE_20261130.md)。

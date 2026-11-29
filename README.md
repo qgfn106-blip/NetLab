@@ -106,7 +106,7 @@ python -m netlab.desktop
 - 插件包放在 `extensions/plugins/<plugin-id>/`，每个包包含 `plugin.json`、Python 入口与可选说明。
 - 插件只能从 `netlab.plugin_api.v1` 导入稳定接口；现有 `signal`/`circuit`/`vector` 内核不可替换，但可以注册新的引擎 mode。
 - 插件能力：节点计算、连接函数、电路元件、分析算法、数据导入导出、面板、视觉、模板、独立引擎。
-- 完整规范见 [EXTENSIBILITY_ARCHITECTURE.md](netlab/docs/EXTENSIBILITY_ARCHITECTURE.md)，上手示例见 [PLUGIN_GUIDE.md](netlab/docs/PLUGIN_GUIDE.md)，扩展点清单见 [EXTENDING.md](netlab/docs/EXTENDING.md)。
+- 完整规范见 [EXTENSIBILITY_ARCHITECTURE.md](netlab/docs/EXTENSIBILITY_ARCHITECTURE.md)，上手示例见 [PLUGIN_GUIDE.md](netlab/docs/PLUGIN_GUIDE.md)，应用内管理见 [PLUGIN_CENTER.md](netlab/docs/PLUGIN_CENTER.md)，扩展点清单见 [EXTENDING.md](netlab/docs/EXTENDING.md)。
 
 <!-- BEGIN LAST 20 UPDATES -->
 
@@ -114,6 +114,9 @@ python -m netlab.desktop
 
 | 日期 | 更新内容 |
 |---|---|
+| 2026-11-30 | docs(plugin): clarify capability enforcement boundary |
+| 2026-11-30 | feat(plugin-api): enforce manifest capabilities through PluginFacade |
+| 2026-11-30 | feat: add in-app plugin center and complete architecture hardening |
 | 2026-11-29 | feat(plugin-api): add SPI v2 native engine lifecycle |
 | 2026-11-28 | docs(model): document plugin SPI v2 native lifecycle gap |
 | 2026-11-28 | fix(analysis): require explicit feedback polarity in legacy endpoints |
@@ -131,9 +134,6 @@ python -m netlab.desktop
 | 2026-11-26 | docs(changelog): record three-layer model architecture and loop-sign fixes |
 | 2026-11-26 | feat(model): isolate runtime scene and component state |
 | 2026-11-26 | fix(loop-analysis): propagate physical feedback sign through loop synthesis |
-| 2026-11-26 | feat(model): separate Model, CompiledModel and Runtime layers |
-| 2026-11-26 | fix(loop-analysis): unify signed loop gain and Nyquist critical point |
-| 2026-11-26 | docs: sync audit status to PR #76 merge 1596c370 |
 
 <!-- END LAST 20 UPDATES -->
 
@@ -142,8 +142,9 @@ python -m netlab.desktop
 - [ARCHITECTURE.md](ARCHITECTURE.md) —— 分层、场景数据模型、求解器、插件层与前端数据流（含[结构图](docs/assets/netlab-architecture.svg)）
 - [netlab/docs/CODE_GUIDE.md](netlab/docs/CODE_GUIDE.md) —— 目录地图、模块职责、关键符号与调用链
 - [netlab/docs/MATH.md](netlab/docs/MATH.md) —— 数学原理导航：网络架构、信号流与电路元件、仿真分析三份专题
-- [netlab/docs/EXTENSIBILITY_ARCHITECTURE.md](netlab/docs/EXTENSIBILITY_ARCHITECTURE.md) —— 插件 API v1、工程格式 v8、UI profile、EngineProtocol
+- [netlab/docs/EXTENSIBILITY_ARCHITECTURE.md](netlab/docs/EXTENSIBILITY_ARCHITECTURE.md) —— 插件 API v1/v2、工程格式 v8、UI profile、EngineProtocol
 - [netlab/docs/PLUGIN_GUIDE.md](netlab/docs/PLUGIN_GUIDE.md) —— 插件包开发与本地加载
+- [netlab/docs/PLUGIN_CENTER.md](netlab/docs/PLUGIN_CENTER.md) —— 应用内插件中心：扫描、加载、依赖、权限、配置与诊断
 - [OPERATION.md](OPERATION.md) —— 界面速览、快捷键、建图/建电路、曲线与回放、工程文件
 - [INSTALL.md](INSTALL.md) —— 安装、离线部署、局域网访问、故障排查
 
@@ -240,7 +241,7 @@ Netlab 设计为**每人一份、本机运行**：服务默认只监听 `127.0.0
 **架构与代码**
 - [netlab/docs/ARCHITECTURE.md](netlab/docs/ARCHITECTURE.md)、[ARCHITECTURE_BOUNDARIES.md](netlab/docs/ARCHITECTURE_BOUNDARIES.md)、[CODE_GUIDE.md](netlab/docs/CODE_GUIDE.md)
 - [CORE_INTERFACE_CONTRACTS.md](netlab/docs/CORE_INTERFACE_CONTRACTS.md)、[CORE_OBJECT_RELATIONSHIP.md](netlab/docs/CORE_OBJECT_RELATIONSHIP.md)、[MODULES_HOWTO.md](netlab/docs/MODULES_HOWTO.md)、[SOLVER_CODE_MAP.md](netlab/docs/SOLVER_CODE_MAP.md)
-- [EXTENDING.md](netlab/docs/EXTENDING.md)、[EXTENSIBILITY_ARCHITECTURE.md](netlab/docs/EXTENSIBILITY_ARCHITECTURE.md)、[PLUGIN_GUIDE.md](netlab/docs/PLUGIN_GUIDE.md)、[VSCODE_INTEGRATION.md](netlab/docs/VSCODE_INTEGRATION.md)
+- [EXTENDING.md](netlab/docs/EXTENDING.md)、[EXTENSIBILITY_ARCHITECTURE.md](netlab/docs/EXTENSIBILITY_ARCHITECTURE.md)、[PLUGIN_GUIDE.md](netlab/docs/PLUGIN_GUIDE.md)、[PLUGIN_CENTER.md](netlab/docs/PLUGIN_CENTER.md)、[VSCODE_INTEGRATION.md](netlab/docs/VSCODE_INTEGRATION.md)
 
 **模型与接口设计**
 - [CORE_MODEL_V2.md](netlab/docs/CORE_MODEL_V2.md)、[CORE_ARCHITECTURE_V2.md](netlab/docs/CORE_ARCHITECTURE_V2.md)、[MINIMAL_DATA_MODEL_EXAMPLE.md](netlab/docs/MINIMAL_DATA_MODEL_EXAMPLE.md)、[TYPED_PORT_SYSTEM.md](netlab/docs/TYPED_PORT_SYSTEM.md)

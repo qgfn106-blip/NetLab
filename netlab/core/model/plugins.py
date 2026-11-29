@@ -1,4 +1,4 @@
-"""R40 插件包加载器（plugin_api v1）。
+"""R40 插件包加载器（plugin_api v1，兼容 v2 声明）。
 
 边界：插件是受信任的进程内 Python 代码，不是沙箱。这里负责 manifest 校验、
 依赖拓扑、入口执行、能力校验、注册表安装/卸载与状态展示；不自动下载插件，
@@ -136,8 +136,8 @@ class PluginManifest:
         version = str(payload.get("version") or "").strip()
         _parse_semver(version)
         api = str(payload.get("plugin_api") or "").strip()
-        if not api.startswith("1."):
-            raise ValidationError("plugin_api 主版本必须为 1")
+        if not (api.startswith("1.") or api.startswith("2.")):
+            raise ValidationError("plugin_api 主版本必须为 1 或 2")
         capabilities = payload.get("capabilities") or []
         if not isinstance(capabilities, list) or not capabilities:
             raise ValidationError("capabilities 必须是非空数组")

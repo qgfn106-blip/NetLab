@@ -114,6 +114,7 @@ python -m netlab.desktop
 
 | 日期 | 更新内容 |
 |---|---|
+| 2026-11-29 | feat(plugin-api): add SPI v2 native engine lifecycle |
 | 2026-11-28 | docs(model): document plugin SPI v2 native lifecycle gap |
 | 2026-11-28 | fix(analysis): require explicit feedback polarity in legacy endpoints |
 | 2026-11-28 | fix(model): decouple scene checkpoints from engine identity |
@@ -133,7 +134,6 @@ python -m netlab.desktop
 | 2026-11-26 | feat(model): separate Model, CompiledModel and Runtime layers |
 | 2026-11-26 | fix(loop-analysis): unify signed loop gain and Nyquist critical point |
 | 2026-11-26 | docs: sync audit status to PR #76 merge 1596c370 |
-| 2026-11-26 | test(analysis): add D-5 shadow report for LM-05/06/07 compute changes |
 
 <!-- END LAST 20 UPDATES -->
 

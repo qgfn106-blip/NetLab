@@ -11,6 +11,7 @@ from dataclasses import dataclass
 from typing import Any
 
 from ...plugin_api.v1 import EngineSpec
+from ...plugin_api.v2 import is_native_lifecycle_spec, missing_native_lifecycle_methods
 from ..common.limits import ValidationError
 
 ENGINE_SPECS: dict[str, EngineSpec] = {}
@@ -26,11 +27,34 @@ def is_builtin_mode(mode: str) -> bool:
     return mode in BUILTIN_MODES
 
 
+def _validate_native_engine_spec(spec: EngineSpec) -> None:
+    """注册阶段校验 v2 原生引擎是否具备完整生命周期方法。
+
+    EngineSpec.factory 的入参是 Scene；注册阶段还没有真实场景，因此用 None
+    做契约探针。v2 原生插件应接受该探针（只保存引用、不执行场景逻辑）。
+    """
+    try:
+        model = spec.factory(None)
+    except Exception as exc:  # noqa: BLE001 - 转成明确的注册错误
+        raise ValidationError(
+            f"Engine SPI v2 原生引擎 {spec.mode!r} 工厂无法在注册阶段实例化：{exc}"
+        ) from exc
+    if model is None:
+        raise ValidationError(f"Engine SPI v2 原生引擎 {spec.mode!r} 工厂返回空实例")
+    missing = missing_native_lifecycle_methods(model)
+    if missing:
+        raise ValidationError(
+            f"Engine SPI v2 原生引擎 {spec.mode!r} 必须实现生命周期方法：{', '.join(missing)}"
+        )
+
+
 def register_engine(spec: EngineSpec, *, plugin_id: str = "") -> EngineSpec:
     if spec.mode in BUILTIN_MODES:
         raise ValueError("不能替换内置模式 signal/circuit/vector")
     if spec.mode in ENGINE_SPECS:
         raise RuntimeError(f"重复注册引擎模式：{spec.mode}")
+    if is_native_lifecycle_spec(spec):
+        _validate_native_engine_spec(spec)
     ENGINE_SPECS[spec.mode] = spec
     if plugin_id:
         ENGINE_OWNERS[spec.mode] = plugin_id
@@ -166,6 +190,8 @@ def assemble_engine(
             solver_options=getattr(scene, "solver_options", None),
         )
         return EngineAssembly(mode=mode, model=model, compiled=compiled, runtime=runtime)
+    if is_native_lifecycle_spec(ENGINE_SPECS.get(mode)):
+        return _assemble_native_plugin_engine(mode, scene, block_instances=block_instances)
     model = create_engine(mode, scene)
     compile_fn = getattr(model, "compile", None)
     compiled_target = compile_fn() if callable(compile_fn) else model
@@ -176,6 +202,37 @@ def assemble_engine(
     compiled = _PluginCompiledModel(compiled_target)
     runtime_engine = getattr(runtime_target, "engine", model)
     runtime = _PluginRuntime(runtime_target, runtime_engine)
+    return EngineAssembly(mode=mode, model=model, compiled=compiled, runtime=runtime)
+
+
+def _assemble_native_plugin_engine(
+    mode: str, scene: Any, *, block_instances: Any = None
+) -> EngineAssembly:
+    """v2 原生插件：真实 Model → compile → CompiledModel → create_runtime。"""
+    model = create_engine(mode, scene)
+    missing = missing_native_lifecycle_methods(model)
+    if missing:
+        raise RuntimeError(
+            f"Engine SPI v2 原生引擎 {mode!r} 缺少生命周期方法：{', '.join(missing)}"
+        )
+    compiled = model.compile()
+    if compiled is None or compiled is model:
+        raise RuntimeError(f"Engine SPI v2 原生引擎 {mode!r} compile() 未返回独立编译产物")
+    runtime_fn = model.create_runtime
+    kwargs: dict[str, Any] = {}
+    if _accepts_keyword(runtime_fn, "initial_state"):
+        from .compiled_model import _scene_initial_state
+
+        kwargs["initial_state"] = _scene_initial_state(scene)
+    if _accepts_keyword(runtime_fn, "block_instances"):
+        kwargs["block_instances"] = block_instances
+    if _accepts_keyword(runtime_fn, "solver_options"):
+        kwargs["solver_options"] = getattr(scene, "solver_options", None)
+    runtime = runtime_fn(compiled, **kwargs)
+    if runtime is None or runtime is model or runtime is compiled:
+        raise RuntimeError(f"Engine SPI v2 原生引擎 {mode!r} create_runtime() 未返回独立运行时")
+    if getattr(runtime, "engine", None) is None:
+        raise RuntimeError(f"Engine SPI v2 原生运行时 {mode!r} 未暴露 engine")
     return EngineAssembly(mode=mode, model=model, compiled=compiled, runtime=runtime)
 
 

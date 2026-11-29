@@ -1,13 +1,13 @@
 # 插件三层装配与 Engine SPI v2 可行性评估
 
-> 状态：评估记录（2026-11-28）。本评估不修改插件三层相关生产代码；结论供 Engine SPI v2 设计评审与后续独立立项使用。
-> 依据：`netlab/docs/ENGINE_SPI_V2.md`（Proposed，设计冻结草案，§边界明确“不写生产代码；不改 scene.py/scene_engines.py/engine_registry.py；Plugin 不能替换内建 Engine；不改 FEM”）。
+> 状态：评估记录（2026-11-28）；2026-11-29 已按方案 B 实施 v2 native-lifecycle 路径，详见 `netlab/docs/ENGINE_SPI_V2.md` 第 8 节与 `netlab/plugin_api/v2/__init__.py`。
+> 依据：`netlab/docs/ENGINE_SPI_V2.md`（Proposed，设计冻结草案，§边界明确“不写生产代码；不改 scene.py/scene_engines.py/engine_registry.py；Plugin 不能替换内建 Engine；不改 FEM”）。该边界是 2026-11-28 评估时的约束；2026-11-29 用户批准方案 B 后，已在独立分支实现 v2 加性路径，未改 v1 适配器与内建 Engine。
 
 ## 1. 结论
 
 当前插件模式确实完成了 **Model → compile → CompiledModel → create_runtime** 的调用链，但插件引擎始终被 `_PluginCompiledModel` / `_PluginRuntime` 适配器包住；当插件没有实现生命周期方法时，适配器退回旧插件协议。因此“插件三层”目前是**兼容层意义上的三层**，不是架构意义上的独立三层。
 
-要实现真正的插件三层，需要先给插件增加**可声明、可验证的 native-lifecycle 契约**，并让 `assemble_engine()` 只在插件提供真实 `compile/create_runtime` 且返回独立对象时跳过适配器。该改动会触及 `engine_registry.py` 与插件 API 契约，超出本文件“设计冻结草案”的授权边界，故本轮只完成可行性评估，不直接改生产代码。
+要实现真正的插件三层，需要先给插件增加**可声明、可验证的 native-lifecycle 契约**，并让 `assemble_engine()` 只在插件提供真实 `compile/create_runtime` 且返回独立对象时跳过适配器。该改动会触及 `engine_registry.py` 与插件 API 契约，超出本文件“设计冻结草案”的原始授权边界；2026-11-29 用户明确批准方案 B 后，已在独立分支完成实现与契约测试（见第 7 节与 `netlab/docs/ENGINE_SPI_V2.md` 第 8 节）。
 
 ## 2. 现状链路与证据
 
@@ -97,6 +97,6 @@
 
 ## 7. 本轮边界与遗留
 
-- 本轮插件三层改造不修改 `netlab/core/model/scene.py`、`scene_engines.py`、`engine_registry.py` 或 `netlab/plugin_api/v1` 的生产实现；原因是 `ENGINE_SPI_V2.md` 仍为 Proposed 设计冻结草案，未获实施授权。
-- 当前插件兼容性由 `netlab/tests/test_p1s2_engine_spi_v2.py`、`test_p1s2_engine_spi_v2_slice2.py` 和 `test_p1_1_plugin_mode_loading.py` 覆盖；后续 v2 实施应在此基础上增加 native-lifecycle 契约测试。
-- 结论：插件“真正三层”需要独立设计评审与实施 PR；在此之前，最终验收报告应如实标注为“engine-only SPI v1 兼容适配层”，不得标为已完成。
+- 2026-11-29 实施结果：新增 `netlab/plugin_api/v2/__init__.py` 与 `netlab/tests/test_engine_spi_v2_native_lifecycle.py`；`engine_registry.register_engine()` 增加 v2 注册期契约校验；`assemble_engine()` 增加 v2 原生链路，v1 插件继续走适配器。
+- 本轮仍不修改 `netlab/plugin_api/v1` 的既有语义；`ENGINE_SPI_V2.md` 的开放问题 1、2 仍待用户裁定。
+- 结论：插件“真正三层”的可选 v2 路径已实现并有契约测试；v1 兼容路径继续保留。

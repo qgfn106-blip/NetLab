@@ -1,8 +1,8 @@
 # Engine SPI V2 设计冻结（阶段 4 / P1-A）
 
-> 状态：设计规范（`Proposed`，设计冻结草案，待评审）。本文是目标设计口径，不是当前实现；ADR 不是实施授权，Plugin v1 不是沙箱。
+> 状态：设计规范（Implemented，2026-11-29 已实现可选的 v2 native-lifecycle 路径；v1 行为保持兼容）。本文是设计口径与实施记录；ADR 不是实施授权，Plugin v1 不是沙箱。
 > 依据：`NETLAB_V2_PLANNING_REVIEW.md:118-123`（Engine 五问）、`NETLAB_V2_PLANNING_REVIEW.md:128-136`、`CORE_ARCHITECTURE_AUDIT.md:385`（P1-A 先写三份文档不要先改代码）、`CORE_ARCHITECTURE_AUDIT.md §5`（P1-B2 插件 mode 端到端断路）。（注：文中引用的内部设计文档 / ADR 已迁 Private-Docs，不重建）
-> 边界：不写生产代码；不改 `netlab/core/model/scene.py`、`netlab/core/model/scene_engines.py`、`netlab/core/model/engine_registry.py`；Plugin 不能替换内建 Engine；不改 FEM。
+> 边界：v2 是 `plugin_api` 的加性扩展；Plugin 不能替换内建 Engine；不改 FEM。v1 `EngineSpec` 与 `_PluginCompiledModel` / `_PluginRuntime` 适配器保持不动。
 
 ## 1. EngineSpec 能力声明
 
@@ -12,7 +12,7 @@
 | --- | --- | --- |
 | `mode` | `str` | 领域模式标识（signal / circuit / vector / 插件 mode） |
 | `domain` | `str` | 计算领域 |
-| `version` | `int` | SPI 契约版本 |
+| `version` | `str` | SPI 契约版本；主版本 >= 2 启用 v2 原生生命周期 |
 | `supported_node_kinds` | `Sequence[str]` | 该引擎接受的节点 kind 白名单 |
 | `supported_edge_kinds` | `Sequence[str]` | 该引擎接受的边 kind 白名单（见 `CORE_MODEL_V2.md` §7） |
 | `supported_port_types` | `Sequence[str]` | 该引擎接受的 PortType 标识白名单 |
@@ -91,6 +91,15 @@ flowchart LR
 3. 兼容窗口：**已按用户 2026-11-15 裁定**——保留现行 loader 已验证的全部历史输入路径 v0–v7 + 独立 scene-json，不主动收缩；任何历史迁移删除须影响评估 + 弃用公告 + 替代方案 + 用户明确批准。详见 `MIGRATION_AND_COMPATIBILITY.md` §3。
 
 在用户裁定前，第 1、2 项不进入实现；第 3 项（兼容窗口）已按用户 2026-11-15 裁定生效。`ADR-001/002/003/004/006/007` 保持 `Proposed`。
+
+## 8. 实施状态（2026-11-29）
+
+- 新增 `netlab/plugin_api/v2/__init__.py`，定义 `PluginModel`、`PluginCompiledModel`、`PluginRuntime` 协议，以及 `PLUGIN_API_VERSION = "2.0"`。
+- `EngineSpec.version` 主版本 >= 2 的插件启用 native lifecycle；`engine_registry.register_engine()` 在注册期调用工厂探针并校验 `compile` / `create_runtime`，缺项抛 `ValidationError`。
+- `assemble_engine()` 对 v2 原生插件走真实 `model.compile()` → `model.create_runtime(compiled, ...)`，返回独立 `EngineAssembly`，不再包 v1 适配器；v1 插件继续走 `_PluginCompiledModel` / `_PluginRuntime`。
+- 原生 `PluginRuntime` 除 `engine/scene/step/snapshot/restore/dispose` 外，还必须实现 `Scene.step/reset/zero_time` 调用的 `stats()`、`reset()`、`zero_time()`，以及探针接口 `probes()`；v2 不对运行时包适配器，缺方法时由插件实现方负责。
+- 插件 manifest 允许 `plugin_api` 主版本 1 或 2。
+- 契约测试：`netlab/tests/test_engine_spi_v2_native_lifecycle.py`；现有 v1 SPI 测试保持通过。
 
 
 ## 附：EngineSpec 代码现状（2026-11-17 核对，非契约变更）

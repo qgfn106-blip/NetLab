@@ -114,6 +114,7 @@ python -m netlab.desktop
 
 | 日期 | 更新内容 |
 |---|---|
+| 2026-11-30 | feat(plugin-api): enforce manifest capabilities through PluginFacade |
 | 2026-11-30 | feat: add in-app plugin center and complete architecture hardening |
 | 2026-11-29 | feat(plugin-api): add SPI v2 native engine lifecycle |
 | 2026-11-28 | docs(model): document plugin SPI v2 native lifecycle gap |
@@ -133,7 +134,6 @@ python -m netlab.desktop
 | 2026-11-26 | feat(model): isolate runtime scene and component state |
 | 2026-11-26 | fix(loop-analysis): propagate physical feedback sign through loop synthesis |
 | 2026-11-26 | feat(model): separate Model, CompiledModel and Runtime layers |
-| 2026-11-26 | fix(loop-analysis): unify signed loop gain and Nyquist critical point |
 
 <!-- END LAST 20 UPDATES -->
 

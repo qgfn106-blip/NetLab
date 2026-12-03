@@ -29,6 +29,7 @@ from .core.compute.fem import FemSimulation
 #: 服务端代码版本（与 frontend/index.html 的 ?v= 对齐）；用于检测「前端已更新、后端进程仍是旧的」
 APP_BUILD = __version__
 from .core.common.limits import NetlabError, ValidationError
+from .core.model.engine_registry import EngineRegistry
 from .core.model.networks import NetworkContainer
 
 #: 最近一次打开/保存/创建的工程目录（用于把校验报告写进它的 exports/）。
@@ -76,7 +77,13 @@ def _resolve_frontend_dir() -> Path:
 
 FRONTEND_DIR = _resolve_frontend_dir()
 STATIC_DIR = FRONTEND_DIR  # 兼容旧名字：前端资源已迁到 NetlabHome/frontend/
-SERVICE: NetworkContainer = NetworkContainer(default_simulation(), name="网络 1")
+#: 应用容器持有的引擎注册表；插件注册与所有网络场景共享此实例，不再直接写模块级全局。
+SERVICE_ENGINE_REGISTRY = EngineRegistry()
+SERVICE: NetworkContainer = NetworkContainer(
+    default_simulation(engine_registry=SERVICE_ENGINE_REGISTRY),
+    name="网络 1",
+    engine_registry=SERVICE_ENGINE_REGISTRY,
+)
 FEM: FemSimulation = FemSimulation()
 
 
@@ -85,7 +92,7 @@ async def lifespan(_app: FastAPI):
     SERVICE.ensure_assembled()
     SERVICE.ensure_thread()
     FEM.ensure_thread()
-    manager = get_plugin_manager()
+    manager = get_plugin_manager(engine_registry=SERVICE_ENGINE_REGISTRY)
     manager.scan(load=True)
     # D7：PlotKit 变成必需内部插件，启动顺序固定为
     # 扫描 -> 注册必需插件 -> 探针（版本 + 能力）-> 挂载 -> ready；

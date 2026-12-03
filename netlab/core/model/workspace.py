@@ -327,7 +327,10 @@ def _write_payload(path: Path, payload: dict[str, Any]) -> dict[str, Any]:
 
 
 def load_workspace(
-    target: str | os.PathLike[str], *, library_root: str | None = None
+    target: str | os.PathLike[str],
+    *,
+    library_root: str | None = None,
+    engine_registry: Any = None,
 ) -> tuple[Workspace, dict[str, Any]]:
     """打开工程目录（或单文件工程），返回工作区视图与已校验工程。
 
@@ -335,7 +338,9 @@ def load_workspace(
     """
     project_file = project_file_for(target)
     workspace = workspace_for(project_file, library_root=library_root)
-    project = load_project(project_file, library=str(workspace.library))
+    project = load_project(
+        project_file, library=str(workspace.library), engine_registry=engine_registry
+    )
     return workspace, project
 
 
@@ -479,14 +484,16 @@ def prune_snapshots(
     return removed
 
 
-def load_snapshot(workspace: Workspace, name: str) -> dict[str, Any]:
+def load_snapshot(
+    workspace: Workspace, name: str, *, engine_registry: Any = None
+) -> dict[str, Any]:
     """按快照文件名恢复；名字必须匹配快照命名，杜绝路径穿越。"""
     if not isinstance(name, str) or SNAPSHOT_RE.match(name) is None:
         raise ValidationError(f"不是合法的快照文件名：{name!r}")
     path = _snapshot_dir(workspace) / name
     if not path.is_file():
         raise ValidationError(f"快照不存在：{name}")
-    return load_project(path)
+    return load_project(path, engine_registry=engine_registry)
 
 
 def save_workspace(

@@ -1,6 +1,6 @@
 # Netlab 插件中心（Plugin Center）
 
-> 最后更新：2026-11-30
+> 最后更新：2026-12-03
 > 状态：已实现（后端 `netlab.plugin_center` + `netlab.server_plugin_center`，前端 `frontend/app/plugin_center.ts`）
 > 适用范围：桌面端与浏览器端的插件管理界面、HTTP API、扫描/校验/依赖/生命周期/配置/诊断实现说明。
 
@@ -10,7 +10,7 @@
 
 - 在一个界面内完成插件的**扫描、识别、加载、卸载、启用、禁用、重载、配置、依赖检查、权限展示、运行状态、日志与诊断**。
 - 扫描阶段**只读**插件目录与 `plugin.json`，绝不 import 插件代码；只有执行“加载”/“扫描并加载”时才导入插件。
-- 插件是**受信任的进程内 Python 代码**，不是 OS 沙箱；能力声明由 `PluginFacade` 在 `PluginContext.register_*` 时强制校验，权限页展示声明与风险；OS/进程级隔离不强制（最终权限边界仍属待用户裁定事项，见 §8）。
+- 插件是**受信任的进程内 Python 代码**，不是 OS 沙箱；能力声明由 `PluginFacade` 在 `PluginContext.register_*` 时强制校验，权限页展示声明与风险；manifest 权限在加载前由 `PermissionPolicy` 闸门校验，OS/进程级隔离仍不强制（见 §8）。
 - 不提供在线市场、自动下载或自动 `pip install`。
 
 ## 2. 入口
@@ -53,7 +53,7 @@ netlab/plugin_center/
   manifest.py       # 在 PluginManifest.from_payload 之上的插件中心级校验
   dependencies.py   # 依赖图、拓扑顺序、缺失/版本冲突/循环检测
   configuration.py  # JSON Schema 子集校验与 config.json 持久化
-  permissions.py    # 权限目录与声明式风险展示
+  permissions.py    # 权限目录适配器（核心 PermissionPolicy 在 core/model/plugin_permissions.py）
   diagnostics.py    # 环境检查、插件检查、日志环形缓冲
   service.py        # PluginCenterService：聚合以上组件与 PluginManager
 netlab/server_plugin_center/
@@ -100,8 +100,9 @@ netlab/server_plugin_center/
 
 - 配置 schema 支持 JSON Schema 子集：`object/array/string/number/integer/boolean/null`，`properties/required/default/enum/min/max/minLength/maxLength/pattern/items/additionalProperties`。
 - 配置保存在插件私有数据目录，不写入插件包；非法配置只报告错误，不覆盖原文件。
-- 权限目录当前包含 `filesystem:plugin_data`、`filesystem:read/write`、`network:none/outbound`、`subprocess:none/spawn`、`clipboard:read/write`、`recorder`、`analysis`。未知权限只产生警告，不判非法（PlotKit 使用 `recorder/analysis`）。
-- **待用户裁定**：插件权限的强制边界（能力声明已由 `PluginFacade` 在注册期强制校验；当前未做 OS/进程级限制）；Runtime 快照的持久化格式。裁定前保持最小只读原则，并在文档中如实标注。
+- 权限目录当前包含 `filesystem:plugin_data`、`filesystem:read/write`、`network:none/outbound`、`subprocess:none/spawn`、`clipboard:read/write`、`recorder`、`analysis`。加载前 `PermissionPolicy.validate()` 会拒绝未登记或未授予的权限，插件记录进入 `error`（PlotKit 使用已授予的 `recorder/analysis`）。
+- 权限闸门只覆盖 manifest 声明，不是 OS 强制访问控制：插件代码直接 `open`/`socket`/`subprocess` 仍可绕过；OS 级隔离需宿主/容器层，属后续安全边界议题。
+- Runtime 快照已支持 `runtime-snapshot/1.0` 的原子 JSON 文件保存/加载（`netlab-runtime-snapshot-file/1` 外壳，恢复时校验模型/编译/场景指纹）；不写工程文件。
 
 ## 9. 依赖解析
 

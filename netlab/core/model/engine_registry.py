@@ -64,6 +64,45 @@ def _validate_native_engine_spec(spec: EngineSpec) -> None:
         )
 
 
+class EngineRegistry:
+    """可注入的引擎注册表；默认实例同时是进程级全局注册表视图。"""
+
+    def __init__(
+        self,
+        specs: dict[str, EngineSpec] | None = None,
+        owners: dict[str, str] | None = None,
+    ) -> None:
+        self.specs = specs if specs is not None else {}
+        self.owners = owners if owners is not None else {}
+
+    def register(self, spec: EngineSpec, *, plugin_id: str = "") -> EngineSpec:
+        if spec.mode in BUILTIN_MODES:
+            raise ValueError("不能替换内置模式 signal/circuit/vector")
+        if spec.mode in self.specs:
+            raise RuntimeError(f"重复注册引擎模式：{spec.mode}")
+        if is_native_lifecycle_spec(spec):
+            _validate_native_engine_spec(spec)
+        self.specs[spec.mode] = spec
+        if plugin_id:
+            self.owners[spec.mode] = plugin_id
+        return spec
+
+    def unregister(self, mode: str) -> None:
+        self.specs.pop(mode, None)
+        self.owners.pop(mode, None)
+
+    def get(self, mode: str) -> EngineSpec | None:
+        return self.specs.get(mode)
+
+    def modes(self) -> tuple[str, ...]:
+        return tuple(self.specs)
+
+
+def default_engine_registry() -> EngineRegistry:
+    """返回进程级默认注册表视图；PluginManager 默认绑定它。"""
+    return EngineRegistry(ENGINE_SPECS, ENGINE_OWNERS)
+
+
 def register_engine(spec: EngineSpec, *, plugin_id: str = "") -> EngineSpec:
     if spec.mode in BUILTIN_MODES:
         raise ValueError("不能替换内置模式 signal/circuit/vector")
@@ -82,8 +121,9 @@ def unregister_engine(mode: str) -> None:
     ENGINE_OWNERS.pop(mode, None)
 
 
-def plugin_modes() -> tuple[str, ...]:
-    return tuple(ENGINE_SPECS)
+def plugin_modes(registry: EngineRegistry | None = None) -> tuple[str, ...]:
+    specs = registry.specs if registry is not None else ENGINE_SPECS
+    return tuple(specs)
 
 
 def _builtin_factory(mode: str) -> Any:
@@ -112,13 +152,16 @@ def _accepts_plan(factory: Any) -> bool:
     )
 
 
-def create_engine(mode: str, scene: Any, *, plan: Any = None) -> Any:
+def create_engine(
+    mode: str, scene: Any, *, plan: Any = None, registry: EngineRegistry | None = None
+) -> Any:
     """内建与插件引擎的统一创建入口（G7）。
 
     ``plan`` 是 Runtime 传入的 CompiledModel 执行计划；新内建引擎直接消费它，
     旧插件工厂不声明该参数时保持原调用方式（兼容窗口内）。
     """
-    spec = ENGINE_SPECS.get(mode)
+    specs = registry.specs if registry is not None else ENGINE_SPECS
+    spec = specs.get(mode)
     if spec is not None:
         if _accepts_plan(spec.factory):
             engine = spec.factory(scene, plan=plan)
@@ -207,7 +250,11 @@ class _PluginRuntime:
 
 
 def assemble_engine(
-    mode: str, scene: Any, *, block_instances: Any = None
+    mode: str,
+    scene: Any,
+    *,
+    block_instances: Any = None,
+    registry: EngineRegistry | None = None,
 ) -> EngineAssembly:
     """内建模式走 Model → compile → CompiledModel → create_runtime 的真实链路。
 
@@ -227,9 +274,12 @@ def assemble_engine(
             solver_options=getattr(scene, "solver_options", None),
         )
         return EngineAssembly(mode=mode, model=model, compiled=compiled, runtime=runtime)
-    if is_native_lifecycle_spec(ENGINE_SPECS.get(mode)):
-        return _assemble_native_plugin_engine(mode, scene, block_instances=block_instances)
-    model = create_engine(mode, scene)
+    specs = registry.specs if registry is not None else ENGINE_SPECS
+    if is_native_lifecycle_spec(specs.get(mode)):
+        return _assemble_native_plugin_engine(
+            mode, scene, block_instances=block_instances, registry=registry
+        )
+    model = create_engine(mode, scene, registry=registry)
     compile_fn = getattr(model, "compile", None)
     compiled_target = compile_fn() if callable(compile_fn) else model
     runtime_fn = getattr(model, "create_runtime", None)
@@ -243,10 +293,14 @@ def assemble_engine(
 
 
 def _assemble_native_plugin_engine(
-    mode: str, scene: Any, *, block_instances: Any = None
+    mode: str,
+    scene: Any,
+    *,
+    block_instances: Any = None,
+    registry: EngineRegistry | None = None,
 ) -> EngineAssembly:
     """v2 原生插件：真实 Model → compile → CompiledModel → create_runtime。"""
-    model = create_engine(mode, scene)
+    model = create_engine(mode, scene, registry=registry)
     missing = missing_native_lifecycle_methods(model)
     if missing:
         raise RuntimeError(
@@ -273,17 +327,22 @@ def _assemble_native_plugin_engine(
     return EngineAssembly(mode=mode, model=model, compiled=compiled, runtime=runtime)
 
 
-def allowed_kinds(mode: str, *, edge: bool = False) -> tuple[str, ...] | None:
+def allowed_kinds(
+    mode: str, *, edge: bool = False, registry: EngineRegistry | None = None
+) -> tuple[str, ...] | None:
     """插件模式声明的节点/连接类型白名单；内置模式或未声明返回 ``None``（不限制）。"""
-    spec = ENGINE_SPECS.get(mode)
+    specs = registry.specs if registry is not None else ENGINE_SPECS
+    spec = specs.get(mode)
     if spec is None:
         return None
     return spec.edge_kinds if edge else spec.node_kinds
 
 
-def validate_kind(mode: str, kind: str, *, edge: bool = False) -> None:
+def validate_kind(
+    mode: str, kind: str, *, edge: bool = False, registry: EngineRegistry | None = None
+) -> None:
     """插件模式若声明类型白名单，则校验 ``kind`` 是否被允许（G2）。"""
-    allowed = allowed_kinds(mode, edge=edge)
+    allowed = allowed_kinds(mode, edge=edge, registry=registry)
     if not allowed:
         return
     if kind not in allowed:
@@ -291,7 +350,9 @@ def validate_kind(mode: str, kind: str, *, edge: bool = False) -> None:
         raise ValidationError(f"引擎模式 {mode!r} 不支持{what}类型 {kind!r}")
 
 
-def engine_catalog() -> list[dict[str, Any]]:
+def engine_catalog(registry: EngineRegistry | None = None) -> list[dict[str, Any]]:
+    specs = registry.specs if registry is not None else ENGINE_SPECS
+    owners = registry.owners if registry is not None else ENGINE_OWNERS
     return [
         {
             "mode": spec.mode,
@@ -299,14 +360,14 @@ def engine_catalog() -> list[dict[str, Any]]:
             "description": spec.description,
             "domain": spec.domain,
             "version": spec.version,
-            # 归属双通道：register_engine(plugin_id=...) 记在 ENGINE_OWNERS，
-            # spec.plugin_id 为 frozen dataclass 默认空；以 OWNERS 回退保证一致。
-            "plugin_id": spec.plugin_id or ENGINE_OWNERS.get(spec.mode, ""),
+            # 归属双通道：register(plugin_id=...) 记在 owners，
+            # spec.plugin_id 为 frozen dataclass 默认空；以 owners 回退保证一致。
+            "plugin_id": spec.plugin_id or owners.get(spec.mode, ""),
             "node_kinds": list(spec.node_kinds),
             "edge_kinds": list(spec.edge_kinds),
             "supported_port_types": list(spec.supported_port_types),
         }
-        for spec in ENGINE_SPECS.values()
+        for spec in specs.values()
     ]
 
 
@@ -352,7 +413,7 @@ def reset_registry() -> None:
 
 
 @contextmanager
-def engine_registry_scope(*, inherit: bool = False) -> Iterator[None]:
+def engine_registry_scope(*, inherit: bool = False) -> Iterator[EngineRegistry]:
     """在独立注册表作用域内运行（用于按项目/按测试隔离插件引擎）。
 
     默认进入空注册表：作用域内注册的引擎不会泄漏到进程级全局注册表，退出时
@@ -367,7 +428,7 @@ def engine_registry_scope(*, inherit: bool = False) -> Iterator[None]:
         ENGINE_SPECS.update(previous_specs)
         ENGINE_OWNERS.update(previous_owners)
     try:
-        yield
+        yield EngineRegistry(ENGINE_SPECS, ENGINE_OWNERS)
     finally:
         ENGINE_SPECS.clear()
         ENGINE_SPECS.update(previous_specs)

@@ -40,10 +40,11 @@ from ..compute.analysis_plugins import (
     unregister_analysis,
 )
 from .engine_registry import (
-    register_engine,
-    unregister_engine,
+    EngineRegistry,
+    default_engine_registry,
 )
 from .plugin_facade import PluginFacade
+from .plugin_permissions import PermissionPolicy
 from ..common.limits import ValidationError
 from ..semver import SEMVER_RE, parse_semver, satisfies
 
@@ -225,12 +226,17 @@ class PluginManager:
         *,
         data_root: str | Path | None = None,
         host_version: str | None = None,
+        engine_registry: EngineRegistry | None = None,
+        permission_policy: PermissionPolicy | None = None,
     ):
         self.root = Path(root or os.environ.get("NETLAB_PLUGIN_ROOT") or PLUGIN_ROOT)
         self.data_root = Path(
             data_root or os.environ.get("NETLAB_PLUGIN_DATA_ROOT") or PLUGIN_DATA_ROOT
         )
         self.host_version = host_version or HOST_VERSION
+        #: 项目级容器可注入独立注册表；默认绑定进程级注册表。
+        self.engine_registry = engine_registry or default_engine_registry()
+        self.permission_policy = permission_policy or PermissionPolicy()
         self._records: dict[str, PluginRecord] = {}
         self._disabled: set[str] = set()
         self._modules: dict[str, ModuleType] = {}
@@ -410,6 +416,8 @@ class PluginManager:
 
     def _load_record(self, record: PluginRecord) -> None:
         manifest = record.manifest
+        # 权限闸门：manifest 声明未授权/未登记权限时拒绝执行插件代码。
+        self.permission_policy.validate(manifest.permissions)
         for dep_id, dep_range in manifest.dependencies.items():
             dependency = self._records.get(dep_id)
             if dependency is None or dependency.status != "loaded":
@@ -470,7 +478,7 @@ class PluginManager:
                     elif capability == "visual":
                         self.visuals.pop(kind, None)
                     elif capability == "engine":
-                        unregister_engine(kind)
+                        self.engine_registry.unregister(kind)
                 except Exception:  # 撤销须容错幂等
                     logger.exception("回滚能力失败：%s/%s", capability, kind)
         record.registered.clear()
@@ -588,7 +596,7 @@ class PluginManager:
                     f"engine 插件 kind({spec_kind!r}) 必须与 mode({spec.mode!r}) 一致"
                 )
             kind = spec_kind or spec.mode
-            register_engine(spec, plugin_id=plugin_id)
+            self.engine_registry.register(spec, plugin_id=plugin_id)
         else:
             raise ValidationError(f"未实现的能力：{capability}")
         record.registered.setdefault(capability, []).append(kind)
@@ -614,7 +622,7 @@ class PluginManager:
                 elif capability == "visual":
                     self.visuals.pop(kind, None)
                 elif capability == "engine":
-                    unregister_engine(kind)
+                    self.engine_registry.unregister(kind)
         module = self._modules.pop(plugin_id, None)
         if module is not None:
             for name in [
@@ -738,12 +746,15 @@ _MANAGER: PluginManager | None = None
 _MANAGER_LOCK = threading.Lock()
 
 
-def get_plugin_manager() -> PluginManager:
+def get_plugin_manager(*, engine_registry: EngineRegistry | None = None) -> PluginManager:
     global _MANAGER
     if _MANAGER is None:
         with _MANAGER_LOCK:
             if _MANAGER is None:
-                _MANAGER = PluginManager()
+                _MANAGER = PluginManager(engine_registry=engine_registry)
+    elif engine_registry is not None:
+        # 允许应用容器在插件加载前绑定自己的作用域注册表。
+        _MANAGER.engine_registry = engine_registry
     return _MANAGER
 
 

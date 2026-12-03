@@ -27,6 +27,7 @@ from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
 from ..common.limits import ConflictError, NotFoundError, ValidationError
+from .engine_registry import EngineRegistry
 from .path_guard import ensure_allowed_path
 from .project import build_project_from_networks, project_scene_payload
 from .schematic import fill_missing_layout
@@ -38,11 +39,11 @@ if TYPE_CHECKING:
     from .contracts.simulation import SimulationProtocol as Simulation  # noqa: F401
 
 
-def _new_simulation(mode: str) -> "Simulation":
+def _new_simulation(mode: str, *, engine_registry: EngineRegistry | None = None) -> "Simulation":
     """构造 Simulation（函数内延迟导入，切断 model 顶层对 compute 实现的依赖）。"""
     from ..compute.simulation import Simulation as _Simulation
 
-    return _Simulation(Scene(mode))
+    return _Simulation(Scene(mode, engine_registry=engine_registry))
 
 
 def _blank_scene_payload(mode: str) -> dict[str, Any]:
@@ -60,8 +61,15 @@ def _blank_scene_payload(mode: str) -> dict[str, Any]:
 class NetworkContainer:
     """管理一个工程内的多条网络；默认只推进当前网络。"""
 
-    def __init__(self, initial: Simulation, *, name: str = "网络 1") -> None:
+    def __init__(
+        self,
+        initial: Simulation,
+        *,
+        name: str = "网络 1",
+        engine_registry: EngineRegistry | None = None,
+    ) -> None:
         self.lock = threading.RLock()
+        self.engine_registry = engine_registry
         self._entries: dict[str, Simulation] = {}
         self._names: dict[str, str] = {}
         self._order: list[str] = []
@@ -1015,10 +1023,10 @@ class NetworkContainer:
         self._require_writable()
         # 每条网络独立保存自己的工作模式；未指定时沿用当前网络的模式（向后兼容）。
         chosen = str(mode).strip() if mode is not None else self.current.scene.mode
-        if not is_known_mode(chosen):
+        if not is_known_mode(chosen, registry=self.engine_registry):
             raise ValidationError(f"未知的工作模式：{chosen!r}")
         template = _blank_scene_payload(chosen)
-        simulation = _new_simulation(chosen)
+        simulation = _new_simulation(chosen, engine_registry=self.engine_registry)
         try:
             simulation.load_scene(template)
         except Exception:
@@ -1036,13 +1044,13 @@ class NetworkContainer:
         """
         self._require_writable()
         clean = str(mode or "").strip()
-        if not is_known_mode(clean):
+        if not is_known_mode(clean, registry=self.engine_registry):
             raise ValidationError(f"未知的工作模式：{clean!r}")
         target = self._entry(network_id)
         if target.scene.mode == clean:
             return {"id": network_id, "mode": clean, "networks": self.list_networks()}
         template = _blank_scene_payload(clean)
-        replacement = _new_simulation(clean)
+        replacement = _new_simulation(clean, engine_registry=self.engine_registry)
         try:
             replacement.load_scene(template)
         except Exception:
@@ -1192,13 +1200,14 @@ class NetworkContainer:
             for item in raw_networks:
                 network_id = str(item.get("id") or uuid.uuid4().hex[:12])
                 name = str(item.get("name") or f"网络 {len(created) + 1}")[:60]
-                simulation = _new_simulation("signal")
+                simulation = _new_simulation("signal", engine_registry=self.engine_registry)
                 simulation.load_scene(
                     project_scene_payload(
                         project,
                         network_id or None,
                         library=library,
                         allow_degraded=allow_degraded,
+                        engine_registry=self.engine_registry,
                     )
                 )
                 fill_missing_layout(simulation.scene)

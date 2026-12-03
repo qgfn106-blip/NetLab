@@ -63,9 +63,9 @@ flowchart LR
 - Plugin 读：`PluginFacade.read_probe(name)`、`read_compiled_summary()`。
 - Plugin 写：`PluginFacade.write_parameter(name, value)`（仅白名单且 `writable=True` 的 Parameter）。
 - Plugin 不得：直接持有 `Runtime` 引用、替换内建 Engine、绕过 `SceneEdit` 改 Desc、访问未授权层。
-- 权限边界的**具体只读/可写层清单是待用户裁定的开放问题**（§7）。
+- 权限边界的具体只读/可写层清单已于 2026-12-03 裁定，见 §7。
 
-## 5. 与现状差异（P1-B2 根因）
+## 5. 与现状差异（P1-B2 根因；以下为 2026-11-29 修复前现状）
 
 | 现状 | 位置 | 问题 | V2 目标 |
 | --- | --- | --- | --- |
@@ -84,13 +84,13 @@ flowchart LR
 - 插件项目必须先过 manifest / `EngineSpec` 白名单静态校验，才允许 `compile`。
 - 每步单独提交、可回退；先 shadow 对拍再切默认（与 `CORE_ARCHITECTURE_AUDIT.md §6.1` 顺序一致）。（注：文中引用的内部设计文档 / ADR 已迁 Private-Docs，不重建）
 
-## 7. 待用户裁定的开放问题（Open Question / PENDING_USER_AUTHORIZATION）
+## 7. 已裁定边界（2026-12-03）
 
-1. **Plugin 权限边界（只读/可写哪些层）**：§4 给出最小 facade 草案，但「Plugin 是否可写 Presentation 层 / 是否可读 Compiled Model 细节」尚未裁定。未裁定前按最小只读实现，不扩权。
-2. 项目保存是否允许显式 Runtime 快照：见 `ENGINE_LIFECYCLE.md` §5、`MIGRATION_AND_COMPATIBILITY.md` §3。
+1. **Plugin 权限边界（只读/可写哪些层）**：已裁定最小只读边界——插件可经 `PluginFacade` 读编译摘要（不含 state/generation）、读探针、写 manifest 白名单参数；不得写 Presentation/UI 层、不得读 Runtime 状态、不得读完整 CompiledModel 明细。OS 级文件/网络/子进程仍不做沙箱，插件是受信任的进程内代码。
+2. **项目保存是否允许显式 Runtime 快照**：已裁定普通保存不含 Runtime 快照；显式快照以独立文件 `netlab-runtime-snapshot-file/1` 导出/导入，不进入 `.netlab` 工程 schema，`PROJECT_VERSION` 不变。见 `ENGINE_LIFECYCLE.md` §5。
 3. 兼容窗口：**已按用户 2026-11-15 裁定**——保留现行 loader 已验证的全部历史输入路径 v0–v7 + 独立 scene-json，不主动收缩；任何历史迁移删除须影响评估 + 弃用公告 + 替代方案 + 用户明确批准。详见 `MIGRATION_AND_COMPATIBILITY.md` §3。
 
-在用户裁定前，第 1、2 项不进入实现；第 3 项（兼容窗口）已按用户 2026-11-15 裁定生效。`ADR-001/002/003/004/006/007` 保持 `Proposed`。
+第 1、2 项已按 2026-12-03 授权实施；第 3 项（兼容窗口）已按用户 2026-11-15 裁定生效。`ADR-001/002/003/004/006/007` 保持 `Proposed`。
 
 ## 8. 实施状态（2026-11-29）
 
@@ -100,6 +100,7 @@ flowchart LR
 - 原生 `PluginRuntime` 除 `engine/scene/step/snapshot/restore/dispose` 外，还必须实现 `Scene.step/reset/zero_time` 调用的 `stats()`、`reset()`、`zero_time()`，以及探针接口 `probes()`；v2 不对运行时包适配器，缺方法时由插件实现方负责。
 - 插件 manifest 允许 `plugin_api` 主版本 1 或 2。
 - 契约测试：`netlab/tests/test_engine_spi_v2_native_lifecycle.py`；现有 v1 SPI 测试保持通过。
+- 2026-12-03：新增 `EngineRegistry` 项目作用域容器并接入 `PluginManager`/`Scene`/`NetworkContainer`/服务容器；manifest 权限闸门与 `PluginContext.data_path` 边界生效；Runtime 快照支持独立文件持久化。
 
 
 ## 附：EngineSpec 代码现状（2026-11-17 核对，非契约变更）

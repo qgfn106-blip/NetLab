@@ -294,7 +294,7 @@ def test_cascade_uninstall_moves_directories_to_trash(tmp_path: Path) -> None:
     _cleanup(center)
 
 
-def test_permissions_are_declared_but_not_enforced(tmp_path: Path) -> None:
+def test_permissions_are_declared_and_manifest_gate_enforced(tmp_path: Path) -> None:
     root = tmp_path / "plugins"
     _write_plugin(
         root,
@@ -304,7 +304,9 @@ def test_permissions_are_declared_but_not_enforced(tmp_path: Path) -> None:
     center = _make_center(tmp_path)
     detail = center.detail("com.example.perms")
     permissions = detail["permissions"]
-    assert permissions["enforced"] is False
+    assert permissions["enforced"] is True
+    assert permissions["mode"] == "manifest"
+    assert "加载前拒绝" in permissions["note"]
     names = {item["name"]: item for item in permissions["items"]}
     assert names["filesystem:plugin_data"]["granted"] is True
     assert names["network:outbound"]["granted"] is False

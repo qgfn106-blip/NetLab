@@ -5,6 +5,7 @@
 > 基线：`origin/main` = `2e062c4bbfc290976e2a10aaa9bf7a64fefdd526`（2026-11-29，Merge PR #81 feat/2026-11-29-plugin-spi-v2）
 > 工作树：`E:\Python\MyPython\ProjectPoint\ProjectPoint-worktrees\arch-plugin-20261130`
 > 依据：《NetLab 全面架构完善与应用内插件管理中心建设任务书》
+> 后续治理收尾（N-07、权限闸门、Runtime 快照持久化、浏览器 E2E）：见 [NETLAB_PLUGIN_GOVERNANCE_ACCEPTANCE_20261203.md](NETLAB_PLUGIN_GOVERNANCE_ACCEPTANCE_20261203.md)。
 
 ## 0. 状态图例
 

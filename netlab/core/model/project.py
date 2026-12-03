@@ -26,8 +26,8 @@ from typing import TYPE_CHECKING, Any
 from ..common.limits import LimitError, NetlabError, ValidationError, json_safe
 from .analysis_workbench_schema import normalize_analysis_workbench, ui_with_analysis_workbench
 from .path_guard import ensure_allowed_path
-from .scene import MODES, Scene
-from .engine_registry import plugin_modes
+from .scene import Scene
+from .scene_types import is_known_mode
 
 if TYPE_CHECKING:
     from .networks import NetworkContainer
@@ -44,11 +44,11 @@ PROJECT_SUFFIX = ".netlab"
 PROJECT_MAGIC = b"\x1fNLAB\x01"
 
 
-def _new_simulation(mode: str) -> "Simulation":
+def _new_simulation(mode: str, *, engine_registry: Any = None) -> "Simulation":
     """构造 Simulation 实例（函数内延迟导入，避免 model 顶层依赖 compute 实现）。"""
     from ..compute.simulation import Simulation as _Simulation
 
-    return _Simulation(Scene(mode))
+    return _Simulation(Scene(mode, engine_registry=engine_registry))
 
 
 def _now() -> str:
@@ -833,6 +833,7 @@ def validate_project(
     library: str | None = None,
     *,
     allow_degraded: bool = False,
+    engine_registry: Any = None,
 ) -> dict[str, Any]:
     """完整校验工程（含每条网络）并返回迁移后的副本；不改运行中的服务。
 
@@ -892,11 +893,11 @@ def validate_project(
         if not isinstance(scene_payload, dict):
             raise ValidationError(f"网络 {label!r} 的 scene 必须是对象")
         mode = scene_payload.get("mode", "signal")
-        if mode not in MODES and mode not in plugin_modes():
+        if not is_known_mode(mode, registry=engine_registry):
             raise ValidationError(f"网络 {label!r} 的未知场景模式：{mode!r}")
         trial_scene_payload = copy.deepcopy(scene_payload)
         trial_scene_payload["blocks"] = blocks
-        trial = Scene(mode)
+        trial = Scene(mode, engine_registry=engine_registry)
         # 复用场景层的全部校验（节点/连接/参数/拓扑/接地/功能块引用）。
         trial.load_payload(trial_scene_payload)
         engine = trial.ensure_engine()
@@ -912,7 +913,7 @@ def validate_project(
         sim_payload = network.get("sim") or {}
         if not isinstance(sim_payload, dict):
             raise ValidationError(f"网络 {label!r} 的 sim 必须是对象")
-        trial_sim = _new_simulation(mode)
+        trial_sim = _new_simulation(mode, engine_registry=engine_registry)
         try:
             trial_sim.apply_config(sim_payload)
         finally:
@@ -992,9 +993,13 @@ def project_scene_payload(
     library: str | None = None,
     *,
     allow_degraded: bool = False,
+    engine_registry: Any = None,
 ) -> dict[str, Any]:
     """生成可直接交给 ``Simulation.load_scene`` 的场景载荷（默认当前网络）。"""
-    project = validate_project(project, library=library, allow_degraded=allow_degraded)
+    project = validate_project(
+        project, library=library, allow_degraded=allow_degraded,
+        engine_registry=engine_registry,
+    )
     target = network_id or project["current"]
     network = next(item for item in project["networks"] if item["id"] == target)
     scene = copy.deepcopy(network["scene"])
@@ -1108,13 +1113,16 @@ def atomic_write(
 
 
 def load_project(
-    path: str | os.PathLike[str], library: str | None = None
+    path: str | os.PathLike[str],
+    library: str | None = None,
+    *,
+    engine_registry: Any = None,
 ) -> dict[str, Any]:
     target = ensure_allowed_path(path, purpose="工程路径").expanduser().resolve()
     if not target.is_file():
         raise ValidationError(f"工程文件不存在：{target}")
     payload = decode_project_bytes(target.read_bytes())
-    return validate_project(payload, library=library)
+    return validate_project(payload, library=library, engine_registry=engine_registry)
 
 
 def load_project_raw(path: str | os.PathLike[str]) -> dict[str, Any]:

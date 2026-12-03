@@ -48,7 +48,7 @@
 
 **已裁定（用户 2026-11-15 §10 全文）**：P2-D 兼容窗口保留当前正式加载器已支持且经测试验证的全部历史工程输入路径（v0–v7 及独立 scene-json 导入路径），**不主动收缩**。任何历史迁移删除须先做使用影响分析 + 弃用公告 + 替代方案 + 用户明确批准；Agent 不得以维护成本为由自行收缩。注：ADR-008 决策 C 的「C1」与本文档 §10 的「C1」同名反义，一律以 §10 全文表述为准，禁止只写「按 C1」；ADR-008 A/B/C 未因此裁定。
 
-**开放问题 1（PENDING_USER_AUTHORIZATION）**：项目保存是否允许显式 Runtime 快照。默认不含；未裁定前 `RuntimeSnapshot` 不进工程 schema。见 `ENGINE_LIFECYCLE.md` §5。
+**已裁定（2026-12-03）**：普通保存不含 Runtime 快照；显式快照以独立文件 `netlab-runtime-snapshot-file/1` 导出/导入，`RuntimeSnapshot` 不进入工程 schema。见 `ENGINE_LIFECYCLE.md` §5。
 
 ## 4. 适配层（旧工程可读）
 
@@ -60,7 +60,7 @@ load_project(bytes)
   -> EngineSpec 注册表解析 mode
   -> validate -> compile -> create_runtime
 save_project(desc)
-  -> 默认只写 Desc（+ 可选显式快照，待裁定）
+  -> 默认只写 Desc（显式快照走独立文件，不进工程 schema）
   -> 按原版本回写，字段只加不删
 ```
 
@@ -79,13 +79,13 @@ save_project(desc)
 
 顺序（依据已迁 Private-Docs 的审计材料，主库不重建）：P1-A 设计冻结 → P1-R1/R2 数值统一 → P1-S1 DTO 分层 → P1-S2 Engine SPI v2 → P1-S3 前端拆分。**P1-R1/R2 先于大规模 Node/Connection 拆分**，否则拆模型会放大两套数值路径差异。
 
-## 6. 待用户裁定的开放问题（Open Question / PENDING_USER_AUTHORIZATION）
+## 6. 已裁定边界（2026-12-03）
 
 1. ~~兼容窗口是否必须支持 v6 旧工程~~ **已裁定（见 §3，用户 2026-11-15 决策）：保留现行 loader 已验证的全部历史路径 v0–v7 + 独立 scene-json，不主动收缩；删除历史迁移须影响分析+弃用公告+替代方案+用户批准。**
-2. **项目保存是否允许显式 Runtime 快照**：见 `ENGINE_LIFECYCLE.md` §5。
-3. **Plugin 权限边界（只读/可写哪些层）**：见 `ARCHITECTURE_BOUNDARIES.md` §6。
+2. **项目保存是否允许显式 Runtime 快照**：已裁定为独立文件快照，不进入工程 schema；见 `ENGINE_LIFECYCLE.md` §5。
+3. **Plugin 权限边界（只读/可写哪些层）**：已裁定最小只读边界，见 `ARCHITECTURE_BOUNDARIES.md` §6、`ENGINE_SPI_V2.md` §7。
 
-其余待裁项（项目保存是否允许显式 Runtime 快照、Plugin 权限边界）标为 `PENDING_USER_AUTHORIZATION`，本阶段不代替用户裁定；`ADR-001/002/003/004/006/007/008` 保持 `Proposed`（ADR-008 A/B/C 未因本决策裁定）。
+上述两项均按 2026-12-03 授权实施；`ADR-001/002/003/004/006/007/008` 保持 `Proposed`（ADR-008 A/B/C 未因本决策裁定）。
 
 ## 7. P1-03 逐字段迁移映射（完整表）
 

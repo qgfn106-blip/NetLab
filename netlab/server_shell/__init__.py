@@ -85,7 +85,10 @@ def build_router(
             "plugins": manager.summaries(),
             "plugin_catalog": manager.capability_catalog(),
             "analysis": analysis_catalog(),
-            "engines": [{"mode": mode, "label": mode} for mode in plugin_modes()],
+            "engines": [
+                {"mode": mode, "label": mode}
+                for mode in plugin_modes(registry=getattr(service, "engine_registry", None))
+            ],
         }
 
     @router.get("/api/ui")

@@ -79,6 +79,11 @@ def _extension_payload() -> list[dict[str, Any]]:
     ]
 
 
+def _engine_registry() -> Any:
+    """当前服务注入的引擎注册表；未初始化时退回默认注册表（None）。"""
+    return getattr(_service, "engine_registry", None)
+
+
 def _library_path(library: str | None = None) -> Path:
     if library:
         return Path(library).expanduser()
@@ -137,6 +142,7 @@ def apply_project(
     library: str | None = None,
     *,
     allow_fallback: bool = True,
+    engine_registry: Any = None,
 ) -> dict[str, Any]:
     """把已校验工程装进运行中的服务；供导入与打开工程共用。"""
     extension_items = project.get("extensions") or []
@@ -146,6 +152,7 @@ def apply_project(
             "确认来源可信后，使用 trust_extensions=true 重新导入。"
         )
     library = library or str(_library_path())
+    registry = engine_registry if engine_registry is not None else _engine_registry()
     # parse → activate → validate → commit：扩展激活与后续校验/装载共享同一事务，
     # 任一阶段失败都会恢复扩展注册表，避免失败导入留下全局注册副作用。
     stage = "parse"
@@ -158,7 +165,9 @@ def apply_project(
             stage = "validate"
             degraded = None
             try:
-                project = validate_project(project, library=library)
+                project = validate_project(
+                    project, library=library, engine_registry=registry
+                )
             except ValidationError as exc:
                 message = str(exc)
                 if not allow_fallback or not any(
@@ -168,7 +177,10 @@ def apply_project(
                     raise
                 # D7：缺失时降级只读打开，用占位块顶上；运行与编辑被禁用。
                 project = validate_project(
-                    project, library=library, allow_degraded=True
+                    project,
+                    library=library,
+                    allow_degraded=True,
+                    engine_registry=registry,
                 )
                 degraded = project.get("degraded")
             # 先应用 FEM（失败时不破坏当前网络），再载入已通过校验的场景。
@@ -239,10 +251,17 @@ def project_validate(payload: dict[str, Any] = Body(...)) -> dict[str, Any]:
     library = str(_library_path())
     degraded = None
     try:
-        project = validate_project(payload, library=library)
+        project = validate_project(
+            payload, library=library, engine_registry=_engine_registry()
+        )
     except ValidationError:
         # 只是看摘要：模块库缺失也应能出摘要，并说明「打开时会是降级只读」。
-        project = validate_project(payload, library=library, allow_degraded=True)
+        project = validate_project(
+            payload,
+            library=library,
+            allow_degraded=True,
+            engine_registry=_engine_registry(),
+        )
         degraded = project.get("degraded")
     scene = project_current_network(project).get("scene") or {}
     return {

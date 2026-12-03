@@ -4,6 +4,7 @@
 > 版本：NetLab 3.20.2 / Project Schema 8 ｜ 审计日期：2026-11-24
 > 状态取值（严格）：已合并 / 部分落地已合并 / 本地完成待评审（历史状态，现已随 PR #75 合并）/ 实质能力已合入 main / 规划完成（未实施）/ 未开始。「提交」列：具体 commit 与合并结果（PR/merge commit）。
 > **2026-11-30 追加**：本表是 2026-11-24 P0–P3 整改批次的历史台账；其后 main 已推进到 `2e062c4`（PR #80/#81，含 Model/CompiledModel/Runtime 三层分离、SPI v2 与 3.20.2）。本轮「全面架构完善与插件管理中心」的逐项复核、修复与验收证据另见 [NETLAB_ARCH_PLUGIN_CENTER_ACCEPTANCE_20261130.md](NETLAB_ARCH_PLUGIN_CENTER_ACCEPTANCE_20261130.md)。
+> **2026-12-03 追加**：N-07 项目级注册表、插件 manifest 权限闸门、Runtime 快照文件持久化与插件中心浏览器 E2E 的收尾验收见 [NETLAB_PLUGIN_GOVERNANCE_ACCEPTANCE_20261203.md](NETLAB_PLUGIN_GOVERNANCE_ACCEPTANCE_20261203.md)；main 已到 `725f4be`（PR #82）。
 
 ## 总表
 

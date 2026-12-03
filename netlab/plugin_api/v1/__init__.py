@@ -262,6 +262,17 @@ class PluginContext:
         self.facade = facade
         self.registrations: list[tuple[str, Any]] = []
 
+    def data_path(self, relative: str) -> Path:
+        """解析插件自己的 data_dir 内路径；拒绝绝对路径与“..”逃逸。"""
+        candidate = Path(relative)
+        if candidate.is_absolute():
+            raise ValueError("插件数据路径必须是相对路径")
+        root = self.data_dir.resolve()
+        target = (self.data_dir / candidate).resolve()
+        if target != root and root not in target.parents:
+            raise ValueError("插件数据路径越界")
+        return target
+
     def _register(self, capability: str, spec: Any) -> Any:
         if self.facade is not None:
             # 能力声明校验在门面内完成，注册项由门面的 sink 回写 registrations。

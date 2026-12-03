@@ -10,13 +10,14 @@ from ..common.limits import ValidationError, as_float
 MODES = ("signal", "circuit", "vector")
 
 
-def is_known_mode(mode: Any) -> bool:
-    """判断模式是否已知：内置 ``MODES`` 或已注册的插件引擎模式（R40）。
+def is_known_mode(mode: Any, *, registry: Any = None) -> bool:
+    """判断模式是否已知：内置 ``MODES`` 或注册表中的插件引擎模式（R40）。
 
-    局部导入 ``engine_registry``，避免模块级循环导入。
+    局部导入 ``engine_registry``，避免模块级循环导入。``registry`` 为可选的
+    ``EngineRegistry``（项目/服务级作用域）；None 表示进程级默认注册表。
 
     非字符串（list/dict/set 等不可哈希对象）直接返回 False，避免
-    ``mode in ENGINE_SPECS`` 抛 ``TypeError: unhashable type``（#7 修复）。
+    ``mode in specs`` 抛 ``TypeError: unhashable type``（#7 修复）。
     """
     if not isinstance(mode, str):
         return False
@@ -24,7 +25,8 @@ def is_known_mode(mode: Any) -> bool:
         return True
     from .engine_registry import ENGINE_SPECS
 
-    return mode in ENGINE_SPECS
+    specs = registry.specs if registry is not None else ENGINE_SPECS
+    return mode in specs
 
 
 MAX_POSITION = 10000.0

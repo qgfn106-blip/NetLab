@@ -115,6 +115,7 @@ python -m netlab.desktop
 | 日期 | 更新内容 |
 |---|---|
 | 2026-12-03 | feat: complete plugin governance boundaries and runtime persistence (#83) |
+| 2026-12-03 | feat: complete plugin governance boundaries and runtime persistence (#83) |
 | 2026-12-03 | test: add solver shadow report for registry plumbing |
 | 2026-12-03 | feat: complete plugin governance boundaries and runtime persistence |
 | 2026-11-30 | docs(plugin): clarify capability enforcement boundary |
@@ -133,7 +134,6 @@ python -m netlab.desktop
 | 2026-11-26 | chore(evidence): add D-5 shadow report for loop analysis |
 | 2026-11-26 | docs(changelog): record runtime hardening and polarity confirmation |
 | 2026-11-26 | fix(model): isolate block state and support plugin scene stepping |
-| 2026-11-26 | fix(loop-analysis): require explicit feedback polarity confirmation |
 
 <!-- END LAST 20 UPDATES -->
 

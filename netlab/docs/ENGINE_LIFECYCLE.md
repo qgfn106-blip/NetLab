@@ -61,16 +61,16 @@ flowchart LR
 
 现状差距（审计 §5）：`_Engine` 只有 `step/reset/zero_time/probes/stats`，没有 `capture_checkpoint`/`restore_checkpoint`/`rollback_last_step`；`Simulation` 有三层重复回滚且每步深拷贝。V2 把快照统一到 Engine 接口，消除重复。
 
-## 5. 项目保存与快照（含开放问题）
+## 5. 项目保存与快照
 
 - 已裁决默认（七项裁决 ③）：**普通保存不含 Runtime 快照**，Project Save 与 Runtime Snapshot 归属分离。
-- 可选显式快照（用户主动导出/断点）由 Engine 生成 `RuntimeSnapshot` 字节；是否允许写进工程 schema **尚未裁定**。
-- 待用户裁定后，若允许，需要：schema 版本递增、显式标记「含运行态」、加载时校验 `generation`、旧工程无该字段时按纯 Desc 加载。
+- 2026-12-03 已开放**独立文件**形式的显式快照：`RuntimeSnapshot.save(path)` / `RuntimeSnapshot.load(path)` 使用 `netlab-runtime-snapshot-file/1` 包装 `runtime-snapshot/1.0`，原子写入；不进入 `.netlab` 工程 schema，不改变 `PROJECT_VERSION`。
+- 快照文件保留 `generation` / `model_fingerprint` / `compiled_fingerprint` / `scene_fingerprint` / `checksum`，加载与恢复时校验；旧工程仍按纯 Desc 加载。
 
-## 6. 待用户裁定的开放问题（Open Question / PENDING_USER_AUTHORIZATION）
+## 6. 已裁定边界（2026-12-03）
 
-1. **项目保存是否允许显式 Runtime 快照**（`NETLAB_V2_PLANNING_REVIEW.md:136`）：见 §5，未裁定前不进工程 schema。（注：文中引用的内部设计文档 / ADR 已迁 Private-Docs，不重建）
-2. Plugin 权限边界（只读/可写哪些层）：见 `ARCHITECTURE_BOUNDARIES.md` §6、`ENGINE_SPI_V2.md` §4。
+1. **项目保存是否允许显式 Runtime 快照**：已裁定为「普通保存不含；独立快照文件可显式导出/导入」，不进入工程 schema。
+2. **Plugin 权限边界（只读/可写哪些层）**：已裁定最小只读边界——可读编译摘要/探针、写白名单参数；不得写 Presentation、不得读 Runtime 状态或完整 CompiledModel 明细；OS 权限仅做 manifest 声明闸门，不构成沙箱。见 `ENGINE_SPI_V2.md` §7、`ARCHITECTURE_BOUNDARIES.md` §6。
 3. 兼容窗口：**已按用户 2026-11-15 裁定**——保留现行 loader 已验证的全部历史输入路径 v0–v7 + 独立 scene-json，不主动收缩；任何历史迁移删除须影响评估 + 弃用公告 + 替代方案 + 用户明确批准。详见 `MIGRATION_AND_COMPATIBILITY.md` §3。
 
-第 1、2 项仍标 `PENDING_USER_AUTHORIZATION`；第 3 项（兼容窗口）已按用户 2026-11-15 裁定生效。本阶段不写生产代码、不升格 ADR。
+第 1、2 项已按 2026-12-03 授权实施；第 3 项（兼容窗口）已按用户 2026-11-15 裁定生效。本阶段不升格 ADR。

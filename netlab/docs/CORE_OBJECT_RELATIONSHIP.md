@@ -53,7 +53,7 @@ flowchart TD
 1. **Description 是否允许运行期修改？** 默认不允许直接修改；只能经 `SceneEdit` 事务（`begin` / `apply` / `commit` / `rollback`），修改后生成新 `revision` 并标脏，触发重编译。运行期 Runtime 不得写 Desc。
 2. **Runtime 是否允许反向修改 Description？** 不允许。Runtime 只读 Desc 快照（编译产物 `CompiledModel` 中冻结的那一份）。运行期状态（电压、电流、积分器历史、步数）只存在 `Runtime` / `NodeRuntime` / `ConnectionRuntime`。
 3. **Runtime 是否拥有独立生命周期？** 拥有。由 `Engine.create_runtime(compiled)` 创建、`Engine.dispose(runtime)` 销毁；可独立 `reset()` / `snapshot()` / `restore()`，全过程不改变 Description，也不需要重建 Desc。
-4. **项目保存是否包含运行时状态？** 默认**不包含**。只保存 Description + 可选显式快照（用户主动导出/断点），不能让每次保存夹带运行态。是否开放「显式 Runtime 快照」入口是待用户裁定的开放问题（§5）。
+4. **项目保存是否包含运行时状态？** 默认**不包含**。只保存 Description；显式 Runtime 快照以独立文件导出/导入，不能让每次保存夹带运行态（§5）。
 5. **快照与恢复由谁负责？** 由 Engine / `RuntimeManager` 负责，提供 `snapshot(runtime)` / `restore(runtime, snapshot)`；`Node` / `Connection` 不负责跨对象快照。快照只覆盖 Runtime 状态，不含 Desc、不含 Presentation。
 
 ## 4. NodeDesc / NodeRuntime 与 EdgeDesc / ConnectionRuntime 字段对照
@@ -68,10 +68,10 @@ flowchart TD
 
 现状 `netlab/core/model/graph.py:164-188` 的 `Node.__post_init__` 让 `data/state` 与 `NodeRecord` **共享同一个可变字典引用**（审计 §5 的 P1-H1），是双份状态的根因；V2 用不可变 `frozen=True` dataclass 作 Desc、可变对象单独放 Runtime，从结构上消除共享引用。
 
-## 5. 待用户裁定的开放问题（Open Question / PENDING_USER_AUTHORIZATION）
+## 5. 已裁定边界（2026-12-03）
 
-1. **项目保存是否允许显式 Runtime 快照**（`NETLAB_V2_PLANNING_REVIEW.md:136`）：已裁决默认是「普通保存不含 Runtime 快照，Project Save 与 Runtime Snapshot 归属分离」；是否开放用户主动导出/断点快照入口未裁定，影响 `RuntimeSnapshot` 是否进工程 schema。本文只给接口草案，不裁定。（注：文中引用的内部设计文档 / ADR 已迁 Private-Docs，不重建）
-2. Plugin 权限边界（只读/可写哪些层）：见 `ARCHITECTURE_BOUNDARIES.md` §6。
+1. **项目保存是否允许显式 Runtime 快照**（`NETLAB_V2_PLANNING_REVIEW.md:136`）：已裁定「普通保存不含 Runtime 快照，Project Save 与 Runtime Snapshot 归属分离」；显式快照以独立文件导出/导入，`RuntimeSnapshot` 不进入工程 schema。见 `ENGINE_LIFECYCLE.md` §5。
+2. **Plugin 权限边界（只读/可写哪些层）**：已裁定最小只读边界，见 `ARCHITECTURE_BOUNDARIES.md` §6、`ENGINE_SPI_V2.md` §7。
 3. 兼容窗口：**已按用户 2026-11-15 裁定**——保留现行 loader 已验证的全部历史输入路径 v0–v7 + 独立 scene-json，不主动收缩；任何历史迁移删除须影响评估 + 弃用公告 + 替代方案 + 用户明确批准。详见 `MIGRATION_AND_COMPATIBILITY.md` §3。
 
-第 1、2 项仍标 `PENDING_USER_AUTHORIZATION`、不进入实现；第 3 项（兼容窗口）已按用户 2026-11-15 裁定生效。ADR 状态不变。
+第 1、2 项已按 2026-12-03 授权实施；第 3 项（兼容窗口）已按用户 2026-11-15 裁定生效。ADR 状态不变。

@@ -74,7 +74,7 @@
 }
 ```
 
-注：`runtime_snapshot: null` 表示普通保存不含运行态；是否允许显式快照是 `PENDING_USER_AUTHORIZATION`（见 `ENGINE_LIFECYCLE.md` §5）。**外观（`presentation`）属于 Presentation 层，通过节点 id 关联，不进入 `NodeDesc`/物理模型/编译缓存键**（P0-04）。 `ports` 的 JSON 形式为 port_id 字符串列表，加载时由 `PortTypeRegistry` 按 `PortDesc` 定义转换为 `tuple[PortDesc, ...]`；别名 `port_type` 引用 `PortType`。
+注：`runtime_snapshot: null` 表示普通保存不含运行态；显式快照以独立文件导出/导入，不进入工程 schema（见 `ENGINE_LIFECYCLE.md` §5）。**外观（`presentation`）属于 Presentation 层，通过节点 id 关联，不进入 `NodeDesc`/物理模型/编译缓存键**（P0-04）。 `ports` 的 JSON 形式为 port_id 字符串列表，加载时由 `PortTypeRegistry` 按 `PortDesc` 定义转换为 `tuple[PortDesc, ...]`；别名 `port_type` 引用 `PortType`。
 
 RC 校验：`R=1000 Ω`、`C=1e-6 F` ⇒ 时间常数 `RC=1e-3 s`。在 `t=RC` 时 `v_vout=1-e^{-1}=0.6321205588 V`，`i_R1=(1-0.6321205588)/1000=0.0003678794 A`，`i_C1=i_R1`。拓扑、方程、约束、数值四者一致。
 
@@ -185,4 +185,4 @@ class EdgeDesc:
 ## 6. 已知边界
 
 - 本示例用于设计评审，不作为验收阈值；运行结果只验证数学一致性。
-- 显式 Runtime 快照是否允许、Plugin 权限边界两项仍是 `PENDING_USER_AUTHORIZATION`，见 ADR-008；v6 兼容窗口已按用户 2026-11-15 裁定——保留 v0–v7 + 独立 scene-json、不主动收缩（删除须影响评估+弃用公告+替代+用户明确批准）。（注：文中引用的内部设计文档 / ADR 已迁 Private-Docs，不重建）
+- 显式 Runtime 快照（独立文件、不进工程 schema）与 Plugin 权限边界（最小只读）均已按 2026-12-03 授权实施，见 `ENGINE_LIFECYCLE.md` §5、`ENGINE_SPI_V2.md` §7；v6 兼容窗口已按用户 2026-11-15 裁定——保留 v0–v7 + 独立 scene-json、不主动收缩（删除须影响评估+弃用公告+替代+用户明确批准）。（注：文中引用的内部设计文档 / ADR 已迁 Private-Docs，不重建）

@@ -9,6 +9,7 @@ from __future__ import annotations
 import copy
 import json
 from collections.abc import Mapping
+from pathlib import Path
 
 import pytest
 
@@ -200,6 +201,29 @@ def test_runtime_snapshot_checksum_and_version_are_verified() -> None:
     missing_version.pop("version")
     with pytest.raises(ValidationError):
         RuntimeSnapshot.from_payload(missing_version)
+
+
+def test_runtime_snapshot_persists_to_disk(tmp_path: Path) -> None:
+    """Runtime 快照可原子持久化并跨 Runtime 实例恢复。"""
+    compiled = compile_model(_signal_model())
+    runtime = compiled.create_runtime()
+    runtime.step(0.001)
+    snapshot = runtime.snapshot()
+    path = runtime.save_snapshot(tmp_path / "snapshots" / "runtime.json")
+
+    assert path.exists()
+    payload = json.loads(path.read_text(encoding="utf-8"))
+    assert payload["format"] == "netlab-runtime-snapshot-file/1"
+    assert payload["snapshot"]["checksum"] == snapshot.checksum
+    assert [item.name for item in path.parent.iterdir()] == [path.name]
+
+    loaded = RuntimeSnapshot.load(path)
+    assert loaded.checksum == snapshot.checksum
+    assert loaded.generation == snapshot.generation
+    restored = compiled.create_runtime()
+    restored.restore_from_file(path)
+    assert restored.generation == 1
+    assert restored.snapshot().state == snapshot.state
 
 
 def test_model_and_compiled_cache_keys_are_stable() -> None:

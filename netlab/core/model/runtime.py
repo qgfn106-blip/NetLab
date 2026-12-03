@@ -7,7 +7,11 @@ NodeRecord 字典。可选 initial_state 只作为普通字典复制进来。
 from __future__ import annotations
 
 import copy
+import json
+import os
 from dataclasses import dataclass
+from pathlib import Path
+import tempfile
 from typing import Any, Mapping
 
 from .instance_model import (
@@ -18,6 +22,7 @@ from .instance_model import (
     stable_fingerprint,
 )
 SNAPSHOT_VERSION = "runtime-snapshot/1.0"
+SNAPSHOT_FILE_FORMAT = "netlab-runtime-snapshot-file/1"
 
 
 def _clone_block_instances(block_instances: Mapping[str, Any]) -> dict[str, Any]:
@@ -46,6 +51,50 @@ class RuntimeSnapshot:
         object.__setattr__(self, "state", deep_freeze(self.state))
         if not self.checksum:
             object.__setattr__(self, "checksum", self._calculated_checksum())
+
+    def save(self, path: str | Path) -> Path:
+        """原子写入 JSON 快照文件；返回实际路径。"""
+        target = Path(path)
+        target.parent.mkdir(parents=True, exist_ok=True)
+        payload = {"format": SNAPSHOT_FILE_FORMAT, "snapshot": self.to_payload()}
+        text = json.dumps(payload, ensure_ascii=False, indent=2, sort_keys=True)
+        fd, temporary = tempfile.mkstemp(
+            prefix=f".{target.name}.", suffix=".tmp", dir=str(target.parent)
+        )
+        try:
+            with os.fdopen(fd, "w", encoding="utf-8") as handle:
+                handle.write(text)
+                handle.flush()
+                os.fsync(handle.fileno())
+            os.replace(temporary, target)
+        except BaseException:
+            try:
+                os.unlink(temporary)
+            except OSError:
+                pass
+            raise
+        return target
+
+    @classmethod
+    def load(cls, path: str | Path) -> "RuntimeSnapshot":
+        """读取 JSON 快照文件；格式标记可省略（兼容直接写 payload）。"""
+        from ..common.limits import ValidationError
+
+        source = Path(path)
+        try:
+            raw = json.loads(source.read_text(encoding="utf-8"))
+        except OSError as exc:
+            raise ValidationError(f"无法读取 RuntimeSnapshot 文件：{source}") from exc
+        except json.JSONDecodeError as exc:
+            raise ValidationError(f"RuntimeSnapshot 文件不是合法 JSON：{source}") from exc
+        if not isinstance(raw, Mapping):
+            raise ValidationError("RuntimeSnapshot 文件顶层必须是 JSON 对象")
+        payload: Any = raw
+        if raw.get("format") == SNAPSHOT_FILE_FORMAT:
+            payload = raw.get("snapshot")
+            if not isinstance(payload, Mapping):
+                raise ValidationError("RuntimeSnapshot 文件缺少 snapshot 对象")
+        return cls.from_payload(payload)
 
     def to_payload(self) -> dict[str, Any]:
         return {
@@ -382,6 +431,14 @@ class Runtime:
             state=deep_freeze(state),
             scene_fingerprint=_scene_fingerprint(self._scene),
         )
+
+    def save_snapshot(self, path: str | Path) -> Path:
+        """把当前运行态写入可持久化快照文件。"""
+        return self.snapshot().save(path)
+
+    def restore_from_file(self, path: str | Path) -> None:
+        """从持久化快照文件恢复当前 Runtime。"""
+        self.restore(RuntimeSnapshot.load(path))
 
     def restore(self, snapshot: RuntimeSnapshot | Mapping[str, Any]) -> None:
         from .scene_engines import _scene_fingerprint

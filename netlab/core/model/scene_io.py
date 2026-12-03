@@ -103,7 +103,7 @@ class _SceneIOMixin:
         if not isinstance(payload, dict):
             raise ValidationError("场景必须是 JSON 对象")
         mode = payload.get("mode", self.mode)
-        if not is_known_mode(mode):
+        if not is_known_mode(mode, registry=self.engine_registry):
             raise ValidationError(f"未知模式：{mode!r}")
         integration = payload.get("integration", "trapezoidal")
         allowed_integration = {item["value"] for item in integration_methods()}
@@ -315,7 +315,7 @@ class _SceneIOMixin:
         ]
         modes.extend(
             {"value": mode, "label": f"插件模式：{mode}", "description": "插件引擎"}
-            for mode in plugin_modes()
+            for mode in plugin_modes(registry=self.engine_registry)
         )
         return {
             "modes": modes,

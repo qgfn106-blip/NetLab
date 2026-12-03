@@ -999,7 +999,7 @@ class Simulation:
         from ..model.scene import Scene
 
         with self.lock:
-            scene = Scene(self.scene.mode)
+            scene = Scene(self.scene.mode, engine_registry=self.scene.engine_registry)
             scene.load_payload(payload)
             scene.ensure_engine()
             self.scene = scene
@@ -1126,7 +1126,7 @@ class Simulation:
             }
 
 
-def default_simulation() -> Simulation:
+def default_simulation(*, engine_registry: Any = None) -> Simulation:
     """启动场景为空白的信号流（2026-10-28 R30：首页不再自动载入 demo）。
 
     示例网络仍可通过模板（``signal_chain`` 等）或引导页「打开示例工程」进入；
@@ -1135,7 +1135,7 @@ def default_simulation() -> Simulation:
     from ..model.scene import Scene
     from ..model.templates import build_template
 
-    scene = Scene("signal")
+    scene = Scene("signal", engine_registry=engine_registry)
     scene.load_payload(build_template("blank_signal"))
     simulation = Simulation(scene)
     simulation.apply_config({"fps": 30, "dt": 0.01, "steps_per_frame": 1})

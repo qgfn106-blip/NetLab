@@ -569,7 +569,7 @@ function renderTab(tab: string): HTMLElement {
     const items = Array.isArray(permissions.items) ? permissions.items : [];
     const warnings = Array.isArray(permissions.warnings) ? permissions.warnings : [];
     const note = div('pc-alert warn');
-    note.append(el('strong', null, '权限仅做声明与展示'), el('p', null, String(permissions.note || '当前运行时不提供 OS 级隔离；权限不会阻断插件能力。')));
+    note.append(el('strong', null, '权限边界（manifest 闸门）'), el('p', null, String(permissions.note || '加载前拒绝未授权/未登记权限；OS 级文件/网络/子进程调用仍不经沙箱拦截。')));
     pane.append(note);
     const box = section('权限清单', permissions.summary ? '共 ' + String(permissions.summary.total) + ' 项，已授予 ' + String(permissions.summary.granted) + ' 项' : '');
     box.append(table(['权限', '风险', '是否授予', '说明'], items.map((item: AnyRecord) => [

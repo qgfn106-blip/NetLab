@@ -136,7 +136,9 @@ def build_router(
     @router.post("/api/workspace/open")
     def workspace_open(request: WorkspacePathRequest) -> dict[str, Any]:
         workspace, project = load_workspace(
-            request.path, library_root=request.library_root
+            request.path,
+            library_root=request.library_root,
+            engine_registry=getattr(service, "engine_registry", None),
         )
         result = apply_project(
             project, request.trust_extensions, library=str(workspace.library)
@@ -185,7 +187,11 @@ def build_router(
     @router.post("/api/workspace/restore")
     def workspace_restore(request: WorkspaceRestoreRequest) -> dict[str, Any]:
         workspace = workspace_for(request.path, library_root=request.library_root)
-        project = load_snapshot(workspace, request.snapshot)
+        project = load_snapshot(
+            workspace,
+            request.snapshot,
+            engine_registry=getattr(service, "engine_registry", None),
+        )
         result = apply_project(
             project,
             request.trust_extensions,

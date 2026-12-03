@@ -1,6 +1,6 @@
 # Netlab 插件包指南（R40）
 
-> 最后更新：2026-11-30（补充 Plugin API v2 原生生命周期、依赖/配置/权限 manifest 字段、插件中心操作与诊断）
+> 最后更新：2026-12-03（补充 manifest 权限闸门、PluginContext.data_path 与 Runtime 快照持久化）
 
 每个插件一个子目录：`extensions/plugins/<反向域名 id>/`，目录名必须与
 `plugin.json` 的 `id` 完全一致。
@@ -39,7 +39,7 @@ def register(ctx: PluginContext) -> None:
 
 - 插件是受信任的进程内 Python 代码，不是安全沙箱；
 - 只能依赖 `netlab.plugin_api.v1`，不得导入 `netlab.core.*`；
-- 插件私有数据放 `params`/`data`/`state`，不要改 Node/Edge 核心字段；
+- 插件私有数据放 `params`/`data`/`state`，不要改 Node/Edge 核心字段；私有文件路径用 `ctx.data_path("文件名")` 解析，禁止绝对路径与 `..` 逃逸；
 - 工程只锁 `id + version`；缺插件时工程降级打开，节点标为未解析。
 - `capabilities` 取值限定 `compute/method/element/analysis/data_io/panel/template/engine/visual`；`ctx.register_*` 时由 `PluginFacade` 校验声明，未声明能力立即拒绝。
 
@@ -55,7 +55,7 @@ def register(ctx: PluginContext) -> None:
 | `entry` | 是 | `模块:函数`，加载时调用该函数并传入 `PluginContext` |
 | `capabilities` | 是 | 非空数组，取值见上 |
 | `dependencies` | 否 | `{"<plugin_id>": "<version range>"}`；缺失/冲突/循环会在依赖页报告 |
-| `permissions` | 否 | 声明式权限列表，插件中心展示风险；不是强制沙箱 |
+| `permissions` | 否 | 权限声明；加载前由 `PermissionPolicy` 校验，未登记或未授予权限直接拒绝加载；不是 OS 沙箱 |
 | `configuration` / `config_schema` | 否 | JSON Schema 子集，插件中心自动生成配置表单并持久化到私有数据目录 |
 | `author` / `description` | 否 | 展示信息 |
 

@@ -12,16 +12,21 @@ Keep a Changelog, and versions follow the package metadata in
 - 应用内插件中心：新增 `netlab.plugin_center`（扫描/Manifest 校验/依赖解析/权限说明/配置/诊断/生命周期服务）与 `/api/plugins/center` API，前端提供总览、列表、详情九标签、依赖图、权限、配置、运行状态、日志与诊断；入口为“插件→插件中心…”和模块库“插件管理”。
 - Plugin API v2：可选 native lifecycle（`PluginModel.compile/create_runtime`、`PluginCompiledModel`、`PluginRuntime`），v1 `EngineSpec` 与适配器保持兼容。
 - 新增 `netlab/core/semver.py`（严格语义化版本与范围、prerelease 比较）、`engine_registry_scope()` 注册表作用域和 `PluginFacade` 门面；`PluginContext.register_*` 经门面在注册期强制校验 manifest 能力声明。
+- 项目级 `EngineRegistry`：`PluginManager` / `Scene` / `NetworkContainer` / `Simulation` / 服务端可注入独立注册表，插件引擎不再只能写入进程级全局注册表（N-07）。
+- Runtime 快照文件持久化：新增 `netlab-runtime-snapshot-file/1` 独立文件格式与 `RuntimeSnapshot.save/load`、`Runtime.save_snapshot/restore_from_file`，原子写入；普通工程保存仍不含运行态。
+- 插件 manifest 权限闸门：`PermissionPolicy` 在导入插件代码前拒绝未登记或未授予的权限声明，`PluginContext.data_path` 限制插件数据目录穿越。
 
 ### Changed
 
 - 插件 Manifest 的 `netlab` 版本范围改为严格解析：拒绝 `||`、`~=`、通配符和尾随垃圾；插件 API 主版本仅接受 1/2。
 - CompiledModel 拓扑序与邻接表现忽略禁用边和延迟边；电路模式不再把物理闭环误报为拓扑环；Runtime 将编译计划传入内置引擎并按 `compiled.order` 装配。
 - 计算指纹排除节点 position/size/appearance 与边 route/waypoints/anchors/layout/appearance，表现层改动不再使编译缓存失效。
+- 插件中心权限页改为展示 manifest 闸门语义与未授予权限，不再表述为“仅声明与展示”。
 
 ### Security
 
 - 插件引擎注册期只做无副作用静态校验，不再以 `factory(None)` 探测插件工厂；真实校验推迟到首次装配。
+- 插件加载前执行 manifest 权限闸门：未授权/未登记权限直接拒绝加载；OS 级文件、网络、子进程调用仍由宿主/容器负责，不宣称沙箱。
 
 - VS Code 集成不再以 `--without-connection-token` 启动：每次拉起生成随机连接
   token（`--connection-token-file` + `?tkn=`），并停止复用 8790 上已有服务器，

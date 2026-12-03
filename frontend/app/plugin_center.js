@@ -559,7 +559,7 @@ function renderTab(tab) {
     const items = Array.isArray(permissions.items) ? permissions.items : [];
     const warnings = Array.isArray(permissions.warnings) ? permissions.warnings : [];
     const note = div("pc-alert warn");
-    note.append(el("strong", null, "\u6743\u9650\u4EC5\u505A\u58F0\u660E\u4E0E\u5C55\u793A"), el("p", null, String(permissions.note || "\u5F53\u524D\u8FD0\u884C\u65F6\u4E0D\u63D0\u4F9B OS \u7EA7\u9694\u79BB\uFF1B\u6743\u9650\u4E0D\u4F1A\u963B\u65AD\u63D2\u4EF6\u80FD\u529B\u3002")));
+    note.append(el("strong", null, "\u6743\u9650\u8FB9\u754C\uFF08manifest \u95F8\u95E8\uFF09"), el("p", null, String(permissions.note || "\u52A0\u8F7D\u524D\u62D2\u7EDD\u672A\u6388\u6743/\u672A\u767B\u8BB0\u6743\u9650\uFF1BOS \u7EA7\u6587\u4EF6/\u7F51\u7EDC/\u5B50\u8FDB\u7A0B\u8C03\u7528\u4ECD\u4E0D\u7ECF\u6C99\u7BB1\u62E6\u622A\u3002")));
     pane.append(note);
     const box = section("\u6743\u9650\u6E05\u5355", permissions.summary ? "\u5171 " + String(permissions.summary.total) + " \u9879\uFF0C\u5DF2\u6388\u4E88 " + String(permissions.summary.granted) + " \u9879" : "");
     box.append(table(["\u6743\u9650", "\u98CE\u9669", "\u662F\u5426\u6388\u4E88", "\u8BF4\u660E"], items.map((item) => [

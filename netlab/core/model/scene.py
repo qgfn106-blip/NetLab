@@ -58,13 +58,18 @@ from .scene_edit import _SceneEditMixin
 
 # ---- 场景 ------------------------------------------------------------------
 class Scene(_SceneChannelsMixin, _SceneIOMixin, _SceneEditMixin):
-    def __init__(self, mode: str = "signal") -> None:
+    def __init__(self, mode: str = "signal", *, engine_registry: Any = None) -> None:
         if mode not in MODES:
             from .engine_registry import ENGINE_SPECS
 
-            if mode not in ENGINE_SPECS:
+            specs = (
+                engine_registry.specs if engine_registry is not None else ENGINE_SPECS
+            )
+            if mode not in specs:
                 raise ValidationError(f"未知模式：{mode!r}")
         self.mode = mode
+        #: 可选的项目级引擎注册表；None 表示使用进程级默认注册表。
+        self.engine_registry = engine_registry
         self.integration = "trapezoidal"
         self.solver_options = None
         #: One shared clock for every engine in this scene (A-3/N-05).
@@ -100,7 +105,10 @@ class Scene(_SceneChannelsMixin, _SceneIOMixin, _SceneEditMixin):
             if self._assembly is not None:
                 old_runtime = getattr(self._assembly, "runtime", None)
             assembly = assemble_engine(
-                self.mode, self, block_instances=self.block_instances
+                self.mode,
+                self,
+                block_instances=self.block_instances,
+                registry=self.engine_registry,
             )
             self._assembly = assembly
             # 兼容旧调用：_engine 指向 Runtime 内部的真实引擎，而不是 Runtime 包装器。
@@ -401,7 +409,8 @@ class Scene(_SceneChannelsMixin, _SceneIOMixin, _SceneEditMixin):
         from ..compute.params import validate_params
         from .engine_registry import ENGINE_SPECS
 
-        if self.mode in ENGINE_SPECS:
+        specs = self.engine_registry.specs if self.engine_registry is not None else ENGINE_SPECS
+        if self.mode in specs:
             # 插件引擎模式：节点类型已由 validate_kind 白名单把关，参数按通用对象透传。
             return (dict(raw) if isinstance(raw, dict) else {}), str(kind)
         if self.mode in ("signal", "vector"):
@@ -506,7 +515,8 @@ class Scene(_SceneChannelsMixin, _SceneIOMixin, _SceneEditMixin):
         from ..compute.params import validate_params
         from .engine_registry import ENGINE_SPECS
 
-        if self.mode in ENGINE_SPECS:
+        specs = self.engine_registry.specs if self.engine_registry is not None else ENGINE_SPECS
+        if self.mode in specs:
             # 插件引擎模式：连接类型已由 validate_kind 白名单把关，参数按通用对象透传。
             return (dict(raw) if isinstance(raw, dict) else {})
         if self.mode in ("signal", "vector"):

@@ -2,7 +2,7 @@
 
 > 面向**接手这个仓库的工程师**。目标：半天内建立地图，知道“某个功能该改哪个文件”，并能安全地加东西。
 >
-> 本文事实来自当前工作树（**初版 2026-11-07 复核；2026-11-30 补充插件中心与三层执行链**）。结论后附 `文件:行` 证据；**行号与行数为当时快照，随代码演进会漂移，以实际源码为准**（需要精确行数时以仓库当前源码 `wc -l` 为准）。
+> 本文事实来自当前工作树（**初版 2026-11-07 复核；2026-11-30 补充插件中心与三层执行链；2026-12-03 补充权限闸门与快照持久化**）。结论后附 `文件:行` 证据；**行号与行数为当时快照，随代码演进会漂移，以实际源码为准**（需要精确行数时以仓库当前源码 `wc -l` 为准）。
 >
 > 编码/格式规范（Python black+flake8、前端 TypeScript+esbuild）以 [CODE_STANDARDS.md](CODE_STANDARDS.md) 为唯一 SSOT（决策 D119）。
 >
@@ -107,29 +107,30 @@ NetlabHome/
 | `waveform.py` | 114 | 标准波形发生器（电压源/电流源/信号节点共用）。 |
 | `introspection.py` | 72 | 规格自省：把注册表条目转成前端可展示的公式/源码/参数说明。 |
 
-### 2.2 连接与网络（`netlab/core/model/`，合计 11,306 行，17 个模块）
+### 2.2 连接与网络（`netlab/core/model/`，合计 12,519 行，20 个模块）
 
 | 模块 | 行数 | 职责 |
 | --- | ---: | --- |
-| `scene.py` | 2036 | **`Scene`**：把可序列化的节点/边记录装配成可运行引擎（SignalEngine/CircuitEngine/插件 mode）；`set_algebraic_solver()` 开启 R36 P2/P3 代数环求解；`SignalEngine.probes()` 暴露 `state:<node>:<index>` 状态通道；block 节点 `internal_sim` 参与实例缓存键。 |
-| `plugins.py` | 750 | 插件包管理：manifest 校验、严格 semver 依赖拓扑、动态加载/卸载、能力校验、启用状态、`unload/forget` 与 `get_plugin_manager()`。 |
-| `engine_registry.py` | 375 | 插件引擎注册表：`EngineSpec`/v2 原生生命周期、无副作用注册校验、`create_engine(..., plan=)`、`engine_registry_scope()`；拒绝覆盖内置三模式。 |
+| `scene.py` | 783 | **`Scene`**：把可序列化的节点/边记录装配成可运行引擎（SignalEngine/CircuitEngine/插件 mode）；`set_algebraic_solver()` 开启 R36 P2/P3 代数环求解；`SignalEngine.probes()` 暴露 `state:<node>:<index>` 状态通道；block 节点 `internal_sim` 参与实例缓存键。 |
+| `plugins.py` | 767 | 插件包管理：manifest 校验、严格 semver 依赖拓扑、动态加载/卸载、能力校验与权限闸门、启用状态、`unload/forget`、可注入引擎注册表与 `get_plugin_manager()`。 |
+| `engine_registry.py` | 436 | 插件引擎注册表：`EngineSpec`/v2 原生生命周期、`EngineRegistry` 可注入实例、无副作用注册校验、`create_engine(..., plan=, registry=)`、`engine_registry_scope()`；拒绝覆盖内置三模式。 |
 | `semver.py` | 125 | 严格语义化版本与范围解析（支持 prerelease；拒绝 `||`、`~=`、通配符等未支持语法）。 |
-| `plugin_facade.py` | 140 | 插件能力门面：能力声明校验、编译摘要只读、探针读取、参数白名单写入。 |
-| `ui_profile.py` | 109 | R40 `netlab-ui/1`：主题令牌、布局、simple/professional 模式归一化（令牌→CSS 变量，不执行插件 HTML/CSS/JS）。 |
+| `plugin_facade.py` | 153 | 插件能力门面：能力声明校验、编译摘要只读、探针读取、参数白名单写入。 |
+| `plugin_permissions.py` | 139 | 插件权限目录与 `PermissionPolicy`：加载前拒绝未登记/未授予权限；声明式闸门，不构成 OS 沙箱。 |
+| `ui_profile.py` | 149 | R40 `netlab-ui/1`：主题令牌、布局、simple/professional 模式归一化（令牌→CSS 变量，不执行插件 HTML/CSS/JS）。 |
 | `templates.py` | 1447 | 内置模板（16 个：信号链、控制环、RC/RLC、运放、三极管……）与 `SIM_PRESETS`。 |
-| `project.py` | 981 | `.netlab` 工程文件的构建、校验、迁移（v5→v6）、checksum、原子保存/加载、`plugins` 锁段。 |
-| `blocks.py` | 1142 | 功能块系统：`BlockDef`/`PortDef`，把网络封装成带端口的节点；`BlockRuntime` 行为/结构双路径、`compare_block_modes()`。 |
-| `blocklib.py` | 725 | 模块库文件层：模块文件读写、版本、扁平/目录布局；R25 内置块虚拟注册表与只读保护。 |
-| `builtins.py` | 557 | R25 内置只读 structural 块（opamp/comparator/dff/counter4/shift4/timer555/ldo/adc4/dac4），随代码发布、空库可打开。 |
-| `block_behavior.py` | 144 | R25 内置块的行为快速模型：opamp/comparator/dff/counter4/shift4/timer555/ldo/adc4/dac4 的纯 Python 端口时序与状态。 |
-| `extensions.py` | 603 | 应用内 Python 扩展：节点、连接函数与参数声明。 |
-| `graph.py` | 1076 | **`Network`**（有向节点/连接图）、`Node`、`Connection`、`ComputeContext`、`SolverPlan`（R36/P1 断点 + SCC）与 `_step_solved()`（R36/P2 线性 SCC / P3 阻尼 Newton）。 |
-| `workspace.py` | 515 | 工作区：工程目录、共享库、用户设置、快照。 |
-| `schematic.py` | 480 | 图纸模型数据层：引脚表（`ELEMENT_PINS`）、确定性分层自动布局（`auto_layout`）、校验（`validate_schematic`）。 |
-| `networks.py` | 328 | **`NetworkContainer`**：多网络容器，属性访问转发到当前网络，持久化 `ui`/`plugins`。 |
-| `block_validate.py` | 253 | 模块导入前校验（阻断级/警告级 + 干跑一步）。 |
-| `ports.py` | 220 | 端口契约：器件节点引脚声明、`PortSpec`/`PinSpec`。 |
+| `project.py` | 1216 | `.netlab` 工程文件的构建、校验、迁移（v5→v6）、checksum、原子保存/加载、`plugins` 锁段。 |
+| `blocks.py` | 1253 | 功能块系统：`BlockDef`/`PortDef`，把网络封装成带端口的节点；`BlockRuntime` 行为/结构双路径、`compare_block_modes()`。 |
+| `blocklib.py` | 702 | 模块库文件层：模块文件读写、版本、扁平/目录布局；R25 内置块虚拟注册表与只读保护。 |
+| `builtins.py` | 566 | R25 内置只读 structural 块（opamp/comparator/dff/counter4/shift4/timer555/ldo/adc4/dac4），随代码发布、空库可打开。 |
+| `block_behavior.py` | 148 | R25 内置块的行为快速模型：opamp/comparator/dff/counter4/shift4/timer555/ldo/adc4/dac4 的纯 Python 端口时序与状态。 |
+| `extensions.py` | 651 | 应用内 Python 扩展：节点、连接函数与参数声明。 |
+| `graph.py` | 1224 | **`Network`**（有向节点/连接图）、`Node`、`Connection`、`ComputeContext`、`SolverPlan`（R36/P1 断点 + SCC）与 `_step_solved()`（R36/P2 线性 SCC / P3 阻尼 Newton）。 |
+| `workspace.py` | 554 | 工作区：工程目录、共享库、用户设置、快照。 |
+| `schematic.py` | 483 | 图纸模型数据层：引脚表（`ELEMENT_PINS`）、确定性分层自动布局（`auto_layout`）、校验（`validate_schematic`）。 |
+| `networks.py` | 1254 | **`NetworkContainer`**：多网络容器，属性访问转发到当前网络，持久化 `ui`/`plugins`。 |
+| `block_validate.py` | 248 | 模块导入前校验（阻断级/警告级 + 干跑一步）。 |
+| `ports.py` | 221 | 端口契约：器件节点引脚声明、`PortSpec`/`PinSpec`。 |
 
 ### 2.3 公共（`netlab/core/common/`，合计 298 行）
 
@@ -160,7 +161,7 @@ NetlabHome/
 
 | 文件 | 行数 | 职责 |
 | --- | ---: | --- |
-| `v1/__init__.py` | 226 | 稳定插件门面：规格 dataclass、`EngineProtocol`、`PluginContext.register_*`、`RuntimeSnapshot`；插件只允许依赖此模块。 |
+| `v1/__init__.py` | 334 | 稳定插件门面：规格 dataclass、`EngineProtocol`、`PluginContext.register_*/data_path`、`RuntimeSnapshot`；插件只允许依赖此模块。 |
 | `v2/__init__.py` | 147 | 可选原生生命周期：`PluginModel.compile()` / `create_runtime()`、`PluginCompiledModel`、`PluginRuntime`；v1 保持兼容。 |
 
 ### 2.4.2 插件中心（`netlab/plugin_center/`、`netlab/server_plugin_center/`）
@@ -170,7 +171,7 @@ NetlabHome/
 | `netlab/plugin_center/scanner.py` | — | 只读扫描插件目录、manifest 校验、重复 id 检测；绝不 import 插件。 |
 | `netlab/plugin_center/dependencies.py` | — | 依赖图、拓扑顺序、缺失/版本冲突/循环检测。 |
 | `netlab/plugin_center/configuration.py` | — | JSON Schema 子集校验与 `config.json` 持久化。 |
-| `netlab/plugin_center/permissions.py` | — | 权限目录与声明式风险展示。 |
+| `netlab/plugin_center/permissions.py` | 11 | 核心 `PermissionPolicy` 的薄适配；权限目录、声明校验、风险展示。 |
 | `netlab/plugin_center/diagnostics.py` | — | 环境检查、插件检查、日志环形缓冲。 |
 | `netlab/plugin_center/service.py` | 326 | `PluginCenterService`：聚合扫描、依赖、配置、权限、诊断与 `PluginManager` 生命周期。 |
 | `netlab/server_plugin_center/__init__.py` | 154 | `/api/plugins/center` 路由（总览/扫描/详情/加载/卸载/启停/重载/删除/配置/日志/诊断）。 |
@@ -195,7 +196,7 @@ NetlabHome/
 
 | 符号 | 签名（摘） | 作用 | 位置 |
 | --- | --- | --- | --- |
-| `Scene` | `class Scene(mode: str = "signal")` | 场景门面：节点/边记录、引擎选择、步进、探针、检查点。 | `netlab/core/model/scene.py:767` |
+| `Scene` | `class Scene(mode: str = "signal", *, engine_registry: Any = None)` | 场景门面：节点/边记录、引擎选择、步进、探针、检查点；可注入项目级 `EngineRegistry`。 | `netlab/core/model/scene.py:767` |
 | `Scene.step` | `step(dt: float) -> dict[str, Any]` | 推进一个仿真步；先 `ensure_engine()` 再调引擎 `step`。 | `scene.py:875` |
 | `Scene.ensure_engine` | `ensure_engine() -> _Engine` | 按 `mode` 惰性创建并缓存 Signal/Circuit 引擎。 | `scene.py:792` |
 | `Scene.probes` | `probes() -> dict[str, float]` | 收集本步可录制/可绘制的标量探针。 | `scene.py:893` |

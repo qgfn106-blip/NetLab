@@ -114,6 +114,7 @@ python -m netlab.desktop
 
 | 日期 | 更新内容 |
 |---|---|
+| 2026-12-03 | feat: complete plugin governance boundaries and runtime persistence |
 | 2026-11-30 | docs(plugin): clarify capability enforcement boundary |
 | 2026-11-30 | feat(plugin-api): enforce manifest capabilities through PluginFacade |
 | 2026-11-30 | feat: add in-app plugin center and complete architecture hardening |
@@ -133,7 +134,6 @@ python -m netlab.desktop
 | 2026-11-26 | fix(loop-analysis): require explicit feedback polarity confirmation |
 | 2026-11-26 | docs(changelog): record three-layer model architecture and loop-sign fixes |
 | 2026-11-26 | feat(model): isolate runtime scene and component state |
-| 2026-11-26 | fix(loop-analysis): propagate physical feedback sign through loop synthesis |
 
 <!-- END LAST 20 UPDATES -->
 

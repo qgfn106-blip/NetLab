@@ -100,7 +100,8 @@ jobs:
         run: npx playwright-core install --with-deps chromium
 
       - name: Install server deps
-        run: pip install fastapi uvicorn numpy scipy jsonschema ./.plotkit-src
+        # 走 requirements.txt 继承 opentelemetry-api 的兼容上限，避免 e2e 与运行时依赖漂移
+        run: pip install -r netlab/requirements.txt jsonschema ./.plotkit-src
 
       - name: L1 browser e2e
         working-directory: .

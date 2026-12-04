@@ -77,7 +77,7 @@ flowchart TD
 
 来自 `NETLAB_V2_PLANNING_REVIEW.md:136` 的两项已按 2026-12-03 授权裁定并实施：（注：文中引用的内部设计文档 / ADR 已迁 Private-Docs，不重建）
 
-1. **Plugin 权限边界（只读/可写哪些层）**：采用最小只读边界——插件可读编译摘要/探针、写 manifest 白名单参数；不得写 Presentation/UI 层、不得读 Runtime 状态、不得读完整 CompiledModel 明细；OS 级文件/网络/子进程仅做 manifest 声明闸门，不构成沙箱。见 `ENGINE_SPI_V2.md` §7。
+1. **Plugin 权限边界（只读/可写哪些层）**：采用最小只读边界——插件可读编译摘要/探针、写 manifest 白名单参数；不得写 Presentation/UI 层、不得读 Runtime 状态、不得读完整 CompiledModel 明细；OS 级文件/网络/子进程仅做 manifest 声明闸门，不构成强制隔离；辅助重计算可选 `plugin_sandbox` 做进程级资源隔离。见 `ENGINE_SPI_V2.md` §7。
 2. **项目保存是否允许显式 Runtime 快照**：普通保存不含；显式快照以独立文件 `netlab-runtime-snapshot-file/1` 导出/导入，不进入工程 schema。见 `ENGINE_LIFECYCLE.md` §5。
 3. 兼容窗口：**已按用户 2026-11-15 裁定**——保留现行 loader 已验证的全部历史输入路径 v0–v7 + 独立 scene-json，不主动收缩；任何历史迁移删除须影响评估 + 弃用公告 + 替代方案 + 用户明确批准。详见 `MIGRATION_AND_COMPATIBILITY.md` §3。
 

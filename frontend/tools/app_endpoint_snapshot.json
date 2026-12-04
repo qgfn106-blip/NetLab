@@ -91,6 +91,8 @@
     "/api/project/export",
     "/api/project/import",
     "/api/project/retry",
+    "/api/runtime/snapshot",
+    "/api/runtime/snapshot/restore",
     "/api/scene",
     "/api/scene/algebraic",
     "/api/scene/appearance",
@@ -486,6 +488,14 @@
     {
       "method": "POST",
       "path": "/api/project/retry"
+    },
+    {
+      "method": "GET",
+      "path": "/api/runtime/snapshot"
+    },
+    {
+      "method": "POST",
+      "path": "/api/runtime/snapshot/restore"
     },
     {
       "method": "PATCH",

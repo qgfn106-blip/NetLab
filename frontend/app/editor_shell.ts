@@ -76,6 +76,7 @@ import { initRouter } from './router.js';
 import { SHELL_KEYS, MODULE_DIR_GLYPH, MODULE_DIR_LABEL, PORT_DIRECTION_CHOICES } from './editor_consts.js';
 import { switchTab, bindPanelNavigation, fetchNetworks, switchNetwork, addNetwork, renameNetwork, deleteNetwork, openNetworkMenu, renderAnalysisPanel, renderBlocksPanel, renderModuleSide, syncChromeEdges, applyNetCollapsed, toggleNetworks, initNetworkSidebar } from './editor_runtime.js';
 import { control, openPrecomputeDialog, refreshState, shutdownApp, autoLayout, batchResizeSelection, deleteSelection, openWireDialog, fitView, task, zoomCenter, openViewDesigner, togglePanel, openDocSearch } from './editor_services.js';
+import { openRuntimeSnapshotSave, openRuntimeSnapshotRestore } from './runtime_snapshot.js';
 
 
 
@@ -161,6 +162,9 @@ export function menuDefinition() {
         { label: '单步', hint: 'S', action: () => void control('step') },
         { label: '时间归零', hint: '只归零计时与录制，不清状态', action: () => void control('zero') },
         { label: '重置', hint: '清除状态与时间', action: () => void control('reset') },
+        { sep: true },
+        { label: '保存运行态快照…', hint: '导出 RuntimeSnapshot JSON', action: () => void openRuntimeSnapshotSave() },
+        { label: '载入运行态快照…', hint: '需模型/编译/场景指纹一致', action: () => void openRuntimeSnapshotRestore(() => refreshState()) },
       ],
     },
     {

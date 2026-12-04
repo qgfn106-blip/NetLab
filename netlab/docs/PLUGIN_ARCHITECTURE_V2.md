@@ -2,7 +2,7 @@
 
 > 状态：Implemented（2026-12-04）。本文描述 plugin_api v1 → v2 的加性注册协议、生命周期、冲突/启用规则与外部机械域示例。
 > 依据：`CORE_ARCHITECTURE_V2_ROADMAP.md:86-95`（P4 验收）、`ENGINE_SPI_V2.md`、`RUNTIME_ARCHITECTURE.md`。
-> 边界：插件是受信任的进程内 Python 代码，不是沙箱；v2 不替换内建 signal/circuit/vector 引擎，不改变默认编译路径。
+> 边界：插件入口是受信任的进程内 Python 代码；辅助重计算可调用 `PluginContext.run_sandboxed()` 在独立进程做资源隔离（非文件/网络强制隔离）。v2 不替换内建 signal/circuit/vector 引擎，不改变默认编译路径。
 
 ## 1. 版本与兼容
 

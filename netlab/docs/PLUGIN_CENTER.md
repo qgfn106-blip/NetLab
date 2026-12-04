@@ -10,7 +10,7 @@
 
 - 在一个界面内完成插件的**扫描、识别、加载、卸载、启用、禁用、重载、配置、依赖检查、权限展示、运行状态、日志与诊断**。
 - 扫描阶段**只读**插件目录与 `plugin.json`，绝不 import 插件代码；只有执行“加载”/“扫描并加载”时才导入插件。
-- 插件是**受信任的进程内 Python 代码**，不是 OS 沙箱；能力声明由 `PluginFacade` 在 `PluginContext.register_*` 时强制校验，权限页展示声明与风险；manifest 权限在加载前由 `PermissionPolicy` 闸门校验，OS/进程级隔离仍不强制（见 §8）。
+- 插件入口是**受信任的进程内 Python 代码**；能力声明由 `PluginFacade` 在 `PluginContext.register_*` 时强制校验，权限页展示声明与风险；manifest 权限在加载前由 `PermissionPolicy` 闸门校验。入口插件不做强制隔离；辅助重计算可调用 `ctx.run_sandboxed()` 走独立进程资源沙箱（见 §8）。
 - 不提供在线市场、自动下载或自动 `pip install`。
 
 ## 2. 入口
@@ -93,7 +93,7 @@ netlab/server_plugin_center/
 5. **配置**：JSON Schema 表单、默认值、当前值、校验错误。
 6. **运行状态**：注册项、加载时间、stale、必需插件标记。
 7. **日志**：来自 `netlab.plugin` logger 的最近日志，按插件过滤。
-8. **诊断**：环境、条目检查、锁文件、错误记录。
+8. **诊断**：环境、进程级资源沙箱后端、条目检查、锁文件、错误记录。
 9. **文件**：插件目录下的文件清单（最多 500 条，跳过 `__pycache__` 与 `.pyc`）。
 
 ## 8. 配置、权限与安全
@@ -101,8 +101,8 @@ netlab/server_plugin_center/
 - 配置 schema 支持 JSON Schema 子集：`object/array/string/number/integer/boolean/null`，`properties/required/default/enum/min/max/minLength/maxLength/pattern/items/additionalProperties`。
 - 配置保存在插件私有数据目录，不写入插件包；非法配置只报告错误，不覆盖原文件。
 - 权限目录当前包含 `filesystem:plugin_data`、`filesystem:read/write`、`network:none/outbound`、`subprocess:none/spawn`、`clipboard:read/write`、`recorder`、`analysis`。加载前 `PermissionPolicy.validate()` 会拒绝未登记或未授予的权限，插件记录进入 `error`（PlotKit 使用已授予的 `recorder/analysis`）。
-- 权限闸门只覆盖 manifest 声明，不是 OS 强制访问控制：插件代码直接 `open`/`socket`/`subprocess` 仍可绕过；OS 级隔离需宿主/容器层，属后续安全边界议题。
-- Runtime 快照已支持 `runtime-snapshot/1.0` 的原子 JSON 文件保存/加载（`netlab-runtime-snapshot-file/1` 外壳，恢复时校验模型/编译/场景指纹）；不写工程文件。
+- 权限闸门只覆盖 manifest 声明，不是文件/网络强制访问控制：入口插件代码直接 `open`/`socket`/`subprocess` 仍可绕过。插件可选的重计算代码应走 `plugin_sandbox` 独立进程资源沙箱（Windows Job Object / POSIX rlimit）；完整文件/网络隔离仍需宿主/容器层。
+- Runtime 快照支持 `runtime-snapshot/1.0` 的原子 JSON 文件保存/加载（`netlab-runtime-snapshot-file/1` 外壳，恢复时校验模型/编译/场景指纹）；桌面“仿真”菜单可导出/载入，HTTP 为 `GET /api/runtime/snapshot` 与 `POST /api/runtime/snapshot/restore`；不写工程文件。
 
 ## 9. 依赖解析
 

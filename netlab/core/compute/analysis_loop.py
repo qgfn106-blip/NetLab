@@ -81,6 +81,7 @@ def loop_analysis(
     step_duration: float = 5.0e-3,
     operating_point: dict[str, float] | None = None,
     loop_probe: dict[str, Any] | None = None,
+    loop_gain_mode: str = "asymptotic",
 ) -> dict[str, Any]:
     """断环分析：回路增益 Bode / 闭环 T(s) Bode / 直接闭环阶跃。
 
@@ -88,9 +89,16 @@ def loop_analysis(
     直接闭环响应两条曲线；step 返回直接闭环阶跃响应。element 为空或
     "__virtual__" 时仅允许 closed_loop/step（直接闭环 T(s)）；display=loop
     必须显式断环，绝不把闭环冒充开环 L(s)。
+
+    loop_gain_mode="asymptotic" 保持既有运放理想化近似；
+    loop_gain_mode="exact" 在有限开环增益原系统上求精确 L(s)，默认不切换。
     """
     if display not in ("loop", "closed_loop", "step"):
         raise AnalysisError(f"未知闭环显示 {display!r}；只支持 loop / closed_loop / step")
+    if loop_gain_mode not in ("asymptotic", "exact"):
+        raise AnalysisError(
+            f"未知回路增益模式 {loop_gain_mode!r}；只支持 asymptotic / exact"
+        )
     resolved_loop_id: str | None = None
     probe_mode = "element"
     if loop_probe:
@@ -130,6 +138,7 @@ def loop_analysis(
                 input_source=input_source,
                 output=output,
                 feedback_sign=feedback_sign,
+                loop_gain_mode=loop_gain_mode,
             )
         else:
             extraction = extract_controlled_source_loop(
@@ -161,6 +170,7 @@ def loop_analysis(
         "input_source": extraction.input_source,
         "output": extraction.output_name,
         "feedback_sign": float(feedback_sign),
+        "loop_gain_mode": str(loop_gain_mode),
         "operating_point_supplied": bool(operating_point),
     }
     analysis_params = {
@@ -169,6 +179,7 @@ def loop_analysis(
         "input_source": extraction.input_source,
         "output": extraction.output_name,
         "feedback_sign": float(feedback_sign),
+        "loop_gain_mode": str(loop_gain_mode),
         "f_start": float(f_start),
         "f_stop": float(f_stop),
         "points": int(points),

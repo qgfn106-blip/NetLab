@@ -21,6 +21,7 @@ import { openSettings, showGuide } from "./settings_guide.js";
 import { selectAll, copySelection, pasteClipboard, pushUndoSnapshot, undo, redo } from "./commands.js";
 import { switchTab, fetchNetworks, addNetwork, renameNetwork, deleteNetwork, toggleNetworks } from "./editor_runtime.js";
 import { control, openPrecomputeDialog, refreshState, shutdownApp, autoLayout, batchResizeSelection, deleteSelection, openWireDialog, fitView, task, zoomCenter, openViewDesigner, togglePanel, openDocSearch } from "./editor_services.js";
+import { openRuntimeSnapshotSave, openRuntimeSnapshotRestore } from "./runtime_snapshot.js";
 let floatingMenu = null;
 function menuDefinition() {
   return [
@@ -100,7 +101,10 @@ function menuDefinition() {
         { label: "\u8FD0\u884C / \u6682\u505C", hint: "\u7A7A\u683C", action: () => void control("toggle") },
         { label: "\u5355\u6B65", hint: "S", action: () => void control("step") },
         { label: "\u65F6\u95F4\u5F52\u96F6", hint: "\u53EA\u5F52\u96F6\u8BA1\u65F6\u4E0E\u5F55\u5236\uFF0C\u4E0D\u6E05\u72B6\u6001", action: () => void control("zero") },
-        { label: "\u91CD\u7F6E", hint: "\u6E05\u9664\u72B6\u6001\u4E0E\u65F6\u95F4", action: () => void control("reset") }
+        { label: "\u91CD\u7F6E", hint: "\u6E05\u9664\u72B6\u6001\u4E0E\u65F6\u95F4", action: () => void control("reset") },
+        { sep: true },
+        { label: "\u4FDD\u5B58\u8FD0\u884C\u6001\u5FEB\u7167\u2026", hint: "\u5BFC\u51FA RuntimeSnapshot JSON", action: () => void openRuntimeSnapshotSave() },
+        { label: "\u8F7D\u5165\u8FD0\u884C\u6001\u5FEB\u7167\u2026", hint: "\u9700\u6A21\u578B/\u7F16\u8BD1/\u573A\u666F\u6307\u7EB9\u4E00\u81F4", action: () => void openRuntimeSnapshotRestore(() => refreshState()) }
       ]
     },
     {

@@ -35,6 +35,8 @@ export const ENDPOINTS = {
   blockValidate: '/api/blocks/validate',
   blockImport: '/api/blocks/import',
   projectRetry: '/api/project/retry',
+  runtimeSnapshot: '/api/runtime/snapshot',
+  runtimeSnapshotRestore: '/api/runtime/snapshot/restore',
 
   profile: '/api/profile',
   profileTop: (top: number): string => `/api/profile?top=${top}`,

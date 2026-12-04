@@ -698,12 +698,18 @@ def extract_branch_loop(
     input_source: str | None = None,
     output: str | None = None,
     feedback_sign: float = 1.0,
+    loop_gain_mode: str = "asymptotic",
 ) -> LoopExtraction:
     """在无源反馈支路上断开并注入测试电流，按 return ratio 求真实开环 L(s)。
 
     选中的电阻支路连接输出侧(a)与求和/输入侧(b)。断开后向 b 注入
     -1 A 测试电流、测量支路电压差 (v_a - v_b) × g，即为返回比。
     这不会断开运放自身的局部反馈，适合运放构成的多级反馈环外环测量。
+
+    loop_gain_mode="asymptotic"（默认）保持既有语义：把运放行非
+    ai/bi 列的非零元素放大 1000 倍，快速逼近理想运放外环增益，并在
+    loop_gain_kind 标记近似。loop_gain_mode="exact" 不放大运放行，
+    直接在原有限增益系统上断开支路，测量真实返回比；数值条件可能更差。
     """
     if not isinstance(model, DescriptorModel):
         raise ValidationError("extract_branch_loop 需要 DescriptorModel")
@@ -716,6 +722,8 @@ def extract_branch_loop(
     sign = float(feedback_sign)
     if sign not in (1.0, -1.0):
         raise ValidationError("feedback_sign 只能为 +1 或 -1")
+    if loop_gain_mode not in ("asymptotic", "exact"):
+        raise ValidationError("loop_gain_mode 只能是 asymptotic 或 exact")
     if input_source is None:
         input_source = next(
             (item.name for item in model.elements if item.kind == "vsource"), None
@@ -742,18 +750,19 @@ def extract_branch_loop(
     # 消除有限增益造成的微小非理想极/零点，再在解析式中裁掉数值噪声项。
     opamp_index = getattr(model.index, "opamp_index", {}) or {}
     opamp_idealized = False
-    for name, row in opamp_index.items():
-        opamp = model.index.element_by_name.get(name)
-        if opamp is None:
-            continue
-        ai_amp = model.index.node_index.get(getattr(opamp, "a", None))
-        bi_amp = model.index.node_index.get(getattr(opamp, "b", None))
-        for column in range(A.shape[1]):
-            if column in (ai_amp, bi_amp):
+    if loop_gain_mode == "asymptotic":
+        for name, row in opamp_index.items():
+            opamp = model.index.element_by_name.get(name)
+            if opamp is None:
                 continue
-            if abs(A[row, column]) > 0.0:
-                A[row, column] *= 1000.0
-                opamp_idealized = True
+            ai_amp = model.index.node_index.get(getattr(opamp, "a", None))
+            bi_amp = model.index.node_index.get(getattr(opamp, "b", None))
+            for column in range(A.shape[1]):
+                if column in (ai_amp, bi_amp):
+                    continue
+                if abs(A[row, column]) > 0.0:
+                    A[row, column] *= 1000.0
+                    opamp_idealized = True
 
     # 移除该无源支路的导纳戳记，相当于把反馈支路断开。
     A[ai, ai] -= g

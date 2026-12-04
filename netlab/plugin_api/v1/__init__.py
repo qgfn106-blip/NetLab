@@ -11,7 +11,9 @@
 - 若需插件自定义功能块模式，属 Plugin API V2 范畴，须另行定义 Typed Port、
   生命周期、持久化、权限边界与兼容性，不在 v1 契约内。
 - 本 API 是**进程内 Python 扩展接口，不是操作系统级安全沙箱**；插件在宿主进程内
-  运行、拥有与宿主相同能力，不要依赖它做不可信代码隔离。
+  运行、拥有与宿主相同能力，不要依赖它做不可信代码隔离。需要资源隔离的
+  重计算/辅助代码可调用 ``ctx.run_sandboxed(...)``，它在独立进程中执行并施加
+  平台可用的内存/CPU/子进程限制（资源隔离，不是文件/网络强制隔离）。
 """
 
 from __future__ import annotations
@@ -308,6 +310,37 @@ class PluginContext:
 
     def register_template(self, spec: TemplateSpec) -> TemplateSpec:
         return self._register("template", spec)
+
+    def run_sandboxed(
+        self,
+        source: str,
+        *,
+        timeout_s: float = 5.0,
+        memory_mb: int = 256,
+        cpu_seconds: int = 5,
+        max_processes: int = 1,
+        max_open_files: int = 64,
+    ) -> Any:
+        """在独立进程中执行一段 Python 源码，返回 SandboxResult。
+
+        工作目录为插件 data_dir，sys.path 前置插件目录；这是资源隔离，
+        不是文件系统/网络的强制访问控制。超时或超限时子进程被终止。
+        """
+        from ...core.model.plugin_sandbox import SandboxLimits, run_python_sandboxed
+
+        self.data_dir.mkdir(parents=True, exist_ok=True)
+        return run_python_sandboxed(
+            source,
+            cwd=self.data_dir,
+            sys_path=(str(self.plugin_dir),),
+            limits=SandboxLimits(
+                timeout_s=timeout_s,
+                memory_mb=memory_mb,
+                cpu_seconds=cpu_seconds,
+                max_processes=max_processes,
+                max_open_files=max_open_files,
+            ),
+        )
 
 
 __all__ = [

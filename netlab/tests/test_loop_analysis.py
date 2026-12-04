@@ -14,6 +14,7 @@ from netlab.core.compute.circuit.loop_analysis import (
     extract_branch_loop,
     extract_controlled_source_loop,
 )
+from netlab.core.common.limits import ValidationError
 from netlab.core.compute.circuit.nyquist import nyquist_metrics, stability_margins
 from netlab.core.compute.simulation import Simulation
 from netlab.core.model.scene import Scene
@@ -77,6 +78,32 @@ def _opamp_with_breakable_vcvs() -> Scene:
         params={"gain": 1.0, "control_source": vn.id, "control_target": gnd.id},
     )
     scene.add_edge(name="RL", source=out2.id, target=gnd.id, kind="resistor", params={"R": 1.0e4})
+    return scene
+
+
+def _opamp_non_inverting_amplifier() -> Scene:
+    """运放构成的同相放大器：R1/R2 构成反馈网络，OP1 为有限增益运放。"""
+    scene = Scene("circuit")
+    gnd = scene.add_node(name="gnd", kind="ground")
+    vin = scene.add_node(name="vin", kind="node")
+    vn = scene.add_node(name="vn", kind="node")
+    out = scene.add_node(name="out", kind="node")
+    scene.add_edge(
+        name="V1",
+        source=vin.id,
+        target=gnd.id,
+        kind="vsource",
+        params={"wave": "dc", "offset": 0.5, "amplitude": 1.0},
+    )
+    scene.add_edge(
+        name="OP1",
+        source=out.id,
+        target=gnd.id,
+        kind="opamp",
+        params={"vp": vin.id, "vn": vn.id, "gain": 1.0e5, "vmax": 15.0},
+    )
+    scene.add_edge(name="R1", source=vn.id, target=gnd.id, kind="resistor", params={"R": 1.0e3})
+    scene.add_edge(name="R2", source=out.id, target=vn.id, kind="resistor", params={"R": 9.0e3})
     return scene
 
 
@@ -319,6 +346,51 @@ def test_branch_loop_without_opamp_is_exact() -> None:
     )
     assert result.loop_gain_kind == "exact"
     assert all(item["code"] != "loop_gain_idealized" for item in result.warnings)
+
+
+def test_branch_loop_exact_mode_keeps_finite_opamp_gain() -> None:
+    """exact 模式不放大运放行：保留有限开环增益，L 幅值应小于 asymptotic 近似。"""
+    scene = _opamp_non_inverting_amplifier()
+    sim = Simulation(scene)
+    operating_point = sim.operating_point().get("node_voltages") or {}
+    model = DescriptorModel.from_scene(scene, operating_point=operating_point)
+    frequencies = np.logspace(0.0, 3.0, 16)
+    asymptotic = extract_branch_loop(
+        model, "R2", frequencies, input_source="V1", output="out"
+    )
+    exact = extract_branch_loop(
+        model,
+        "R2",
+        frequencies,
+        input_source="V1",
+        output="out",
+        loop_gain_mode="exact",
+    )
+    assert exact.loop_gain_kind == "exact"
+    assert all(item["code"] != "loop_gain_idealized" for item in exact.warnings)
+    assert np.all(np.abs(exact.loop_gain) < np.abs(asymptotic.loop_gain))
+
+
+def test_branch_loop_rejects_unknown_gain_mode() -> None:
+    model = DescriptorModel.from_scene(_non_inverting_amplifier())
+    with pytest.raises(ValidationError, match="loop_gain_mode"):
+        extract_branch_loop(
+            model,
+            "R2",
+            np.logspace(0.0, 3.0, 8),
+            input_source="V1",
+            output="out",
+            loop_gain_mode="ideal",
+        )
+
+
+def test_loop_analysis_rejects_unknown_gain_mode() -> None:
+    with pytest.raises(analysis.AnalysisError, match="回路增益模式"):
+        analysis.loop_analysis(
+            Simulation(_non_inverting_amplifier()),
+            element="R2",
+            loop_gain_mode="ideal",
+        )
 
 
 def test_loop_analysis_payload_marks_idealized_opamp() -> None:

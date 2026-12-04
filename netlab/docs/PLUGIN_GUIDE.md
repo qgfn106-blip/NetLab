@@ -37,7 +37,7 @@ def register(ctx: PluginContext) -> None:
 
 约定：
 
-- 插件是受信任的进程内 Python 代码，不是安全沙箱；
+- 插件入口是受信任的进程内 Python 代码，不是安全沙箱；重计算/辅助代码可调用 `ctx.run_sandboxed(...)` 在独立进程执行（资源隔离，不是文件/网络强制隔离）；
 - 只能依赖 `netlab.plugin_api.v1`，不得导入 `netlab.core.*`；
 - 插件私有数据放 `params`/`data`/`state`，不要改 Node/Edge 核心字段；私有文件路径用 `ctx.data_path("文件名")` 解析，禁止绝对路径与 `..` 逃逸；
 - 工程只锁 `id + version`；缺插件时工程降级打开，节点标为未解析。

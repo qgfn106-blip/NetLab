@@ -13,6 +13,7 @@ from pathlib import Path
 from typing import Any
 
 from .. import __version__ as NETLAB_VERSION
+from ..core.model.plugin_sandbox import sandbox_diagnostics
 from ..core.model.plugins import LOCKFILE_NAME, PluginManager
 
 LOG_NAME = "netlab.plugin"
@@ -106,6 +107,17 @@ class DiagnosticService:
         checks: list[dict[str, Any]] = []
         env = self.environment()
         checks.append(_check("environment", "ok", "运行环境已读取", **env))
+        sandbox = sandbox_diagnostics()
+        checks.append(
+            _check(
+                "sandbox",
+                "ok",
+                f"进程级资源沙箱后端：{sandbox['backend']}（{sandbox['detail']}）",
+                "info",
+                backend=sandbox["backend"],
+                limits=list(sandbox["limits"]),
+            )
+        )
         if not self.plugin_root.exists():
             checks.append(
                 _check("plugin_root", "warning", f"插件目录不存在：{self.plugin_root}", "warning")

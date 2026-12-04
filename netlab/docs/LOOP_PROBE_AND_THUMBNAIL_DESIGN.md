@@ -306,3 +306,18 @@ UI 约束：
 - [x] T_direct 与 L/(1+L) 数值一致
 - [x] 信号流与电路两种模式均有回归测试
 - [x] 示范工程保存文件中没有 BRK
+
+## 13. 增益模式与受控源断环后续（2026-12-04）
+
+### 13.1 exact L/G 模式
+
+- `extract_branch_loop(..., loop_gain_mode="asymptotic")` 与 `analysis.loop_analysis(..., loop_gain_mode=...)` 已支持两种模式；`POST /api/analysis/loop` 可直接传 `loop_gain_mode`。
+- `asymptotic`（默认）：保留既有运放 ×1000 理想化扰动，并返回 `loop_gain_kind="asymptotic_opamp"` 与 `loop_gain_idealized` 告警。
+- `exact`：不对运放行做 ×1000 扰动，直接在有限开环增益矩阵上移除反馈支路导纳并求 L/G；返回 `loop_gain_kind="exact"`。
+- 默认不切换：既有报告/脚本的数值口径保持不变；exact 作为显式选项，用于需要有限增益精确评估的场景。动态评估显示 exact 幅值约为 asymptotic 的 1/1000，测试频段内未观察到稳定性分类差异。
+
+### 13.2 受控源断环（立项）
+
+- 现状：`extract_controlled_source_loop` 已实现并在 `__all__` 导出，按环内 VCVS/VCCS 断环；branch loop 仍走反馈支路断环。
+- 后续独立迭代：统一两种断环的 `loop_gain_kind` 语义；补齐同一电路上 branch/controlled-source 的对照测试；UI 默认 branch，受控源断环作为可选项；无受控源时 fail-closed。
+- 风险：多环/嵌套环需要环枚举，不能静默选错环；需与环缩略图候选环共用选择逻辑。

@@ -260,7 +260,7 @@ class PluginFacade(Protocol):
 # read_probe/read_parameter 与 writable_parameters 白名单写入；
 # 已接入 PluginManager._load_record：注入的 PluginContext 在 register_* 时经 PluginFacade
 # 校验能力声明（未声明立即拒绝），注册项仍由 Manager 原子落表；OS 级文件/网络/子进程
-# 权限不在门面边界内，需等待权限安全边界决策。
+# 权限不在门面边界内；辅助重计算可选 PluginContext.run_sandboxed() 做进程级资源隔离。
 
 
 @runtime_checkable

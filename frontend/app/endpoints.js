@@ -27,6 +27,8 @@ const ENDPOINTS = {
   blockValidate: "/api/blocks/validate",
   blockImport: "/api/blocks/import",
   projectRetry: "/api/project/retry",
+  runtimeSnapshot: "/api/runtime/snapshot",
+  runtimeSnapshotRestore: "/api/runtime/snapshot/restore",
   profile: "/api/profile",
   profileTop: (top) => `/api/profile?top=${top}`,
   ui: "/api/ui",

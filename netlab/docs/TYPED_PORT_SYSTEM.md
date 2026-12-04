@@ -1,8 +1,8 @@
 # Typed Port 系统设计冻结（阶段 4 / P1-A）
 
-> 状态：设计规范（`Proposed`，设计冻结草案，待评审）。本文是目标设计口径，不是当前实现；ADR 不是实施授权。
+> 状态：设计规范（`Proposed` 设计冻结）+ P2 最小实现已落地（2026-12-04，见 §11）。本文主体是目标设计口径；已实现子集以 §11 为准，ADR 不是实施授权。
 > 依据：`NETLAB_V2_PLANNING_REVIEW.md:125-130`（Typed Port 五问）、`CORE_ARCHITECTURE_V2_ROADMAP.md:58-62`、`CORE_ARCHITECTURE_AUDIT`（已迁 Private-Docs，不重建） §5（P1-B1 物理拓扑与计算依赖共边）。
-> 边界：不写生产代码；不改现有 `netlab/core/model/blocks.py:80-128` 的 `PortDef`；不删字段；不改 FEM；不放宽 `MAX_NODES=400`。
+> 边界：本文设计口径不写生产代码（P2 已落地实现见 §11）；不改现有 `netlab/core/model/blocks.py:80-128` 的 `PortDef`；不删字段；不改 FEM；不放宽 `MAX_NODES=400`。
 
 ## 1. 类型表达
 
@@ -138,3 +138,12 @@
 ## 附：端口类型代码现状（2026-11-17 核对，非契约变更）
 
 当前 `netlab/core/model/port_types.py`：`PORT_TYPES = ("scalar", "complex", "vector2", "electrical", "power")`；`PortDesc`（frozen dataclass）字段 `name, type, role, direction, unit, dimension, required, order`；`can_connect(a,b)` 纯函数（未知类型/双输出/双输入/类型不兼容→拒绝；`scalar↔complex`、`scalar↔electrical` 可提升；unit/dimension 仅提示不硬校验）。P2-B 仅落地纯数据契约+检查，**未接线求解/引擎**。
+
+## 11. 实现记录（2026-12-04，P2 最小闭环）
+
+- `port_types.py` 新增 `PhysicalQuantity(name, domain, unit, dimension, description)` 与 `PHYSICAL_QUANTITIES`：voltage（circuit，V，`(2,1,-3,-1,0,0,0)`）、current（circuit，A，`(0,0,0,1,0,0,0)`）、force（mechanical，N，`(1,1,-2,0,0,0,0)`）、velocity（mechanical，m/s，`(1,0,-1,0,0,0,0)`）；量纲顺序 `[L,M,T,I,Θ,N,J]`。
+- `PortDesc` 新增可选 `quantity` 字段；`from_spec(..., quantity=...)` 在未显式给 unit/dimension 时自动填单位与量纲。
+- `can_connect` 对两侧 quantity 不同返回 True + 「物理量不同（仅提示）」软提示；unit/dimension 仍只提示；`complex↔vector2` 等不兼容类型仍硬拒绝。
+- 测试：`netlab/tests/test_p2_typed_port_physical.py`（4 类物理量、PortDesc roundtrip、自动单位/量纲、机械域 force↔velocity 软提示、complex↔vector2 硬拒绝）。
+- 未实现：完整 `PortType` 的 shape/dtype/connection_semantics/coordinate_frame、`NodeDesc` 正式携带 ports、连接守恒方程自动生成；仍按本文目标设计口径。
+- 旧工程兼容：原 `PORT_TYPES` 与 `PortDesc` 默认值不变，旧 payload 不携带 quantity 时行为不变。

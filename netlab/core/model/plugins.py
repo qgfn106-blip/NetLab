@@ -32,6 +32,14 @@ from ...plugin_api.v1 import (
     TemplateSpec,
     VisualSpec,
 )
+from ...plugin_api.v2 import (
+    ComponentSpec as V2ComponentSpec,
+    DomainSpec as V2DomainSpec,
+    EquationProviderSpec as V2EquationProviderSpec,
+    PluginContextV2,
+    PortTypeSpec as V2PortTypeSpec,
+    SolverSpec as V2SolverSpec,
+)
 from ..compute.computes import COMPUTE_SPECS, ComputeSpec
 from ..compute.methods import METHOD_SPECS, MethodSpec
 from ..compute.nodal import ELEMENT_SPECS, ElementSpec
@@ -69,6 +77,12 @@ CAPABILITIES = {
     "template",
     "engine",
     "visual",
+    # P4 / plugin_api 2.0 声明式注册协议
+    "domain",
+    "component",
+    "port_type",
+    "equation_provider",
+    "solver",
 }
 _PLUGIN_LOCK = threading.RLock()
 
@@ -244,11 +258,17 @@ class PluginManager:
         self.panels: dict[str, PanelSpec] = {}
         self.templates: dict[str, TemplateSpec] = {}
         self.visuals: dict[str, VisualSpec] = {}
+        #: plugin_api 2.0 声明式注册表（插件卸载时按记录逆序清理）。
+        self.domains: dict[str, Any] = {}
+        self.components: dict[str, Any] = {}
+        self.port_types: dict[str, Any] = {}
+        self.equation_providers: dict[str, Any] = {}
+        self.solvers: dict[str, Any] = {}
         self._lock_path = self.root / LOCKFILE_NAME
         self._load_state()
 
     def capability_catalog(self) -> dict[str, Any]:
-        """给前端 catalog 的插件面板/视觉/数据格式摘要。"""
+        """给前端 catalog 的插件能力摘要（面板/视觉/数据格式 + v2 领域/组件/端口/方程/求解器）。"""
         return {
             "panels": [
                 {
@@ -269,6 +289,52 @@ class PluginManager:
             "data_formats": [
                 {"kind": key, "label": getattr(spec, "label", key)}
                 for key, spec in self.data_formats.items()
+            ],
+            "domains": [
+                {
+                    "id": key,
+                    "label": getattr(spec, "label", key),
+                    "quantities": list(getattr(spec, "quantities", ()) or ()),
+                    "version": getattr(spec, "version", ""),
+                }
+                for key, spec in self.domains.items()
+            ],
+            "components": [
+                {
+                    "kind": key,
+                    "label": getattr(spec, "label", key),
+                    "domain": getattr(spec, "domain", ""),
+                    "equation_provider": getattr(spec, "equation_provider", ""),
+                }
+                for key, spec in self.components.items()
+            ],
+            "port_types": [
+                {
+                    "name": key,
+                    "label": getattr(spec, "label", key),
+                    "domain": getattr(spec, "domain", ""),
+                    "unit": getattr(spec, "unit", ""),
+                    "dimension": getattr(spec, "dimension", ""),
+                    "physical_quantity": getattr(spec, "physical_quantity", ""),
+                }
+                for key, spec in self.port_types.items()
+            ],
+            "equation_providers": [
+                {
+                    "name": key,
+                    "label": getattr(spec, "label", key),
+                    "modes": list(getattr(spec, "modes", ()) or ()),
+                    "version": getattr(spec, "version", ""),
+                }
+                for key, spec in self.equation_providers.items()
+            ],
+            "solvers": [
+                {
+                    "kind": key,
+                    "label": getattr(spec, "label", key),
+                    "linear": bool(getattr(spec, "linear", True)),
+                }
+                for key, spec in self.solvers.items()
             ],
         }
 
@@ -426,7 +492,9 @@ class PluginManager:
                 raise ValidationError(f"依赖版本不满足：{dep_id} {dep_range}")
         try:
             module = _import_plugin_module(manifest, record.path)
-            context = PluginContext(
+            api_major = int(str(manifest.plugin_api).split(".", 1)[0] or "1")
+            context_cls = PluginContextV2 if api_major >= 2 else PluginContext
+            context = context_cls(
                 manifest.id,
                 record.path,
                 self.data_root / manifest.id,
@@ -479,6 +547,16 @@ class PluginManager:
                         self.visuals.pop(kind, None)
                     elif capability == "engine":
                         self.engine_registry.unregister(kind)
+                    elif capability == "domain":
+                        self.domains.pop(kind, None)
+                    elif capability == "component":
+                        self.components.pop(kind, None)
+                    elif capability == "port_type":
+                        self.port_types.pop(kind, None)
+                    elif capability == "equation_provider":
+                        self.equation_providers.pop(kind, None)
+                    elif capability == "solver":
+                        self.solvers.pop(kind, None)
                 except Exception:  # 撤销须容错幂等
                     logger.exception("回滚能力失败：%s/%s", capability, kind)
         record.registered.clear()
@@ -496,7 +574,14 @@ class PluginManager:
         plugin_id = record.manifest.id
         kind = ""
         if capability != "engine":
-            raw_kind = getattr(spec, "kind", None) or getattr(spec, "id", "")
+            if capability in ("port_type", "equation_provider"):
+                raw_kind = (
+                    getattr(spec, "name", None)
+                    or getattr(spec, "kind", None)
+                    or getattr(spec, "id", "")
+                )
+            else:
+                raw_kind = getattr(spec, "kind", None) or getattr(spec, "id", "")
             kind = _qualify(plugin_id, raw_kind)
         if capability == "compute":
             if not isinstance(spec, V1ComputeSpec):
@@ -567,6 +652,29 @@ class PluginManager:
                 run=spec.run,
             )
             register_analysis(spec, plugin_id=plugin_id)
+        elif capability in ("domain", "component", "port_type", "equation_provider", "solver"):
+            api_major = int(str(record.manifest.plugin_api).split(".", 1)[0] or "1")
+            if api_major < 2:
+                raise ValidationError(f"能力 {capability} 需要 plugin_api 2.0")
+            expected = {
+                "domain": V2DomainSpec,
+                "component": V2ComponentSpec,
+                "port_type": V2PortTypeSpec,
+                "equation_provider": V2EquationProviderSpec,
+                "solver": V2SolverSpec,
+            }[capability]
+            if not isinstance(spec, expected):
+                raise ValidationError(f"{capability} 注册项必须是 {expected.__name__}")
+            registry = {
+                "domain": self.domains,
+                "component": self.components,
+                "port_type": self.port_types,
+                "equation_provider": self.equation_providers,
+                "solver": self.solvers,
+            }[capability]
+            if kind in registry:
+                raise ValidationError(f"{capability} 注册项已存在：{kind}")
+            registry[kind] = spec
         elif capability == "data_io":
             if not isinstance(spec, DataFormatSpec):
                 raise ValidationError("data_io 注册项必须是 DataFormatSpec")
@@ -623,6 +731,16 @@ class PluginManager:
                     self.visuals.pop(kind, None)
                 elif capability == "engine":
                     self.engine_registry.unregister(kind)
+                elif capability == "domain":
+                    self.domains.pop(kind, None)
+                elif capability == "component":
+                    self.components.pop(kind, None)
+                elif capability == "port_type":
+                    self.port_types.pop(kind, None)
+                elif capability == "equation_provider":
+                    self.equation_providers.pop(kind, None)
+                elif capability == "solver":
+                    self.solvers.pop(kind, None)
         module = self._modules.pop(plugin_id, None)
         if module is not None:
             for name in [
@@ -739,6 +857,13 @@ class PluginManager:
         payload["templates"] = [
             key for key in self.templates if key.startswith(plugin_id + ".")
         ]
+        payload["domains"] = list(record.registered.get("domain", []))
+        payload["components"] = list(record.registered.get("component", []))
+        payload["port_types"] = list(record.registered.get("port_type", []))
+        payload["equation_providers"] = list(
+            record.registered.get("equation_provider", [])
+        )
+        payload["solvers"] = list(record.registered.get("solver", []))
         return payload
 
 

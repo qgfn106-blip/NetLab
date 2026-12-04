@@ -1,9 +1,9 @@
 # Core Model V2 设计冻结（阶段 4 / P1-A）
 
-> 状态：设计规范（`Proposed`，设计冻结草案，待评审）。本文是**目标设计口径**，不是当前实现；ADR 不是实施授权，Proposed 不得伪装 Accepted。
+> 状态：设计规范（`Proposed` 设计冻结）+ P2 部分实现已落地（2026-12-04，见 §13）。本文主体是**目标设计口径**；已实现子集以 §13 为准，不得把目标设计伪装成全部实现或 Accepted。
 > 阶段 4 开工时基线以 `git rev-parse HEAD`、`status.json` 与 GitHub branches/main 为准；本文不写死运行态数字，避免旧基线残留。
 > 依据：`PROJECT_OPTIMIZATION_EXECUTION_PLAN.md:44`、`NETLAB_V2_PLANNING_REVIEW.md:97-136`、`CORE_ARCHITECTURE_V2_ROADMAP.md:54-66`、`CORE_ARCHITECTURE_AUDIT.md:385`、`CORE_ARCHITECTURE_AUDIT.md:394-400`。（注：文中引用的内部设计文档 / ADR 已迁 Private-Docs，不重建）
-> 边界：本阶段不写任何生产代码；不改 `netlab/core/model/graph.py`、`netlab/core/model/scene.py` 冻结区；不迁移旧工程；不放宽 `MAX_NODES=400`；不改 FEM；不擅自放量 `NETLAB_MATH_ACCEL`。
+> 边界：本文设计口径不写任何生产代码（P2 已落地实现见 §13）；不改 `netlab/core/model/graph.py`、`netlab/core/model/scene.py` 冻结区；不迁移旧工程；不放宽 `MAX_NODES=400`；不改 FEM；不擅自放量 `NETLAB_MATH_ACCEL`。
 
 ## 1. 目标与非目标
 
@@ -398,3 +398,13 @@ def validate_edge(value: dict) -> str:
 | 允许多对多 | 否（单 source→target） | 由端口 cardinality 决定 | 是（纯画布） |
 
 **禁止**：`LayoutEdge` 不得被当作 `PhysicalEdge` 参与方程；`PhysicalEdge` 不得自动当作 `DependencyEdge` 进入拓扑排序；三者转换必须显式经过迁移/校验工具并记录原因。
+
+## 13. 实现记录（2026-12-04，P2 交付状态）
+
+本节记录 P2 阶段已经落地的部分，避免把目标设计（§1–§12）误读成全部实现。
+
+- 已落地：`netlab/core/model/instance_model.py` 的 `FrozenMapping`/`FrozenSequence`/`deep_freeze`/`stable_fingerprint`；`NodeDesc`/`EdgeDesc` 不可变描述；`Model.from_scene/from_payload` 与布局无关指纹；`CompiledModel` 的节点/边索引、邻接、拓扑顺序、组件/变量描述、`dof_layout`、`equation_structure`、`assembly_plan`、诊断与缓存键；`Runtime` 的独立 Scene/Engine、组件运行态与快照恢复。
+- 已落地：`netlab/core/model/port_types.py` 的 5 类抽象 `PORT_TYPES`（scalar/complex/vector2/electrical/power），以及 `PHYSICAL_QUANTITIES` 对 voltage/current/force/velocity 四类物理量的最小表达（详见 `TYPED_PORT_SYSTEM.md` §11）。
+- 已落地：`netlab/core/model/edge_types.py` 的 dependency/physical/layout 三型判定与 `classify_edge_kind` fail-closed 规则。
+- 未落地：§3 的 13 类核心对象并非全部有生产类；`PortDesc` 尚未正式写入 `NodeDesc`；机械域仅有声明式插件示例（`extensions/examples/netlab.mechanical_demo`），没有核心机械求解器；FEM/多物理场未动。
+- 兼容性：旧工程 payload、旧 `NodeRecord/Connection` 读取路径与现有引擎默认行为保持不变；`Model.from_scene` 使用 `to_payload(include_state=False, authored_data=True, include_all_blocks=True)`，不把运行态写回工程。

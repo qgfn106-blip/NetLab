@@ -248,6 +248,11 @@ class Runtime:
         return self._generation
 
     @property
+    def time(self) -> float:
+        """当前运行时钟；录制器据此打时间戳，无需访问 Scene。"""
+        return float(self._scene.clock.time)
+
+    @property
     def disposed(self) -> bool:
         return self._disposed
 
@@ -488,6 +493,13 @@ class Runtime:
 
     def stats(self) -> dict[str, Any]:
         callback = getattr(self._engine, "stats", None)
+        value = callback() if callable(callback) else {}
+        return copy.deepcopy(value) if isinstance(value, dict) else {}
+
+    def probes(self) -> dict[str, Any]:
+        """返回当前探针快照；录制器只依赖该 Runtime 公共接口取数。"""
+        self._ensure_alive()
+        callback = getattr(self._engine, "probes", None)
         value = callback() if callable(callback) else {}
         return copy.deepcopy(value) if isinstance(value, dict) else {}
 

@@ -1,4 +1,7 @@
 fastapi>=0.110,<1.0
+# FastAPI 遥测依赖：opentelemetry-api 1.46 改动了 _logs.get_logger 签名，
+# 当前 FastAPI 0.165 的 telemetry 会 TypeError，先锁 1.45.x。
+opentelemetry-api>=1.44,<1.46
 uvicorn>=0.27,<1.0
 numpy>=1.26,<3.0
 scipy>=1.10,<2.0

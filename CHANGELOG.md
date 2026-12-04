@@ -15,6 +15,9 @@ Keep a Changelog, and versions follow the package metadata in
 - 项目级 `EngineRegistry`：`PluginManager` / `Scene` / `NetworkContainer` / `Simulation` / 服务端可注入独立注册表，插件引擎不再只能写入进程级全局注册表（N-07）。
 - Runtime 快照文件持久化：新增 `netlab-runtime-snapshot-file/1` 独立文件格式与 `RuntimeSnapshot.save/load`、`Runtime.save_snapshot/restore_from_file`，原子写入；普通工程保存仍不含运行态。
 - 插件 manifest 权限闸门：`PermissionPolicy` 在导入插件代码前拒绝未登记或未授予的权限声明，`PluginContext.data_path` 限制插件数据目录穿越。
+- 插件辅助重计算资源沙箱：新增 `plugin_sandbox.run_python_sandboxed()` 与 `PluginContext.run_sandboxed()`；Windows Job Object / POSIX rlimit 限制内存、CPU、子进程数与打开文件数，超时终止进程组（非文件/网络强制隔离）。
+- 运行态快照桌面入口：新增 GET `/api/runtime/snapshot` 与 POST `/api/runtime/snapshot/restore`，前端“仿真”菜单支持导出/导入 RuntimeSnapshot JSON；导入按模型/编译/场景指纹拒绝不匹配快照。
+- 回路增益 exact 模式：`extract_branch_loop` / `analysis.loop_analysis` 新增 `loop_gain_mode="exact"`，在有限运放增益系统上直接求 L/G；默认仍为 `asymptotic`，非法模式显式拒绝。
 
 ### Changed
 
@@ -26,7 +29,7 @@ Keep a Changelog, and versions follow the package metadata in
 ### Security
 
 - 插件引擎注册期只做无副作用静态校验，不再以 `factory(None)` 探测插件工厂；真实校验推迟到首次装配。
-- 插件加载前执行 manifest 权限闸门：未授权/未登记权限直接拒绝加载；OS 级文件、网络、子进程调用仍由宿主/容器负责，不宣称沙箱。
+- 插件加载前执行 manifest 权限闸门：未授权/未登记权限直接拒绝加载；入口插件的 OS 级文件、网络、子进程调用仍由宿主/容器负责，不宣称强制隔离；辅助重计算可选 `plugin_sandbox` 做进程级资源隔离。
 
 - VS Code 集成不再以 `--without-connection-token` 启动：每次拉起生成随机连接
   token（`--connection-token-file` + `?tkn=`），并停止复用 8790 上已有服务器，
@@ -39,6 +42,7 @@ Keep a Changelog, and versions follow the package metadata in
 
 ### Fixed
 
+- 依赖：将 `opentelemetry-api` 限制在 `<1.46`，避免 FastAPI 0.165 telemetry 在 OTel 1.46 的 `_logs.get_logger` 新签名下抛 TypeError，导致 CI/e2e 全部失败。
 - 断环/闭环分析：`feedback_sign` 按 +1 负反馈、-1 正反馈的物理符号约定校验与传播；信号流/电路候选不再硬编码极性，闭环合成统一为 T=G/(1+L)，前端反馈类型标签同步修正；工作台所有使用反馈极性的分析（环路、Nyquist、开环阶跃）在极性未确认时拒绝分析，不再默认按负反馈执行。
 - 梯形积分源值改为步末采样（原先与伴随模型的历史项重复计权，正弦激励收敛阶
   只有 ~1.0，现为 ~2.0）；电感首步用后向欧拉启动（阶跃激励下电感电流不再从 0

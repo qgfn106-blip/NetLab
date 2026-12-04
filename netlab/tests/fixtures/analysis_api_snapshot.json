@@ -10,7 +10,7 @@
   },
   "loop_analysis": {
    "kind": "func",
-   "sig": "(sim: 'Any', *, element: 'str | None' = '', input_source: 'str | None' = None, output: 'str | None' = None, feedback_sign: 'float' = 1.0, f_start: 'float' = 1.0, f_stop: 'float' = 1000000.0, points: 'int' = 241, scale: 'str' = 'log', display: 'str' = 'loop', step_dt: 'float' = 1e-05, step_duration: 'float' = 0.005, operating_point: 'dict[str, float] | None' = None, loop_probe: 'dict[str, Any] | None' = None) -> 'dict[str, Any]'"
+   "sig": "(sim: 'Any', *, element: 'str | None' = '', input_source: 'str | None' = None, output: 'str | None' = None, feedback_sign: 'float' = 1.0, f_start: 'float' = 1.0, f_stop: 'float' = 1000000.0, points: 'int' = 241, scale: 'str' = 'log', display: 'str' = 'loop', step_dt: 'float' = 1e-05, step_duration: 'float' = 0.005, operating_point: 'dict[str, float] | None' = None, loop_probe: 'dict[str, Any] | None' = None, loop_gain_mode: 'str' = 'asymptotic') -> 'dict[str, Any]'"
   },
   "loop_candidates": {
    "kind": "func",

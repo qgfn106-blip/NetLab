@@ -8,6 +8,7 @@ from fastapi import APIRouter, Query
 from pydantic import BaseModel, ConfigDict
 
 from ..core.common.limits import ConflictError, ValidationError
+from ..core.model.runtime import SNAPSHOT_FILE_FORMAT
 from ..core.model.templates import build_template
 
 
@@ -58,6 +59,13 @@ class ModeRequest(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
     mode: Literal["signal", "circuit", "vector"]
+
+
+class RuntimeSnapshotRestoreRequest(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    format: str | None = None
+    snapshot: dict[str, Any]
 
 
 def build_router(*, service: Any) -> APIRouter:
@@ -139,6 +147,41 @@ def build_router(*, service: Any) -> APIRouter:
         payload = request.model_dump(exclude_unset=True, exclude_none=True)
         config = service.apply_config(payload)
         return {"config": config, "sim": service.info()}
+
+    @router.get("/api/runtime/snapshot")
+    def runtime_snapshot() -> dict[str, Any]:
+        """导出当前运行态快照（不写工程文件）。"""
+        service.ensure_assembled()
+        runtime = service.current.scene.assembly.runtime
+        if runtime is None:
+            raise ConflictError("当前网络没有可用的运行时，无法导出运行态快照")
+        with service.current.lock:
+            snapshot = runtime.snapshot()
+        return {
+            "format": SNAPSHOT_FILE_FORMAT,
+            "snapshot": snapshot.to_payload(),
+            "sim": service.info(),
+        }
+
+    @router.post("/api/runtime/snapshot/restore")
+    def restore_runtime_snapshot(
+        request: RuntimeSnapshotRestoreRequest,
+    ) -> dict[str, Any]:
+        """导入运行态快照；指纹不符时由 RuntimeSnapshot.verify 拒绝。"""
+        if service.degraded:
+            raise ConflictError("工程处于降级只读模式，不能恢复运行态快照")
+        if request.format not in (None, SNAPSHOT_FILE_FORMAT):
+            raise ValidationError(
+                f"不支持的运行态快照格式 {request.format!r}；"
+                f"期望 {SNAPSHOT_FILE_FORMAT!r}"
+            )
+        service.ensure_assembled()
+        runtime = service.current.scene.assembly.runtime
+        if runtime is None:
+            raise ConflictError("当前网络没有可用的运行时，无法恢复运行态快照")
+        with service.current.lock:
+            runtime.restore(request.snapshot)
+        return {"sim": service.info(), "runtime": runtime.stats()}
 
     @router.post("/api/mode")
     def switch_mode(request: ModeRequest) -> dict[str, Any]:

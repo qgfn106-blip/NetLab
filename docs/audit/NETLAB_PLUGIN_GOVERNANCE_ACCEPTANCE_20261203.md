@@ -91,8 +91,8 @@
 
 ## 9. 仍存在的限制与未纳入项
 
-1. **OS 级沙箱未实现**：manifest 权限闸门只防止“悄悄声明高风险能力”，不阻止插件代码直接调用 OS API；需要宿主/容器层才能强制隔离，属产品安全边界，需单独立项。
-2. **Runtime 快照无 UI 入口**：当前提供 Python API 与文件格式，桌面端未增加“导出/导入运行快照”按钮。
+1. **文件/网络级 OS 隔离未实现**：manifest 权限闸门只防止“悄悄声明高风险能力”，不阻止入口插件代码直接调用 OS API。已新增 `plugin_sandbox` 进程级资源沙箱（Windows Job Object / POSIX rlimit），供插件辅助重计算使用；完整文件/网络强制隔离仍需宿主/容器层。
+2. **Runtime 快照 UI 已补**：Python API、文件格式、`GET /api/runtime/snapshot` / `POST /api/runtime/snapshot/restore` 与桌面“仿真”菜单的导出/载入入口均已落地。
 3. **浏览器 E2E 依赖本机 Edge/Chromium**：CI 由既有前端 e2e 工作流决定是否安装浏览器；本地已通过。
 
 ## 10. 回滚

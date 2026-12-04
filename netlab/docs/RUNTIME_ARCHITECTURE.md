@@ -69,7 +69,7 @@ Scene (authored, no runtime state)
 - 插件注册的 `EquationProviderSpec` / `SolverSpec` 通过 `PluginManager` 的注册表暴露（见 `PLUGIN_ARCHITECTURE_V2.md`）。
 - v2 native-lifecycle 插件契约见 `plugin_api/v2`：`PluginModel.compile() -> PluginCompiledModel`，随后 `PluginModel.create_runtime(compiled, *, initial_state=None, block_instances=None, solver_options=None) -> PluginRuntime`；宿主通过鸭子类型调用，不强制继承内部类。
 - 插件 Runtime 必须提供 `engine, scene, step, snapshot/restore, dispose` 以及 Scene 所需的 `stats()/reset()/zero_time()/probes()`；插件不得替换 builtin signal/circuit/vector Engine。
-- 插件是受信任的进程内 Python 代码，不是沙箱；权限仍由 `PluginFacade` / `PermissionPolicy` 约束。
+- 插件入口是受信任的进程内 Python 代码；权限仍由 `PluginFacade` / `PermissionPolicy` 约束。插件可选的重计算/辅助代码通过 `plugin_sandbox.run_python_sandboxed()` 在独立进程执行，Windows 用 Job Object、POSIX 用 setrlimit 限制内存/CPU/子进程数/打开文件数；这是资源隔离，不是文件/网络强制访问控制。插件中心诊断接口 `/api/plugins/center/diagnostics` 返回 `sandbox` 后端与可用限制。
 
 ## 7. Recorder 与 Runtime 分离
 
@@ -79,7 +79,14 @@ Scene (authored, no runtime state)
 - 现有 `netlab.core.compute.simulation.Recorder` 仍是通用环形缓冲，不引用 Model/CompiledModel；P4 不改变旧 Simulation 路径，新 Runtime 由调用方用上述接口采样。
 - 边界测试：`test_recorder_can_sample_runtime_without_touching_compiled_model` 只用 Runtime 的 `time/probes` 推入 Recorder 一帧并断言内容，不把编译产物交给录制器。
 
-## 8. 验收与测试
+## 8. 快照 HTTP API 与桌面入口
+
+- `GET /api/runtime/snapshot`：在 `service.current.lock` 内调用 `runtime.snapshot()`，返回 `{format: SNAPSHOT_FILE_FORMAT, snapshot, sim}`；不写工程文件。
+- `POST /api/runtime/snapshot/restore`：请求体 `{format?, snapshot}`；`format` 必须等于 `SNAPSHOT_FILE_FORMAT`，`RuntimeSnapshot.from_payload()` 校验版本/checksum/模型指纹/编译指纹/场景指纹后恢复；失败返回 409/422，不静默接受。
+- 前端 `frontend/app/runtime_snapshot.ts` 从“仿真”菜单提供“保存运行态快照…”与“载入运行态快照…”；保存走 `projectDownloadText` 下载 JSON，载入读文件后 POST，成功后刷新状态。
+- 边界：快照只覆盖运行态（引擎 checkpoint + 组件状态 + 时钟），不覆盖工程文件/模型编辑；模型、编译产物或场景结构变化后旧快照会被拒绝。
+
+## 9. 验收与测试
 
 - `netlab/tests/test_three_layer_architecture.py`：Model/CompiledModel/Runtime 分离、编译产物可复现、Runtime 独立 Scene、Recorder 仅依赖 Runtime 采样接口。
 - `netlab/tests/test_model_runtime_contract.py`：Runtime 快照版本/指纹校验、block 实例隔离。

@@ -162,3 +162,11 @@ LM-05/LM-06 完成；LM-07 方案 A 完成。LM-07 方案 B/C 未实施，FEM �
 
 ### 7.5 合并记录
 - PR #76 已合并 main=1596c370（2026-11-26）；提交 caa6887（LM-05/06/07 修复）+ d44c79e（D-5 shadow 报告）；远程 CI build/docker/desktop-l2/e2e/e2e-l1/test 六项全绿。
+
+## 8. 后续实施（2026-12-04）
+
+- LM-07 方案 B（exact L/G）已落地：`extract_branch_loop(..., loop_gain_mode="exact")` 与 `analysis.loop_analysis(..., loop_gain_mode="exact")` 可用；默认仍为 `asymptotic`，不改变既有报告口径。
+- exact 模式不放大运放行，直接在有限开环增益矩阵上移除反馈支路导纳求返回比；返回 `loop_gain_kind="exact"`。非法模式显式拒绝（`ValidationError` / `AnalysisError`），不再静默回退。
+- `analysis_params` 与 `source_payload` 均记录 `loop_gain_mode`，避免 exact/asymptotic 共用缓存/指纹。动态对照显示 exact 幅值约为 asymptotic 的 1/1000（有限运放增益），测试频段内未观察到稳定性分类差异；默认不切换。
+- LM-07 方案 C（受控源断环）立项：`extract_controlled_source_loop` 已实现并导出，按环内 VCVS/VCCS 断环；后续独立迭代统一 `loop_gain_kind` 语义、补 branch/controlled-source 对照测试、UI 默认 branch、无受控源时 fail-closed，并与多环枚举/缩略图候选环共用选择逻辑。
+- 回归：`netlab/tests/test_loop_analysis.py` 覆盖 exact、非法模式、API payload；`netlab/tests/fixtures/analysis_api_snapshot.json` 已同步签名。

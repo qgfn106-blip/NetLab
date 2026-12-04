@@ -114,6 +114,12 @@ python -m netlab.desktop
 
 | 日期 | 更新内容 |
 |---|---|
+| 2026-12-05 | ci: 让前端 e2e 服务依赖复用运行时锁定 |
+| 2026-12-05 | chore: 补充 D-5 求解器影子报告 |
+| 2026-12-05 | fix: 锁定 opentelemetry-api 1.46 兼容范围 |
+| 2026-12-05 | test: 补齐插件沙箱跨平台覆盖率 |
+| 2026-12-05 | feat: 完成四项收尾并补齐插件资源沙箱与运行态快照 UI |
+| 2026-12-04 | feat: 完成阶段 10-12 Core Model V2、方程编译器与插件 V2 (#86) |
 | 2026-12-04 | feat: complete stage 10-12 core model v2, equation compiler and plugin v2 |
 | 2026-12-03 | feat: complete plugin governance boundaries and runtime persistence (#83) |
 | 2026-12-03 | feat: complete plugin governance boundaries and runtime persistence (#83) |
@@ -128,12 +134,6 @@ python -m netlab.desktop
 | 2026-11-28 | fix(model): decouple scene checkpoints from engine identity |
 | 2026-11-26 | fix(ci): allow README changelog token override |
 | 2026-11-26 | feat(tools): automate README recent updates |
-| 2026-11-26 | chore(evidence): regenerate D-5 shadow report for feedback polarity fixes |
-| 2026-11-26 | fix(workbench): require feedback polarity confirmation for Nyquist and step analyses |
-| 2026-11-26 | fix(model): preserve nested block state when cloning runtime block instances |
-| 2026-11-26 | fix(loop-analysis): require explicit feedback polarity confirmation |
-| 2026-11-26 | chore(evidence): add D-5 shadow report for loop analysis |
-| 2026-11-26 | docs(changelog): record runtime hardening and polarity confirmation |
 
 <!-- END LAST 20 UPDATES -->
 

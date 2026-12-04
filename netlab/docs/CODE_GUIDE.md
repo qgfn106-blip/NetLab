@@ -116,7 +116,8 @@ NetlabHome/
 | `engine_registry.py` | 436 | 插件引擎注册表：`EngineSpec`/v2 原生生命周期、`EngineRegistry` 可注入实例、无副作用注册校验、`create_engine(..., plan=, registry=)`、`engine_registry_scope()`；拒绝覆盖内置三模式。 |
 | `semver.py` | 125 | 严格语义化版本与范围解析（支持 prerelease；拒绝 `||`、`~=`、通配符等未支持语法）。 |
 | `plugin_facade.py` | 153 | 插件能力门面：能力声明校验、编译摘要只读、探针读取、参数白名单写入。 |
-| `plugin_permissions.py` | 139 | 插件权限目录与 `PermissionPolicy`：加载前拒绝未登记/未授予权限；声明式闸门，不构成 OS 沙箱。 |
+| `plugin_permissions.py` | 139 | 插件权限目录与 `PermissionPolicy`：加载前拒绝未登记/未授予权限；声明式闸门，不构成文件/网络强制隔离。 |
+| `plugin_sandbox.py` | 372 | 插件辅助代码的进程级资源沙箱：Windows Job Object / POSIX rlimit 限制内存、CPU、子进程数与打开文件数；超时终止进程组，非文件/网络强制隔离。 |
 | `ui_profile.py` | 149 | R40 `netlab-ui/1`：主题令牌、布局、simple/professional 模式归一化（令牌→CSS 变量，不执行插件 HTML/CSS/JS）。 |
 | `templates.py` | 1447 | 内置模板（16 个：信号链、控制环、RC/RLC、运放、三极管……）与 `SIM_PRESETS`。 |
 | `project.py` | 1216 | `.netlab` 工程文件的构建、校验、迁移（v5→v6）、checksum、原子保存/加载、`plugins` 锁段。 |

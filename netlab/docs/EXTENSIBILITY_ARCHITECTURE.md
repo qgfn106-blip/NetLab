@@ -37,7 +37,7 @@
 ### 1.2 非目标
 
 - 不在本阶段实现在线插件市场、自动下载或自动 `pip install`；
-- 不提供 OS 级沙箱；插件是受信任的进程内 Python 代码；
+- 不提供文件系统/网络的强制隔离；插件入口仍是受信任的进程内 Python 代码，辅助重计算可选用 plugin_sandbox 的独立进程资源沙箱；
 - 不允许插件替换内置 `SignalEngine`、`CircuitEngine`；
 - 不允许插件任意改写核心 `NodeRecord` / `EdgeRecord` 字段；
 - 不执行插件提供的任意 HTML/CSS/JS；
@@ -706,9 +706,9 @@ class VisualSpec:                # netlab/plugin_api/v1/__init__.py:118
 
 ## 12. 安全与信任
 
-- 插件是受信任的进程内 Python 代码；没有 OS 沙箱、没有资源限额。
+- 插件入口是受信任的进程内 Python 代码；插件可选的重计算/辅助代码通过 `plugin_sandbox.run_python_sandboxed()` 在独立进程运行，Windows 用 Job Object、POSIX 用 setrlimit 限制内存、CPU、子进程数与打开文件数。
 - `plugin.json` 的 `permissions` 在加载前经 `PermissionPolicy` 校验：未登记或未授予的权限直接拒绝加载；插件中心展示声明、风险与拒绝原因。
-- 该闸门只约束 manifest 声明，不是 OS 强制访问控制：插件代码直接 `open`/`socket`/`subprocess` 仍可绕过，需宿主/容器级隔离才能封死。
+- 权限闸门只约束 manifest 声明；进程沙箱是资源隔离，不是文件系统/网络强制访问控制：子进程仍以当前用户身份运行，入口插件代码直接 `open`/`socket`/`subprocess` 仍可绕过，需宿主/容器级隔离才能封死。
 - 平台执行静态导入白名单检查，阻止常见的 `netlab` 内部 import，但这不是安全边界。
 - 插件不得自动更新、自动下载或修改其他插件目录。
 - 插件数据目录按 id 隔离；`PluginContext.data_path()` 拒绝绝对路径与 `..` 逃逸。

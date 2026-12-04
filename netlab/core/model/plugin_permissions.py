@@ -1,8 +1,8 @@
 """插件权限目录与 manifest 级权限闸门。
 
-插件是受信任的进程内 Python 代码；本模块在加载插件前拒绝未授权/未登记的权限声明，
-避免 manifest 悄悄申请高风险能力。它不是 OS 沙箱，不拦截插件代码直接调用
-open/socket/subprocess，这些 OS 级边界仍需宿主/容器层解决。
+插件入口仍是受信任的进程内 Python 代码；本模块在加载插件前拒绝未授权/未登记的权限声明，
+避免 manifest 悄悄申请高风险能力。它不是文件/网络级强制访问控制，不拦截插件代码直接调用
+open/socket/subprocess；插件可选的重计算辅助代码应交给 plugin_sandbox 的独立进程资源沙箱。
 """
 
 from __future__ import annotations

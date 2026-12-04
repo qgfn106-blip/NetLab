@@ -11,6 +11,8 @@ requires-python = ">=3.11"
 license = { file = "LICENSE" }
 dependencies = [
     "fastapi>=0.110,<1.0",
+    # opentelemetry-api 1.46 改动了 _logs.get_logger 签名，FastAPI telemetry 不兼容。
+    "opentelemetry-api>=1.44,<1.46",
     "uvicorn>=0.27,<1.0",
     "numpy>=1.26,<3.0",
     "scipy>=1.10,<2.0",

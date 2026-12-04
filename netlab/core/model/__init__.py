@@ -6,6 +6,12 @@ Runtime / RuntimeSnapshot（执行实例与快照）。
 from .compiled_model import COMPILER_VERSION, CompiledModel, compile_model
 from .model import Model
 from .plugin_facade import PluginFacade, PluginFacadeError
+from .plugin_sandbox import (
+    SandboxLimits,
+    SandboxResult,
+    run_python_sandboxed,
+    sandbox_diagnostics,
+)
 from .runtime import Runtime, RuntimeSnapshot
 
 __all__ = [
@@ -15,6 +21,10 @@ __all__ = [
     "PluginFacade",
     "PluginFacadeError",
     "Runtime",
+    "SandboxLimits",
+    "SandboxResult",
+    "run_python_sandboxed",
+    "sandbox_diagnostics",
     "RuntimeSnapshot",
     "compile_model",
 ]

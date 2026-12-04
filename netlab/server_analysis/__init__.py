@@ -62,6 +62,8 @@ class AnalysisLoopRequest(BaseModel):
     output: str | None = None
     # 必须显式声明反馈极性，禁止旧接口静默按负反馈处理。
     feedback_sign: Literal[1.0, -1.0]
+    # exact 为有限开环增益原系统；默认 asymptotic 保持既有运放理想化近似。
+    loop_gain_mode: Literal["asymptotic", "exact"] = "asymptotic"
     f_start: float = Field(default=1.0, gt=0.0)
     f_stop: float = Field(default=1_000_000.0, gt=0.0)
     points: int = Field(default=241, ge=2, le=2001)
@@ -268,6 +270,7 @@ def analysis_loop(request: AnalysisLoopRequest) -> dict[str, Any]:
             input_source=request.input_source,
             output=request.output,
             feedback_sign=request.feedback_sign,
+            loop_gain_mode=request.loop_gain_mode,
             f_start=request.f_start,
             f_stop=request.f_stop,
             points=request.points,
@@ -280,6 +283,8 @@ def analysis_loop(request: AnalysisLoopRequest) -> dict[str, Any]:
 
 @router.post("/api/analysis/nyquist")
 def analysis_nyquist(request: AnalysisLoopRequest) -> dict[str, Any]:
+    if request.loop_gain_mode != "asymptotic":
+        raise ValidationError("Nyquist 分析暂不支持 loop_gain_mode=exact；exact 仅用于回路增益分析")
     return _analysis_call(
         lambda: analysis.nyquist_analysis(
             _service.current,

@@ -1,0 +1,21 @@
+{
+  "schema": "netlab-plugin/1",
+  "id": "netlab.mechanical_demo",
+  "name": "Mechanical Demo",
+  "version": "1.0.0",
+  "plugin_api": "2.0",
+  "netlab": ">=3.0 <4.0",
+  "entry": "plugin:register",
+  "author": "Netlab",
+  "description": "最小外部机械域插件：声明式注册 + 原生机械引擎，不改 Core 编译路径。",
+  "capabilities": [
+    "engine",
+    "domain",
+    "component",
+    "port_type",
+    "equation_provider",
+    "solver"
+  ],
+  "permissions": [],
+  "dependencies": {}
+}

@@ -21,10 +21,15 @@ v2 是 v1 的加性扩展：EngineSpec、声明式 spec 和 v1 导入路径保�
   runtime.engine 继续拿到底层引擎。
 
 本模块只定义契约和判定工具，不导入 netlab.core 的注册表，避免反向依赖。
+
+v2 另外提供声明式注册协议（Domain/Component/PortType/EquationProvider/
+Solver）：插件通过 PluginContextV2 注册，宿主 PluginManager 按能力装入
+对应注册表。这些注册是加性的，不改变内置引擎的编译与执行路径。
 """
 
 from __future__ import annotations
 
+from dataclasses import dataclass
 from typing import Any, Protocol, runtime_checkable
 
 from ..v1 import (  # noqa: F401  (re-export v1 stable facade)
@@ -46,6 +51,67 @@ from ..v1 import (  # noqa: F401  (re-export v1 stable facade)
     TemplateSpec,
     VisualSpec,
 )
+
+
+@dataclass(frozen=True)
+class DomainSpec:
+    """插件声明的领域（domain）描述。"""
+
+    id: str
+    label: str
+    description: str = ""
+    quantities: tuple[str, ...] = ()
+    version: str = "1.0"
+
+
+@dataclass(frozen=True)
+class PortTypeSpec:
+    """插件声明的端口类型；type 对应 v1 PortDesc 的 type，physical_quantity 对应 PortDesc.quantity。"""
+
+    name: str
+    label: str
+    domain: str = ""
+    unit: str = ""
+    dimension: str = ""
+    description: str = ""
+    physical_quantity: str = ""
+
+
+@dataclass(frozen=True)
+class ComponentSpec:
+    """插件声明的组件类型（节点/元件）及其端口与方程提供者绑定。"""
+
+    kind: str
+    label: str
+    domain: str
+    description: str = ""
+    params: tuple[Any, ...] = ()
+    ports: tuple[Any, ...] = ()
+    equation_provider: str = ""
+
+
+@dataclass(frozen=True)
+class EquationProviderSpec:
+    """插件声明的方程提供者；factory 可选，须返回实现 EquationProvider Protocol 的对象，None 表示仅声明元数据。"""
+
+    name: str
+    label: str
+    description: str = ""
+    modes: tuple[str, ...] = ()
+    factory: Any = None
+    version: str = "1.0"
+
+
+@dataclass(frozen=True)
+class SolverSpec:
+    """插件声明的数值求解器；factory 可选，须返回求解后端对象，None 表示仅声明元数据。"""
+
+    kind: str
+    label: str
+    description: str = ""
+    factory: Any = None
+    linear: bool = True
+
 
 PLUGIN_API_VERSION = "2.0"
 NATIVE_LIFECYCLE_MIN_MAJOR = 2
@@ -103,6 +169,30 @@ class PluginRuntime(Protocol):
     def dispose(self) -> None: ...
 
 
+class PluginContextV2(PluginContext):
+    """plugin_api 2.0 的插件上下文：在 v1 基础上增加声明式注册协议。
+
+    这些注册只进入宿主注册表，不改变内置 signal/circuit/vector 引擎；
+    ComponentSpec 也不会自动进入 CompiledModel 的解析路径（P4 只交付
+    注册协议与外部插件接入示例）。
+    """
+
+    def register_domain(self, spec: DomainSpec) -> None:
+        self._register("domain", spec)
+
+    def register_component(self, spec: ComponentSpec) -> None:
+        self._register("component", spec)
+
+    def register_port_type(self, spec: PortTypeSpec) -> None:
+        self._register("port_type", spec)
+
+    def register_equation_provider(self, spec: EquationProviderSpec) -> None:
+        self._register("equation_provider", spec)
+
+    def register_solver(self, spec: SolverSpec) -> None:
+        self._register("solver", spec)
+
+
 @runtime_checkable
 class PluginModel(Protocol):
     """插件原生模型对象：负责编译和创建独立运行实例。"""
@@ -140,6 +230,12 @@ __all__ = [
     "VisualSpec",
     "PluginCompiledModel",
     "PluginModel",
+    "PluginContextV2",
+    "DomainSpec",
+    "PortTypeSpec",
+    "ComponentSpec",
+    "EquationProviderSpec",
+    "SolverSpec",
     "PluginRuntime",
     "is_native_lifecycle_spec",
     "missing_native_lifecycle_methods",

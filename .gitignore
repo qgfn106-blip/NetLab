@@ -31,6 +31,10 @@ extensions/*
 !extensions/plugins/netlab.plotkit/
 !extensions/plugins/netlab.plotkit/**
 extensions/plugins/netlab.plotkit/__pycache__/
+# 官方示例插件（不放在默认插件根，不会被应用自动加载）
+!extensions/examples/
+!extensions/examples/netlab.mechanical_demo/
+!extensions/examples/netlab.mechanical_demo/**
 
 # 操作系统杂项
 .DS_Store

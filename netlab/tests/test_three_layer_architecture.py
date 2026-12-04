@@ -551,3 +551,24 @@ def test_circuit_physical_loop_is_not_reported_as_topology_cycle() -> None:
     compiled = Model.from_payload(payload).compile()
     assert not any(item.code == "cycle_detected" for item in compiled.diagnostics)
     assert compiled.order == ("c1", "c2", "c3")
+
+
+def test_recorder_can_sample_runtime_without_touching_compiled_model() -> None:
+    """Recorder 采样只需 Runtime 的 time/probes 公共接口，不读取编译层内部。"""
+    from netlab.core.compute.simulation import Recorder
+
+    compiled = compile_model(_signal_model())
+    runtime = compiled.create_runtime()
+    recorder = Recorder(capacity=4)
+
+    runtime.step(0.001)
+    probes = runtime.probes()
+    recorder.push(runtime.time, probes)
+
+    assert probes and "n:output:voltage" in probes
+    frames = recorder.snapshot()["frames"]
+    assert len(frames) == 1
+    assert frames[0]["t"] == pytest.approx(0.001)
+    assert frames[0]["v"] == probes
+    # 录制器只拿到普通字典/浮点值，不持有 Model/CompiledModel。
+    assert all(not hasattr(value, "compile") for value in frames[0]["v"].values())

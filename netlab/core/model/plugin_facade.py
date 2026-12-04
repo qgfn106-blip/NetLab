@@ -72,6 +72,19 @@ class PluginFacade:
     def register_port_type(self, port_type: Any) -> None:
         key = getattr(port_type, "name", None) or str(port_type)
         self.port_types[str(key)] = port_type
+        self._stage("port_type", port_type)
+
+    def register_domain(self, spec: Any) -> None:
+        self._stage("domain", spec)
+
+    def register_component(self, spec: Any) -> None:
+        self._stage("component", spec)
+
+    def register_equation_provider(self, spec: Any) -> None:
+        self._stage("equation_provider", spec)
+
+    def register_solver(self, spec: Any) -> None:
+        self._stage("solver", spec)
 
     def register_node_kind(self, kind: str, spec: Mapping[str, Any]) -> None:
         self._stage("element", {"kind": kind, "spec": dict(spec)})

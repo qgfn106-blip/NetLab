@@ -114,6 +114,7 @@ python -m netlab.desktop
 
 | 日期 | 更新内容 |
 |---|---|
+| 2026-12-05 | test: 补齐插件沙箱跨平台覆盖率 |
 | 2026-12-05 | feat: 完成四项收尾并补齐插件资源沙箱与运行态快照 UI |
 | 2026-12-04 | feat: 完成阶段 10-12 Core Model V2、方程编译器与插件 V2 (#86) |
 | 2026-12-04 | feat: complete stage 10-12 core model v2, equation compiler and plugin v2 |
@@ -133,7 +134,6 @@ python -m netlab.desktop
 | 2026-11-26 | chore(evidence): regenerate D-5 shadow report for feedback polarity fixes |
 | 2026-11-26 | fix(workbench): require feedback polarity confirmation for Nyquist and step analyses |
 | 2026-11-26 | fix(model): preserve nested block state when cloning runtime block instances |
-| 2026-11-26 | fix(loop-analysis): require explicit feedback polarity confirmation |
 
 <!-- END LAST 20 UPDATES -->
 

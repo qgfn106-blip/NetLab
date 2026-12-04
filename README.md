@@ -114,6 +114,7 @@ python -m netlab.desktop
 
 | 日期 | 更新内容 |
 |---|---|
+| 2026-12-05 | feat: 完成四项收尾并补齐插件资源沙箱与运行态快照 UI (#87) |
 | 2026-12-05 | ci: 让前端 e2e 服务依赖复用运行时锁定 |
 | 2026-12-05 | chore: 补充 D-5 求解器影子报告 |
 | 2026-12-05 | fix: 锁定 opentelemetry-api 1.46 兼容范围 |
@@ -133,7 +134,6 @@ python -m netlab.desktop
 | 2026-11-28 | fix(analysis): require explicit feedback polarity in legacy endpoints |
 | 2026-11-28 | fix(model): decouple scene checkpoints from engine identity |
 | 2026-11-26 | fix(ci): allow README changelog token override |
-| 2026-11-26 | feat(tools): automate README recent updates |
 
 <!-- END LAST 20 UPDATES -->
 

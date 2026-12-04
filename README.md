@@ -114,6 +114,7 @@ python -m netlab.desktop
 
 | 日期 | 更新内容 |
 |---|---|
+| 2026-12-05 | chore: 补充 D-5 求解器影子报告 |
 | 2026-12-05 | fix: 锁定 opentelemetry-api 1.46 兼容范围 |
 | 2026-12-05 | test: 补齐插件沙箱跨平台覆盖率 |
 | 2026-12-05 | feat: 完成四项收尾并补齐插件资源沙箱与运行态快照 UI |
@@ -133,7 +134,6 @@ python -m netlab.desktop
 | 2026-11-26 | fix(ci): allow README changelog token override |
 | 2026-11-26 | feat(tools): automate README recent updates |
 | 2026-11-26 | chore(evidence): regenerate D-5 shadow report for feedback polarity fixes |
-| 2026-11-26 | fix(workbench): require feedback polarity confirmation for Nyquist and step analyses |
 
 <!-- END LAST 20 UPDATES -->
 

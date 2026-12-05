@@ -1,6 +1,6 @@
 # NetLab 最终架构验收报告
 
-> 基线：main=e4272c703259272baa86d40be618704d8fec9880（2026-12-05）。验收对象：refactor/arch-convergence-20261205 工作树（已合入 main 0209e00）。
+> 基线：main=bd6953cd8f0ceabe756d1ba6e588c77a0786106f（2026-12-06）。验收对象：refactor/arch-convergence-20261205 分支（已通过 PR #93/#94/#95 合入 main）。
 > 结论先行：**核心分层与唯一编译链已收敛，可以冻结为本轮架构基线；但“全部最终完成判定”仍有 5 项架构项未闭合（A05 Equation IR 执行接入、A06 HTTP 旧 Simulation、A10 OS 插件隔离、A18 桌面安装器、G5 独立数值对拍），另有 G8 浏览器 E2E 验证未执行，因此不能宣布无条件最终完成。**
 
 ## 1. 交付物清单

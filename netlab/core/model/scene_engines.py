@@ -106,7 +106,7 @@ class _Engine:
             source_clock.time = float(inner_clock.time)
 
     # ---- Engine SPI v2 生命周期骨架（切片2，Proposed）--------------------
-    # 目标口径见 netlab/docs/ENGINE_SPI_V2.md §3 与 ENGINE_LIFECYCLE.md；
+    # 目标口径见 netlab/docs/EXTENSIBILITY_ARCHITECTURE.md 的引擎协议章节；
     # 这里只上提薄壳，不改数值内核、不引入 RuntimeManager。
     def validate(self, spec=None) -> list:
         """按插件 spec 的 kind 白名单产出诊断；无 spec（内建）则返回空。

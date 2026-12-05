@@ -51,7 +51,7 @@ class PhysicalQuantity:
         }
 
 
-# TYPED_PORT_SYSTEM.md §2 的最小四物理量；量纲顺序 [L, M, T, I, Θ, N, J]。
+# 端口物理量的最小四物理量定义；量纲顺序 [L, M, T, I, Θ, N, J]。
 PHYSICAL_QUANTITIES: dict[str, PhysicalQuantity] = {
     "voltage": PhysicalQuantity(
         "voltage", "circuit", "V", (2, 1, -3, -1, 0, 0, 0), "电压"

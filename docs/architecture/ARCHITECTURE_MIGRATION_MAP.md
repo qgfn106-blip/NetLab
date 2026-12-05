@@ -1,6 +1,6 @@
 # NetLab 架构迁移矩阵
 
-> 基线：main=e4272c7（2026-12-05）。状态含义：done=已迁移并有测试；partial=新入口已建立但旧实现/调用方仍在；compat=仅保留兼容；planned=待迁移。
+> 迁移起点：main=e4272c7（2026-12-05）；当前验收基线：main=bd6953c（2026-12-06）。状态含义：done=已迁移并有测试；partial=新入口已建立但旧实现/调用方仍在；compat=仅保留兼容；planned=待迁移。
 > 迁移原则：先找原实现→列全部调用者→确认真实职责→划新归属→定新接口→迁移唯一实现→留兼容入口→改调用方→架构边界测试→新旧对拍→删除重复实现→更新文档。
 
 ## 一、核心模块归属
@@ -12,10 +12,10 @@
 | netlab/core/compiler/equations/* | netlab/core/compiler/equations | Equation IR、结构分析、装配与方程编译 | **done（编译契约）**：每次 ModelCompiler.compile 均生成 equation_program；旧 core/equation 为 shim |
 | netlab/core/model/engine_registry.py | netlab/core/compiler 装配入口 + bootstrap | EngineAssembly 三阶段装配 | partial：内建模式走 Model.from_scene→ModelCompiler→RuntimeState；插件引擎仍走 create_engine 兼容分支 |
 | netlab/core/runtime/{runtime,state}.py | netlab/core/runtime | RuntimeState 与唯一运行态权威 | **done**：Runtime 不再创建 Scene，内部 RuntimeState 纯数据；旧 core/model/runtime.py 为 shim |
-| netlab/core/model/scene.py | netlab/compatibility/scene_adapter + frontend/features/editor | 编辑文档/拓扑入口/兼容适配器 | compat：ensure_engine 与运行态镜像保留，供旧接口与桌面/HTTP 调用 |
-| netlab/core/model/project.py（ProjectDocument） | netlab/core/domain/project + netlab/infrastructure/persistence | 项目/网络集合/资源引用/元数据 | partial：ProjectRepository 已建立，核心解析仍由 core/model/project 承担 |
+| netlab/core/model/scene.py | netlab/core/compatibility/scene_adapter.py + frontend/app/ | 编辑文档/拓扑入口/兼容适配器 | compat：ensure_engine 与运行态镜像保留，供旧接口与桌面/HTTP 调用 |
+| netlab/core/model/project.py（ProjectDocument） | netlab/core/domain + netlab/infrastructure/persistence | 项目/网络集合/资源引用/元数据 | partial：ProjectRepository 已在 netlab/infrastructure/persistence 建立，核心解析仍由 core/model/project 承担 |
 | netlab/core/model/networks.py、graph.py、blocks.py、blocklib.py、templates.py、scene_engines.py | netlab/core/domain + netlab/core/compiler | 拓扑、图算法、块库与模板 | partial：BlockDef/PortDef/BlockStore 已迁到 core/domain/blockdefs.py；graph/networks/project/templates 仍保留在 core/model 作为工程/模板兼容实现，未完成全量 Domain 迁移 |
-| netlab/plugins/{manager,host,registry,dependencies,permissions,facade,sandbox,rpc}.py | netlab/plugins | 插件生命周期、依赖、权限、进程边界 | **done（管理器）**：manager/host/registry/permissions/facade 已迁入；sandbox 因测试兼容暂留 core/model 包装 |
+| netlab/plugins/{manager,host,registry,dependencies,permissions,facade,sandbox,rpc}.py | netlab/plugins | 插件生命周期、依赖、权限、进程边界 | **done（管理器）**：manager/host/registry/permissions/facade 已迁入；真实实现 `core/model/plugin_sandbox.py` 因测试兼容暂留，`netlab/plugins/sandbox.py` 为 re-export |
 | netlab/core/compute/* | netlab/core/compute | 数值后端与求解器 | partial：算法与引擎保留；契约已由 core/contracts 提供，专业 Backend 适配仍待逐项接入 |
 | netlab/core/common/* | netlab/core/contracts + infrastructure/logging | 通用错误、限制、日志 | partial：limits 保留，logging/observability 已有基础设施入口 |
 
@@ -23,11 +23,11 @@
 
 | 现有位置 | 目标归属 | 状态 |
 |---|---|---|
-| netlab/server.py + netlab/server_* 路由 | netlab/interfaces/http/{routers,middleware,schemas,dependencies} | partial：接口层入口与 13 个 router 索引已建立，实际路由仍由 server_* 提供 |
+| netlab/server.py + netlab/server_* 路由 | netlab/interfaces/http/ | partial：`interfaces/http/app.py` 已建立，实际路由仍由 server_* 提供 |
 | netlab/desktop/ | netlab/interfaces/desktop | partial：入口已转发，桌面壳仍直接依赖旧 server_host |
-| netlab/plugin_api/{v1,v2} | netlab/plugins/api/{v1,v2} | partial：稳定 API 包与兼容门面保留 |
+| netlab/plugin_api/{v1,v2} | netlab/plugin_api/{v1,v2}（稳定接口，不迁入 plugins） | **done**：稳定 API 包保留，plugins 通过门面适配 |
 | netlab/plugin_center/ | netlab/plugins/{registry,dependencies,permissions} | **done**：生产导入已改 plugins.manager；旧包保留 UI 适配 |
-| netlab/core/compute/simulation.py（Simulation） | netlab/application/services + netlab/core/runtime | partial：ApplicationSimulationService 已提供 Runtime 驱动入口；旧 Simulation 保留为兼容路径 |
+| netlab/core/compute/simulation.py（Simulation） | netlab/application/services + netlab/core/runtime | partial：`SimulationService` 已提供 Runtime 驱动入口；旧 Simulation 保留为兼容路径 |
 | netlab/vscode_bridge.py、plotkit_bridge.py | netlab/interfaces 适配器 | partial：作为外围适配器保留，未进入核心依赖 |
 
 ## 三、Batch 0–8 执行状态

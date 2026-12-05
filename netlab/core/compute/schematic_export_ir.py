@@ -17,7 +17,7 @@ from typing import Any
 
 from .nodal import ComputeError
 from .schematic_symbols import SymbolSpecError, UnsupportedSymbolError, symbol_spec
-from ..model.ports import PINS, pins_for_device
+from ..domain.ports import PINS, pins_for_device
 
 SCHEMA = "netlab-schematic-ir/1"
 MM_PER_WORLD = 0.127

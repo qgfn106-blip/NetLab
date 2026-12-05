@@ -7,7 +7,7 @@ from dataclasses import dataclass
 from typing import Any
 
 from ..core.common.limits import ValidationError
-from ..core.model.plugins import PluginManifest
+from ..plugins.manager import PluginManifest
 from ..core.semver import is_valid_range
 from .configuration import validate_schema
 

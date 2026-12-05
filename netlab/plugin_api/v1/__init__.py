@@ -326,7 +326,7 @@ class PluginContext:
         工作目录为插件 data_dir，sys.path 前置插件目录；这是资源隔离，
         不是文件系统/网络的强制访问控制。超时或超限时子进程被终止。
         """
-        from ...core.model.plugin_sandbox import SandboxLimits, run_python_sandboxed
+        from ...plugins.sandbox import SandboxLimits, run_python_sandboxed
 
         self.data_dir.mkdir(parents=True, exist_ok=True)
         return run_python_sandboxed(

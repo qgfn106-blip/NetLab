@@ -18,6 +18,8 @@ Keep a Changelog, and versions follow the package metadata in
 - 插件辅助重计算资源沙箱：新增 `plugin_sandbox.run_python_sandboxed()` 与 `PluginContext.run_sandboxed()`；Windows Job Object / POSIX rlimit 限制内存、CPU、子进程数与打开文件数，超时终止进程组（非文件/网络强制隔离）。
 - 运行态快照桌面入口：新增 GET `/api/runtime/snapshot` 与 POST `/api/runtime/snapshot/restore`，前端“仿真”菜单支持导出/导入 RuntimeSnapshot JSON；导入按模型/编译/场景指纹拒绝不匹配快照。
 - 回路增益 exact 模式：`extract_branch_loop` / `analysis.loop_analysis` 新增 `loop_gain_mode="exact"`，在有限运放增益系统上直接求 L/G；默认仍为 `asymptotic`，非法模式显式拒绝。
+- 最终架构收敛：新增 `netlab/core/{contracts,domain,compiler,runtime}`、`netlab/application`、`netlab/infrastructure`、`netlab/interfaces`、`netlab/bootstrap` 与 `netlab/plugins`；`ModelCompiler` 成为唯一编译入口，`CompiledModel` 独立于 Compute 注册表，EquationCompiler 进入默认编译链，`Runtime` 改用 `RuntimeState` 而不再创建 Scene。
+- 发行工程：`setup.py` 在构建时把 `frontend/` 与 `extensions/` 收进 wheel 的 `netlab/static/` 与 `netlab/_bundled/`，补全 package-data、健康检查、FEM 冻结检查与架构门禁脚本；新增 `docs/BUILD_AND_PACKAGING.md`。
 
 ### Changed
 
@@ -25,6 +27,7 @@ Keep a Changelog, and versions follow the package metadata in
 - CompiledModel 拓扑序与邻接表现忽略禁用边和延迟边；电路模式不再把物理闭环误报为拓扑环；Runtime 将编译计划传入内置引擎并按 `compiled.order` 装配。
 - 计算指纹排除节点 position/size/appearance 与边 route/waypoints/anchors/layout/appearance，表现层改动不再使编译缓存失效。
 - 插件中心权限页改为展示 manifest 闸门语义与未授予权限，不再表述为“仅声明与展示”。
+- 核心模块迁移到目标分层：`Model` / `NodeDesc` / `EdgeDesc` → `core/domain`，`Runtime` → `core/runtime`，插件管理器与门面 → `plugins/`，方程编译器 → `core/compiler/equations`；旧路径保留兼容 re-export，退出条件记录在 `docs/architecture/ARCHITECTURE_MIGRATION_MAP.md`。
 
 ### Security
 

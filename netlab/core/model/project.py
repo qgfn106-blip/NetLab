@@ -24,6 +24,7 @@ from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
 from ..common.limits import LimitError, NetlabError, ValidationError, json_safe
+from ..common.canonical import canonical_json
 from .analysis_workbench_schema import normalize_analysis_workbench, ui_with_analysis_workbench
 from .path_guard import ensure_allowed_path
 from .scene import Scene
@@ -53,37 +54,6 @@ def _new_simulation(mode: str, *, engine_registry: Any = None) -> "Simulation":
 
 def _now() -> str:
     return time.strftime("%Y-%m-%dT%H:%M:%S%z")
-
-
-def _canonical_numbers(value: Any) -> Any:
-    """把"整数值的浮点数"归一成整数，供校验和比较使用。
-
-    JSON 在 JavaScript 里只有一种 number：``-430.0`` 经过浏览器
-    ``JSON.parse`` / ``JSON.stringify`` 会变成 ``-430``。若校验和直接按
-    Python 的 float 写出 ``-430.0``，工程在浏览器里走一圈就会被判成
-    "被修改"。这里统一成整数表示，保证跨语言往返后校验和仍然一致。
-    """
-    if isinstance(value, bool):
-        return value
-    if isinstance(value, float):
-        if value.is_integer() and abs(value) < 2**53:
-            return int(value)
-        return value
-    if isinstance(value, dict):
-        return {key: _canonical_numbers(item) for key, item in value.items()}
-    if isinstance(value, (list, tuple)):
-        return [_canonical_numbers(item) for item in value]
-    return value
-
-
-def canonical_json(payload: Any) -> str:
-    return json.dumps(
-        _canonical_numbers(payload),
-        ensure_ascii=False,
-        sort_keys=True,
-        separators=(",", ":"),
-        allow_nan=False,
-    )
 
 
 def _legacy_canonical_json(payload: Any) -> str:

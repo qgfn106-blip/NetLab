@@ -85,7 +85,7 @@ class ServerHost:
             except Exception as exc:  # pragma: no cover - 诊断本身不能掩盖主错误
                 reasons.append(f"PlotKit 诊断失败：{exc}")
             try:
-                from netlab.core.model.plugins import get_plugin_manager
+                from netlab.plugins.manager import get_plugin_manager
 
                 issues = get_plugin_manager().required_issues()
                 reasons.extend(str(item.get("reason")) for item in issues)

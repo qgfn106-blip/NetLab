@@ -41,7 +41,7 @@ LAST_PROJECT_LIBRARY: str | None = None
 from .core.compute.simulation import default_simulation
 from .core.model.templates import build_template, template_catalog  # noqa: F401 - 保留旧导入路径
 from . import vscode_bridge
-from .core.model.plugins import get_plugin_manager
+from .plugins.manager import get_plugin_manager
 from .server_plugins import router as plugins_router
 from .server_plugin_center import router as plugin_center_router
 from .server_help import build_router as build_help_router

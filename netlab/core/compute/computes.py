@@ -13,7 +13,7 @@ from typing import Any, Callable
 
 import numpy as np
 
-from ..model.graph import ComputeContext, NodeData
+from ..contracts.graph import ComputeContext, NodeData
 from ..common.limits import ComputeError
 from .fields import read_numeric, resolve_output
 from .params import (
@@ -33,7 +33,7 @@ from .statespace import (
 )
 from .transfer import from_params as transfer_from_params
 from .waveform import WAVEFORM_SPECS, waveform_value
-from ..model.ports import PortSpec
+from ..domain.ports import PortSpec
 
 Handler = Callable[[ComputeContext], NodeData]
 Factory = Callable[[dict[str, Any]], Handler | None]

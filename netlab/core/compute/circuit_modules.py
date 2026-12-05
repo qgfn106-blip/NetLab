@@ -24,7 +24,7 @@ from __future__ import annotations
 import copy
 from typing import Any, Iterable, TYPE_CHECKING
 
-from ..model.blocks import MAX_BLOCK_NODES, MAX_BLOCK_PORTS, BlockDef, PortDef
+from ..domain.blockdefs import MAX_BLOCK_NODES, MAX_BLOCK_PORTS, BlockDef, PortDef
 from ..common.limits import LimitError, ValidationError, check_id, check_name
 
 if TYPE_CHECKING:  # pragma: no cover
@@ -518,7 +518,7 @@ def encapsulate_circuit(
         ports=ports,
         model=model if model in ("behavioral", "structural") else "structural",
     )
-    from ..model.blocks import validate_block_structure
+    from ..domain.blockdefs import validate_block_structure
 
     validate_block_structure(block)
     scene.blocks.add(block)
@@ -701,7 +701,7 @@ def _expand_block(
     extra_nodes: dict[str, Any],
     extra_edges: list[Any],
 ) -> None:
-    from ..model.blocks import MAX_BLOCK_DEPTH
+    from ..domain.blockdefs import MAX_BLOCK_DEPTH
     from ..common.limits import ComputeError
 
     if depth > MAX_BLOCK_DEPTH:

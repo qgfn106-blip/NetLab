@@ -4,7 +4,7 @@
 插件中心使用的 PermissionManager 名称，避免 UI 层重复维护权限清单。
 """
 
-from netlab.core.model.plugin_permissions import PERMISSION_CATALOG, PermissionPolicy
+from netlab.plugins.permissions import PERMISSION_CATALOG, PermissionPolicy
 
 
 class PermissionManager(PermissionPolicy):

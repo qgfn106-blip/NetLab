@@ -12,7 +12,7 @@ from fastapi import APIRouter
 from pydantic import BaseModel
 
 from ..core.common.limits import NotFoundError, ValidationError
-from ..core.model.plugins import get_plugin_manager
+from ..plugins.manager import get_plugin_manager
 
 router = APIRouter(tags=["plugins"])
 

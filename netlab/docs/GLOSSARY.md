@@ -2,7 +2,7 @@
 
 > 只定义“词”，不写实现细节。电气图纸实现见 `SCHEMATIC_DRAWING_SPEC.md`；插件与扩展见
 > `EXTENSIBILITY_ARCHITECTURE.md`、`adr/0002-plugin-extension-architecture.md`。编码/格式规范见
-> [CODE_STANDARDS.md](CODE_STANDARDS.md)（D119 SSOT）。
+> `NetlabExtras/Private-Docs/netlab/docs/CODE_STANDARDS.md`（D119 SSOT；内部治理文档已迁私有库）。
 >
 > 最后修改：2026-11-07
 

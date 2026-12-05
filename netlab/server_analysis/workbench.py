@@ -14,6 +14,7 @@ from pydantic import BaseModel, ConfigDict, Field
 
 from ..core.common.limits import ValidationError
 from ..core.compute import analysis
+from ..core.compute.circuit.analysis_envelopes import frequency_envelope_to_radians
 from ..core.compute.circuit.analysis_session import AnalysisSessionStore
 from ..core.model.scene import Scene
 from ..core.compute.simulation import Simulation
@@ -183,6 +184,7 @@ def _run_state(state: Any, kind: str, params: dict[str, Any]) -> dict[str, Any]:
         )
         if not isinstance(envelope, dict):
             raise ValidationError("分析结果缺少 envelope")
+        envelope = frequency_envelope_to_radians(envelope)
         return {
             "ok": True,
             "kind": kind,
@@ -315,6 +317,7 @@ def _run_state(state: Any, kind: str, params: dict[str, Any]) -> dict[str, Any]:
         }
     if not isinstance(envelope, dict):
         raise ValidationError("分析结果缺少 envelope")
+    envelope = frequency_envelope_to_radians(envelope)
     return {
         "ok": True,
         "kind": kind,

@@ -3,6 +3,7 @@
  * 采用实时预览 + 应用/取消；取消不写回画布设置。
  */
 import { button, div, el } from './ui.js';
+import { openIroColorPopover } from './ui_helpers.js';
 import { ui } from './state.js';
 import {
   DEFAULT_CHART_APPEARANCE,
@@ -48,6 +49,53 @@ function selectField(label: string, values: Array<[string, string]>, current: st
   const row = div('awb-settings-row');
   row.append(el('span', 'awb-settings-label', label), select);
   return { row, select };
+}
+
+interface ColorControl {
+  control: HTMLElement;
+  input: HTMLInputElement;
+  refresh: () => void;
+}
+
+function colorControl(value: string, placeholder = ''): ColorControl {
+  const input = el('input', 'awb-settings-input') as HTMLInputElement;
+  input.type = 'text';
+  input.value = value;
+  input.placeholder = placeholder;
+  input.hidden = true;
+  const control = div('awb-settings-color-control');
+  const swatch = button('', 'swatch awb-settings-swatch');
+  const valueText = el('span', 'awb-settings-color-value');
+  const clear = button('自动', 'btn tiny awb-settings-color-clear');
+  const refresh = (): void => {
+    const current = input.value.trim();
+    swatch.style.background = current || 'linear-gradient(135deg, #9b7247 50%, #eae5e1 50%)';
+    swatch.title = current || '自动颜色（跟随主题）';
+    valueText.textContent = current || '自动';
+    clear.hidden = !current;
+  };
+  swatch.addEventListener('click', () => {
+    openIroColorPopover(swatch, input.value.trim() || '#9b7247', (next) => {
+      input.value = next;
+      refresh();
+      input.dispatchEvent(new Event('input', { bubbles: true }));
+    });
+  });
+  clear.addEventListener('click', () => {
+    input.value = '';
+    refresh();
+    input.dispatchEvent(new Event('input', { bubbles: true }));
+  });
+  refresh();
+  control.append(swatch, valueText, clear, input);
+  return { control, input, refresh };
+}
+
+function colorField(label: string, value: string, placeholder = ''): { row: HTMLElement; input: HTMLInputElement; refresh: () => void } {
+  const field = colorControl(value, placeholder);
+  const row = div('awb-settings-row');
+  row.append(el('span', 'awb-settings-label', label), field.control);
+  return { row, input: field.input, refresh: field.refresh };
 }
 
 function textField(label: string, value: string, placeholder = ''): { row: HTMLElement; input: HTMLInputElement } {
@@ -117,18 +165,16 @@ export function openChartSettingsDialog(options: ChartSettingsOptions): void {
   const fontTick = numberField('刻度字号', starting.font_tick, 6, 40, 1);
   const fontLegend = numberField('图例字号', starting.font_legend, 6, 40, 1);
   const lineWidth = numberField('默认线宽', starting.line_width, 0.2, 8, 0.1);
-  const facecolor = textField('背景色', starting.facecolor, '#ffffff，留空自动');
-  const textColor = textField('文字色', starting.text_color, '#111111，留空自动');
-  const axisColor = textField('坐标轴颜色', starting.axis_color, '#333333，留空自动');
+  const facecolor = colorField('背景色', starting.facecolor, '#ffffff，留空自动');
+  const textColor = colorField('文字色', starting.text_color, '#111111，留空自动');
+  const axisColor = colorField('坐标轴颜色', starting.axis_color, '#333333，留空自动');
 
   const grid = checkField('显示网格', starting.grid);
   const gridX = checkField('竖向网格', starting.grid_x);
   const gridY = checkField('横向网格', starting.grid_y);
-  const gridColor = el('input', 'awb-settings-input awb-settings-color') as HTMLInputElement;
-  gridColor.type = 'color';
-  gridColor.value = starting.grid_color || '#64748b';
+  const gridColor = colorControl(starting.grid_color || '#64748b', '#64748b');
   const gridColorRow = div('awb-settings-row');
-  gridColorRow.append(el('span', 'awb-settings-label', '网格颜色'), gridColor);
+  gridColorRow.append(el('span', 'awb-settings-label', '网格颜色'), gridColor.control);
   const gridWidth = numberField('网格线宽', starting.grid_width, 0.2, 4, 0.1);
   const gridStyle = selectField('网格线型', [['solid', '实线'], ['dashed', '虚线'], ['dotted', '点线'], ['dashdot', '点划线']], starting.grid_style);
   const gridOpacity = numberField('网格透明度', starting.grid_opacity, 0.05, 1, 0.05);
@@ -166,6 +212,7 @@ export function openChartSettingsDialog(options: ChartSettingsOptions): void {
     id: string;
     label: HTMLInputElement;
     color: HTMLInputElement;
+    refreshColor: () => void;
     width: HTMLInputElement;
     style: HTMLSelectElement;
   }
@@ -178,10 +225,7 @@ export function openChartSettingsDialog(options: ChartSettingsOptions): void {
       label.type = 'text';
       label.value = starting.curve_labels[curve.id] || '';
       label.placeholder = curve.label || curve.id;
-      const color = el('input', 'awb-settings-input') as HTMLInputElement;
-      color.type = 'text';
-      color.value = starting.curve_colors[curve.id] || '';
-      color.placeholder = '自动颜色';
+      const color = colorControl(starting.curve_colors[curve.id] || '', '自动颜色');
       const widthInput = el('input', 'awb-settings-input awb-settings-narrow') as HTMLInputElement;
       widthInput.type = 'number';
       widthInput.min = '0.2';
@@ -193,9 +237,9 @@ export function openChartSettingsDialog(options: ChartSettingsOptions): void {
         ['auto', '默认线型'], ['solid', '实线'], ['dashed', '虚线'], ['dotted', '点线'], ['dashdot', '点划线'],
       ], starting.curve_styles[curve.id] || 'auto').select as HTMLSelectElement;
       const row = div('awb-settings-row awb-settings-curve-row');
-      row.append(el('span', 'awb-settings-label', curve.label || curve.id), label, color, widthInput, styleSelect);
+      row.append(el('span', 'awb-settings-label', curve.label || curve.id), label, color.control, widthInput, styleSelect);
       curveBox.append(row);
-      curveRows.push({ id: curve.id, label, color, width: widthInput, style: styleSelect });
+      curveRows.push({ id: curve.id, label, color: color.input, refreshColor: color.refresh, width: widthInput, style: styleSelect });
     }
     form.append(curveBox);
   }
@@ -227,7 +271,7 @@ export function openChartSettingsDialog(options: ChartSettingsOptions): void {
       grid: grid.input.checked,
       grid_x: gridX.input.checked,
       grid_y: gridY.input.checked,
-      grid_color: gridColor.value,
+      grid_color: gridColor.input.value,
       grid_width: gridWidth.input.value,
       grid_style: gridStyle.select.value as ChartGridStyle,
       grid_opacity: gridOpacity.input.value,
@@ -281,10 +325,14 @@ export function openChartSettingsDialog(options: ChartSettingsOptions): void {
     facecolor.input.value = value.facecolor;
     textColor.input.value = value.text_color;
     axisColor.input.value = value.axis_color;
+    facecolor.refresh();
+    textColor.refresh();
+    axisColor.refresh();
     grid.input.checked = value.grid;
     gridX.input.checked = value.grid_x;
     gridY.input.checked = value.grid_y;
-    gridColor.value = value.grid_color || '#64748b';
+    gridColor.input.value = value.grid_color || '#64748b';
+    gridColor.refresh();
     gridWidth.input.value = String(value.grid_width);
     gridStyle.select.value = value.grid_style;
     gridOpacity.input.value = String(value.grid_opacity);
@@ -295,6 +343,7 @@ export function openChartSettingsDialog(options: ChartSettingsOptions): void {
     for (const item of curveRows) {
       item.label.value = value.curve_labels[item.id] || '';
       item.color.value = value.curve_colors[item.id] || '';
+      item.refreshColor();
       item.width.value = value.curve_widths[item.id] ? String(value.curve_widths[item.id]) : '';
       item.style.value = value.curve_styles[item.id] || 'auto';
     }
@@ -312,7 +361,7 @@ export function openChartSettingsDialog(options: ChartSettingsOptions): void {
   const textInputs = [
     title.input, xlabel.input, ylabel.input, ylabel2.input, xMin.input, xMax.input, yMin.input, yMax.input,
     width.input, height.input, dpi.input, fontTitle.input, fontAxis.input, fontTick.input, fontLegend.input,
-    lineWidth.input, facecolor.input, textColor.input, axisColor.input, gridColor, gridWidth.input, gridOpacity.input,
+    lineWidth.input, facecolor.input, textColor.input, axisColor.input, gridColor.input, gridWidth.input, gridOpacity.input,
     ...curveRows.flatMap((item) => [item.label, item.color, item.width]),
   ];
   for (const input of textInputs) input.addEventListener('input', preview);

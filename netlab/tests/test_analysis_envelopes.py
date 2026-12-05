@@ -11,6 +11,7 @@ from netlab.core.compute.circuit import DescriptorModel
 from netlab.core.compute.circuit.analysis_contract import validate_envelope
 from netlab.core.compute.circuit.analysis_envelopes import (
     bode_envelope,
+    frequency_envelope_to_radians,
     scene_fingerprint,
     step_envelope,
 )
@@ -107,6 +108,32 @@ def test_bode_envelope_pole_marker_frequency() -> None:
     )
     pole = next(item for item in payload["markers"] if item["shape"] == "pole")
     assert pole["x"] == pytest.approx(1000.0 / (2.0 * math.pi), rel=1e-9)
+
+
+def test_frequency_envelope_to_radians_updates_axis_curves_and_markers() -> None:
+    scene = _rc_low_pass()
+    model = DescriptorModel.from_scene(scene)
+    bode = model.frequency_response([10.0, 100.0, 1000.0], input_source="V1", probes=["out"])
+    probe = bode["probes"]["out"]
+    payload = bode_envelope(
+        frequencies=bode["frequencies"],
+        magnitude_db=probe["db"],
+        phase_deg=probe["phase_deg"],
+        source={"input_source": "V1", "output": "out"},
+        output="out",
+        poles=[[-1000.0, 0.0]],
+    )
+    converted = frequency_envelope_to_radians(payload)
+    validate_envelope(converted)
+    assert payload["axes"][0]["unit"] == "Hz"
+    assert converted["axes"][0]["unit"] == "rad/s"
+    assert converted["axes"][0]["label"] == "角频率"
+    assert converted["axes"][0]["values"][0] == pytest.approx(bode["frequencies"][0] * 2.0 * math.pi)
+    assert converted["curves"][0]["x"][0] == pytest.approx(bode["frequencies"][0] * 2.0 * math.pi)
+    pole = next(item for item in converted["markers"] if item["shape"] == "pole")
+    assert pole["x"] == pytest.approx(1000.0)
+    assert pole["detail"]["frequency_rad_s"] == pytest.approx(1000.0)
+    assert "frequency_hz" not in pole["detail"]
 
 
 def test_step_envelope_adds_peak_and_settling_markers() -> None:

@@ -16,7 +16,7 @@ class WorkbenchActions {
     this.workspace = null;
     this.session = null;
     this.sessionId = "";
-    this.params = { f_start: 1, f_stop: 1e5, points: 121, step_dt: 1e-5, step_duration: 5e-3, feedback_sign: null, feedback_sign_confirmed: false };
+    this.params = { f_start: 0.01 / (2 * Math.PI), f_stop: 1e3 / (2 * Math.PI), points: 121, step_dt: 1e-5, step_duration: 5e-3, feedback_sign: null, feedback_sign_confirmed: false };
     this.frequencyPath = "descriptor_linearized";
     this.loopCandidates = [];
     this.loopGroups = [];
@@ -29,6 +29,31 @@ class WorkbenchActions {
     this.exportFormat = "png";
     this.exportScope = "subcanvas";
     this.lastCursor = null;
+  }
+  bindParamInputs() {
+    const twoPi = 2 * Math.PI;
+    const bindNumber = (selector, key, toStorage = (value) => value) => {
+      const input = this.navHost.querySelector(selector);
+      input?.addEventListener("change", () => {
+        const value = Number(input.value);
+        if (Number.isFinite(value)) this.params[key] = toStorage(value);
+      });
+    };
+    bindNumber('[data-awb="f-start"]', "f_start", (value) => value / twoPi);
+    bindNumber('[data-awb="f-stop"]', "f_stop", (value) => value / twoPi);
+    bindNumber('[data-awb="points"]', "points");
+    bindNumber('[data-awb="step-dt"]', "step_dt");
+    bindNumber('[data-awb="step-duration"]', "step_duration");
+    const feedback = this.navHost.querySelector('[data-awb="feedback"]');
+    feedback?.addEventListener("change", () => {
+      const value = feedback.value === "" ? null : Number(feedback.value);
+      this.params.feedback_sign = value === 1 || value === -1 ? value : null;
+      this.params.feedback_sign_confirmed = this.params.feedback_sign !== null;
+    });
+    const frequencyPath = this.navHost.querySelector('[data-awb="frequency-path"]');
+    frequencyPath?.addEventListener("change", () => {
+      this.frequencyPath = frequencyPath.value === "fft_trajectory" ? "fft_trajectory" : "descriptor_linearized";
+    });
   }
   renderToolbar() {
     const active = this.activeState();

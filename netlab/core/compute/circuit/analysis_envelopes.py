@@ -13,7 +13,9 @@
 
 from __future__ import annotations
 
+import copy
 import math
+import re
 from typing import Any, Mapping, Sequence
 
 import numpy as np
@@ -32,6 +34,7 @@ __all__ = [
     "bode_envelope",
     "step_envelope",
     "scene_fingerprint",
+    "frequency_envelope_to_radians",
 ]
 
 _TWO_PI = 2.0 * math.pi
@@ -124,6 +127,75 @@ def _detail_point(
         "slope_db_per_dec": slope_db,
         "slope_deg_per_dec": slope_deg,
     }
+
+
+def _frequency_detail_to_radians(detail: Any) -> None:
+    """把 detail 里的频率字段从 Hz 改成 rad/s（原地）。"""
+    if not isinstance(detail, dict):
+        return
+    for source, target in (
+        ("frequency_hz", "frequency_rad_s"),
+        ("margin_frequency_hz", "margin_frequency_rad_s"),
+    ):
+        if source not in detail:
+            continue
+        value = detail.pop(source)
+        if isinstance(value, list):
+            detail[target] = [float(item) * _TWO_PI for item in value]
+        elif isinstance(value, (int, float)) and not isinstance(value, bool):
+            detail[target] = float(value) * _TWO_PI
+        else:
+            detail[target] = value
+
+
+def frequency_envelope_to_radians(payload: Mapping[str, Any]) -> dict[str, Any]:
+    """把 Bode 信封的显示频率从 Hz 换成 rad/s，供控制工程工作台使用。
+
+    后端计算仍全部使用 Hz；这里只改显示信封（坐标轴、曲线 x、标记 x 与
+    标记 detail），因此前端绘图、游标和导出图例都使用同一单位。
+    """
+    data = copy.deepcopy(dict(payload))
+    axes = data.get("axes")
+    frequency_axis = None
+    if isinstance(axes, list):
+        frequency_axis = next(
+            (item for item in axes if isinstance(item, dict) and str(item.get("id")) == "f"),
+            None,
+        )
+    if frequency_axis is not None:
+        values = frequency_axis.get("values")
+        if isinstance(values, list):
+            frequency_axis["values"] = [float(value) * _TWO_PI for value in values]
+        frequency_axis["label"] = "角频率"
+        frequency_axis["unit"] = "rad/s"
+    for curve in data.get("curves") or []:
+        if not isinstance(curve, dict):
+            continue
+        curve_axes = curve.get("axes") or []
+        if curve_axes and str(curve_axes[0]) == "f":
+            x_values = curve.get("x")
+            if isinstance(x_values, list):
+                curve["x"] = [float(value) * _TWO_PI for value in x_values]
+        _frequency_detail_to_radians(curve.get("detail"))
+    for marker in data.get("markers") or []:
+        if not isinstance(marker, dict):
+            continue
+        if frequency_axis is not None and str(marker.get("axis_x")) == "f":
+            x_value = marker.get("x")
+            if isinstance(x_value, (int, float)) and not isinstance(x_value, bool):
+                marker["x"] = float(x_value) * _TWO_PI
+        detail = marker.get("detail")
+        _frequency_detail_to_radians(detail)
+        if isinstance(detail, dict) and isinstance(detail.get("frequency_rad_s"), (int, float)) and not isinstance(detail.get("frequency_rad_s"), bool):
+            omega = detail["frequency_rad_s"]
+            label = marker.get("label")
+            if isinstance(label, str) and "Hz" in label:
+                marker["label"] = re.sub(
+                    r"[-+]?\d+(?:\.\d+)?(?:[eE][-+]?\d+)?\s*Hz",
+                    f"{float(omega):g} rad/s",
+                    label,
+                )
+    return data
 
 
 def _stability_markers(

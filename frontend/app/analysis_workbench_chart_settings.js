@@ -1,4 +1,5 @@
 import { button, div, el } from "./ui.js";
+import { openIroColorPopover } from "./ui_helpers.js";
 import { ui } from "./state.js";
 import {
   DEFAULT_CHART_APPEARANCE,
@@ -17,6 +18,45 @@ function selectField(label, values, current) {
   const row = div("awb-settings-row");
   row.append(el("span", "awb-settings-label", label), select);
   return { row, select };
+}
+function colorControl(value, placeholder = "") {
+  const input = el("input", "awb-settings-input");
+  input.type = "text";
+  input.value = value;
+  input.placeholder = placeholder;
+  input.hidden = true;
+  const control = div("awb-settings-color-control");
+  const swatch = button("", "swatch awb-settings-swatch");
+  const valueText = el("span", "awb-settings-color-value");
+  const clear = button("\u81EA\u52A8", "btn tiny awb-settings-color-clear");
+  const refresh = () => {
+    const current = input.value.trim();
+    swatch.style.background = current || "linear-gradient(135deg, #9b7247 50%, #eae5e1 50%)";
+    swatch.title = current || "\u81EA\u52A8\u989C\u8272\uFF08\u8DDF\u968F\u4E3B\u9898\uFF09";
+    valueText.textContent = current || "\u81EA\u52A8";
+    clear.hidden = !current;
+  };
+  swatch.addEventListener("click", () => {
+    openIroColorPopover(swatch, input.value.trim() || "#9b7247", (next) => {
+      input.value = next;
+      refresh();
+      input.dispatchEvent(new Event("input", { bubbles: true }));
+    });
+  });
+  clear.addEventListener("click", () => {
+    input.value = "";
+    refresh();
+    input.dispatchEvent(new Event("input", { bubbles: true }));
+  });
+  refresh();
+  control.append(swatch, valueText, clear, input);
+  return { control, input, refresh };
+}
+function colorField(label, value, placeholder = "") {
+  const field = colorControl(value, placeholder);
+  const row = div("awb-settings-row");
+  row.append(el("span", "awb-settings-label", label), field.control);
+  return { row, input: field.input, refresh: field.refresh };
 }
 function textField(label, value, placeholder = "") {
   const input = el("input", "awb-settings-input");
@@ -81,17 +121,15 @@ function openChartSettingsDialog(options) {
   const fontTick = numberField("\u523B\u5EA6\u5B57\u53F7", starting.font_tick, 6, 40, 1);
   const fontLegend = numberField("\u56FE\u4F8B\u5B57\u53F7", starting.font_legend, 6, 40, 1);
   const lineWidth = numberField("\u9ED8\u8BA4\u7EBF\u5BBD", starting.line_width, 0.2, 8, 0.1);
-  const facecolor = textField("\u80CC\u666F\u8272", starting.facecolor, "#ffffff\uFF0C\u7559\u7A7A\u81EA\u52A8");
-  const textColor = textField("\u6587\u5B57\u8272", starting.text_color, "#111111\uFF0C\u7559\u7A7A\u81EA\u52A8");
-  const axisColor = textField("\u5750\u6807\u8F74\u989C\u8272", starting.axis_color, "#333333\uFF0C\u7559\u7A7A\u81EA\u52A8");
+  const facecolor = colorField("\u80CC\u666F\u8272", starting.facecolor, "#ffffff\uFF0C\u7559\u7A7A\u81EA\u52A8");
+  const textColor = colorField("\u6587\u5B57\u8272", starting.text_color, "#111111\uFF0C\u7559\u7A7A\u81EA\u52A8");
+  const axisColor = colorField("\u5750\u6807\u8F74\u989C\u8272", starting.axis_color, "#333333\uFF0C\u7559\u7A7A\u81EA\u52A8");
   const grid = checkField("\u663E\u793A\u7F51\u683C", starting.grid);
   const gridX = checkField("\u7AD6\u5411\u7F51\u683C", starting.grid_x);
   const gridY = checkField("\u6A2A\u5411\u7F51\u683C", starting.grid_y);
-  const gridColor = el("input", "awb-settings-input awb-settings-color");
-  gridColor.type = "color";
-  gridColor.value = starting.grid_color || "#64748b";
+  const gridColor = colorControl(starting.grid_color || "#64748b", "#64748b");
   const gridColorRow = div("awb-settings-row");
-  gridColorRow.append(el("span", "awb-settings-label", "\u7F51\u683C\u989C\u8272"), gridColor);
+  gridColorRow.append(el("span", "awb-settings-label", "\u7F51\u683C\u989C\u8272"), gridColor.control);
   const gridWidth = numberField("\u7F51\u683C\u7EBF\u5BBD", starting.grid_width, 0.2, 4, 0.1);
   const gridStyle = selectField("\u7F51\u683C\u7EBF\u578B", [["solid", "\u5B9E\u7EBF"], ["dashed", "\u865A\u7EBF"], ["dotted", "\u70B9\u7EBF"], ["dashdot", "\u70B9\u5212\u7EBF"]], starting.grid_style);
   const gridOpacity = numberField("\u7F51\u683C\u900F\u660E\u5EA6", starting.grid_opacity, 0.05, 1, 0.05);
@@ -160,10 +198,7 @@ function openChartSettingsDialog(options) {
       label.type = "text";
       label.value = starting.curve_labels[curve.id] || "";
       label.placeholder = curve.label || curve.id;
-      const color = el("input", "awb-settings-input");
-      color.type = "text";
-      color.value = starting.curve_colors[curve.id] || "";
-      color.placeholder = "\u81EA\u52A8\u989C\u8272";
+      const color = colorControl(starting.curve_colors[curve.id] || "", "\u81EA\u52A8\u989C\u8272");
       const widthInput = el("input", "awb-settings-input awb-settings-narrow");
       widthInput.type = "number";
       widthInput.min = "0.2";
@@ -179,9 +214,9 @@ function openChartSettingsDialog(options) {
         ["dashdot", "\u70B9\u5212\u7EBF"]
       ], starting.curve_styles[curve.id] || "auto").select;
       const row = div("awb-settings-row awb-settings-curve-row");
-      row.append(el("span", "awb-settings-label", curve.label || curve.id), label, color, widthInput, styleSelect);
+      row.append(el("span", "awb-settings-label", curve.label || curve.id), label, color.control, widthInput, styleSelect);
       curveBox.append(row);
-      curveRows.push({ id: curve.id, label, color, width: widthInput, style: styleSelect });
+      curveRows.push({ id: curve.id, label, color: color.input, refreshColor: color.refresh, width: widthInput, style: styleSelect });
     }
     form.append(curveBox);
   }
@@ -212,7 +247,7 @@ function openChartSettingsDialog(options) {
       grid: grid.input.checked,
       grid_x: gridX.input.checked,
       grid_y: gridY.input.checked,
-      grid_color: gridColor.value,
+      grid_color: gridColor.input.value,
       grid_width: gridWidth.input.value,
       grid_style: gridStyle.select.value,
       grid_opacity: gridOpacity.input.value,
@@ -265,10 +300,14 @@ function openChartSettingsDialog(options) {
     facecolor.input.value = value.facecolor;
     textColor.input.value = value.text_color;
     axisColor.input.value = value.axis_color;
+    facecolor.refresh();
+    textColor.refresh();
+    axisColor.refresh();
     grid.input.checked = value.grid;
     gridX.input.checked = value.grid_x;
     gridY.input.checked = value.grid_y;
-    gridColor.value = value.grid_color || "#64748b";
+    gridColor.input.value = value.grid_color || "#64748b";
+    gridColor.refresh();
     gridWidth.input.value = String(value.grid_width);
     gridStyle.select.value = value.grid_style;
     gridOpacity.input.value = String(value.grid_opacity);
@@ -279,6 +318,7 @@ function openChartSettingsDialog(options) {
     for (const item of curveRows) {
       item.label.value = value.curve_labels[item.id] || "";
       item.color.value = value.curve_colors[item.id] || "";
+      item.refreshColor();
       item.width.value = value.curve_widths[item.id] ? String(value.curve_widths[item.id]) : "";
       item.style.value = value.curve_styles[item.id] || "auto";
     }
@@ -311,7 +351,7 @@ function openChartSettingsDialog(options) {
     facecolor.input,
     textColor.input,
     axisColor.input,
-    gridColor,
+    gridColor.input,
     gridWidth.input,
     gridOpacity.input,
     ...curveRows.flatMap((item) => [item.label, item.color, item.width])

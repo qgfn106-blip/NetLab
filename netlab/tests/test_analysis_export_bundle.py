@@ -12,7 +12,7 @@ import pytest
 from netlab.core.common.limits import ValidationError
 from netlab.core.compute.circuit.analysis_session import AnalysisSession
 from netlab.core.model.scene import Scene
-from netlab.server_analysis.export_bundle import export_session
+from netlab.server_analysis.export_bundle import ExportEntry, _nyquist_default_limits, export_session
 from netlab.server_analysis.workbench import _run_state
 
 
@@ -180,3 +180,27 @@ def test_export_rejects_unknown_format() -> None:
     with pytest.raises(ValidationError) as excinfo:
         export_session(session, format="bmp")
     assert "不支持的导出格式" in str(excinfo.value)
+
+
+def test_nyquist_default_limits_focus_on_critical_point() -> None:
+    entry = ExportEntry(
+        result_id="r1",
+        state_id="s1",
+        state_label="L",
+        kind="nyquist",
+        envelope={
+            "kind": "nyquist",
+            "curves": [
+                {"x": [-1.0, -0.6, -0.1, 0.0], "y": [-1000.0, -0.5, 0.0, 1000.0]},
+            ],
+        },
+        fingerprint=None,
+        generated_at=0.0,
+        stale=False,
+        stale_reason=None,
+    )
+    limits = _nyquist_default_limits([entry])
+    assert limits is not None
+    (x_lo, x_hi), (y_lo, y_hi) = limits
+    assert x_lo <= -1.0 and x_hi >= 0.0
+    assert -1.5 <= y_lo < 0.0 < y_hi <= 1.5

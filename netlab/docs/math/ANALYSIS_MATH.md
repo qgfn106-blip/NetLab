@@ -564,3 +564,11 @@ flowchart LR
 1. **FFT ≠ 频响**：§4.1 的 `spectrum` 分析的是“录到的信号里有什么频率”，§6 的 `frequency_response` 才是“系统的传输特性”。别把二者混为一谈。
 2. **重采样会削峰**：分析前若信号峰很尖，§1.3 的线性重采样会低估超调/峰值；要么提高采样率，要么在原始帧上直接算峰。
 3. **电路小信号需线性化**：非线性器件必须给工作点，否则 `ac_sweep` / 描述符装配会明确报错，不会给你一个“看起来正常”的错误答案。
+
+## 9. 断环 Bode/Nyquist 与工作台分析（2026-11-22/23 落地）
+
+- **解析环路频响**：断环后的环路增益/频响由 `netlab/core/compute/analysis_loop_scan.py:58` 的 `_analytic_loop_frequency_response` 解析计算，`analysis_loop.py:155` 调用；不再依赖 FFT/描述函数近似（提交 `5c076ea`）。
+- **示例外环**：$L(s)=100/[s(s+10)]$，相位裕度约 $51.8^\circ$（提交 `aa84ec7`）。
+- **开闭环语义**：无物理断环时不得伪造“开环 G(s)”，结果须带 `transfer_role` 标注（`analysis_loop.py:334/375`）。
+- **频率单位**：前端输入与显示统一为 $\omega=2\pi f$（rad/s，`analysis_workbench.ts:37`），后端仍按 Hz 计算；工作台返回前用 `frequency_envelope_to_radians`（`analysis_envelopes.py:151`）统一转换。
+- **Nyquist 默认视窗**：前端按低频段幅值分位数取景并夹逼 $x\in[-1.15,0.6]$，确保含临界点 $(-1,j0)$（`analysis_chart.ts:354-395`）；用户显式坐标范围优先。

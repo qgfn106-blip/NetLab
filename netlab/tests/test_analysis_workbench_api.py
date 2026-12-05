@@ -74,6 +74,8 @@ def test_workbench_session_state_run_compare_invalidate(client) -> None:
     run = _run(client, session_id, first)
     assert run["envelope"]["schema"] == "netlab-analysis-result/1"
     assert run["envelope"]["kind"] == "bode"
+    assert run["envelope"]["axes"][0]["unit"] == "rad/s"
+    assert run["envelope"]["axes"][0]["label"] == "角频率"
     assert run["cache"]["cached"] is False
 
     again = _run(client, session_id, first)

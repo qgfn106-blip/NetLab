@@ -92,6 +92,15 @@ def _axis_index(envelope: Mapping[str, Any]) -> dict[str, Mapping[str, Any]]:
     return {str(item.get("id")): item for item in envelope.get("axes") or [] if isinstance(item, Mapping)}
 
 
+def _axis_title(meta: Mapping[str, Any], fallback: str) -> str:
+    """组合轴标题：优先用信封里的 label，并附上 unit。"""
+    label = str(meta.get("label") or fallback)
+    unit = str(meta.get("unit") or "").strip()
+    if unit and not label.endswith(f"({unit})"):
+        return f"{label} ({unit})"
+    return label
+
+
 def _subplot_axes(entries: Sequence[ExportEntry]) -> list[str]:
     """按曲线 y 轴出现顺序分配子图（Bode -> 幅频 + 相频）。"""
     seen: list[str] = []
@@ -155,6 +164,47 @@ def _appearance_limit(appearance: Mapping[str, Any], low_key: str, high_key: str
     if not math.isfinite(low) or not math.isfinite(high) or low >= high:
         return None
     return [low, high]
+
+
+def _nyquist_default_limits(
+    entries: Sequence[ExportEntry],
+) -> tuple[list[float], list[float]] | None:
+    """Nyquist 低频虚部可达上千，默认取景聚焦临界点附近，避免整张图缩在原点。"""
+    if not entries or any((entry.envelope.get("kind") or entry.kind) != "nyquist" for entry in entries):
+        return None
+    magnitudes: list[float] = []
+    x_values: list[float] = []
+    for entry in entries:
+        for curve in entry.envelope.get("curves") or []:
+            for value in curve.get("y") or []:
+                try:
+                    number = float(value)
+                except (TypeError, ValueError):
+                    continue
+                if math.isfinite(number):
+                    magnitudes.append(abs(number))
+            for value in curve.get("x") or []:
+                try:
+                    number = float(value)
+                except (TypeError, ValueError):
+                    continue
+                if math.isfinite(number):
+                    x_values.append(number)
+    if not magnitudes or not x_values:
+        return None
+    magnitudes.sort()
+    index = max(0, min(len(magnitudes) - 1, int(0.55 * (len(magnitudes) - 1))))
+    half = max(1.5, min(20.0, magnitudes[index] * 0.8 or 2.0))
+    x_lo = min(x_values)
+    x_hi = max(x_values)
+    pad = max(0.15, (x_hi - x_lo) * 0.08)
+    x_lo -= pad
+    x_hi += pad
+    if x_lo > -1.15:
+        x_lo = -1.15
+    if x_hi < 0.6:
+        x_hi = 0.6
+    return [x_lo, x_hi], [-half, half]
 
 
 def build_figure(
@@ -225,6 +275,12 @@ def build_figure(
     style_overrides = a.get("curve_styles") if isinstance(a.get("curve_styles"), Mapping) else {}
     xlim = _appearance_limit(a, "x_min", "x_max")
     ylim = _appearance_limit(a, "y_min", "y_max")
+    default_limits = _nyquist_default_limits(entries)
+    if default_limits is not None:
+        if xlim is None:
+            xlim = default_limits[0]
+        if ylim is None:
+            ylim = default_limits[1]
     show_markers = bool(a.get("show_markers", True))
     show_annotations = bool(a.get("show_annotations", True))
     grid_on = bool(a.get("grid", True))
@@ -243,8 +299,12 @@ def build_figure(
             color = str(color_overrides.get(curve_id) or curve_colors.setdefault(curve_id, _PALETTE[len(curve_colors) % len(_PALETTE)]))
             x_meta = axis_ids.get(x_axis) or {}
             y_meta = axis_ids.get(y_axis) or {}
-            xlabel = str(a.get("xlabel") or x_meta.get("label") or x_axis)
-            ylabel = str(a.get("ylabel") or y_meta.get("label") or y_axis) if subplot == 0 else str(y_meta.get("label") or y_axis)
+            xlabel = str(a.get("xlabel") or _axis_title(x_meta, x_axis))
+            ylabel = (
+                str(a.get("ylabel") or _axis_title(y_meta, y_axis))
+                if subplot == 0
+                else _axis_title(y_meta, y_axis)
+            )
             x_choice = str(a.get("xscale") or "auto")
             y_choice = str(a.get("yscale") or "auto")
             view: dict[str, Any] = {

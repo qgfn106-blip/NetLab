@@ -1,9 +1,25 @@
-# Netlab 插件包指南（R40）
+# Netlab 插件包开发指南
 
-> 最后更新：2026-12-03（补充 manifest 权限闸门、PluginContext.data_path 与 Runtime 快照持久化）
+> 面向插件作者。插件是受信任的进程内 Python 代码，不是安全沙箱；权限声明和 `run_sandboxed` 只提供受控边界与资源隔离。
+> 文中的相对路径均以 `NetlabHome` 仓库根目录为基准。
 
-每个插件一个子目录：`extensions/plugins/<反向域名 id>/`，目录名必须与
-`plugin.json` 的 `id` 完全一致。
+## 1. 目录结构
+
+每个插件一个子目录：
+
+```text
+extensions/plugins/<反向域名 id>/
+├── plugin.json
+└── plugin.py
+```
+
+目录名必须与 `plugin.json` 的 `id` 完全一致。默认插件根目录为 `extensions/plugins/`；源码树没有 `extensions/` 时才回退到 `netlab/_bundled/extensions/plugins/`。设置 `NETLAB_PLUGIN_DIR` 可以覆盖插件根目录，设置 `NETLAB_PLUGIN_DATA_DIR` 可以覆盖插件数据根目录。
+
+插件私有文件放在 `<data_root>/<plugin_id>/`，不要在安装目录写运行期数据；用 `ctx.data_path("文件名")` 取得安全路径。
+
+## 2. 最小插件
+
+`plugin.json`：
 
 ```json
 {
@@ -12,56 +28,94 @@
   "name": "Double",
   "version": "1.0.0",
   "plugin_api": "1.0",
-  "netlab": ">=3.0 <4.0",
+  "netlab": ">=3.20 <4.0",
   "entry": "plugin:register",
-  "capabilities": ["compute"]
+  "author": "Example",
+  "description": "输入乘以增益",
+  "capabilities": ["compute"],
+  "permissions": ["filesystem:plugin_data"],
+  "dependencies": {}
 }
 ```
 
-`plugin.py` 使用稳定门面 `netlab.plugin_api.v1`：
+`plugin.py`：
 
 ```python
-from netlab.plugin_api.v1 import ComputeSpec, PluginContext, ParamSpec
+from netlab.plugin_api.v1 import ComputeSpec, ParamSpec, PluginContext
 
 
 def register(ctx: PluginContext) -> None:
+    def build(params):
+        gain = float(params.get("gain", 2.0))
+
+        def compute(values):
+            return {"out": float(values.get("in", 0.0)) * gain}
+
+        return compute
+
     ctx.register_compute(ComputeSpec(
         kind="double",
         label="Double",
         group="示例",
-        description="输入乘以 2",
+        description="输入乘以增益",
         params=(ParamSpec("gain", "增益", type="float", default=2.0),),
-        factory=lambda params: (lambda ctx: {}),
+        factory=build,
     ))
 ```
 
-约定：
+`entry` 的格式是 `模块:函数`。加载时平台导入模块并调用该函数，传入 `PluginContext`（v1）或 `PluginContextV2`（v2）。
 
-- 插件入口是受信任的进程内 Python 代码，不是安全沙箱；重计算/辅助代码可调用 `ctx.run_sandboxed(...)` 在独立进程执行（资源隔离，不是文件/网络强制隔离）；
-- 只能依赖 `netlab.plugin_api.v1`，不得导入 `netlab.core.*`；
-- 插件私有数据放 `params`/`data`/`state`，不要改 Node/Edge 核心字段；私有文件路径用 `ctx.data_path("文件名")` 解析，禁止绝对路径与 `..` 逃逸；
-- 工程只锁 `id + version`；缺插件时工程降级打开，节点标为未解析。
-- `capabilities` 取值限定 `compute/method/element/analysis/data_io/panel/template/engine/visual`；`ctx.register_*` 时由 `PluginFacade` 校验声明，未声明能力立即拒绝。
-
-## Manifest 字段（plugin.json）
+## 3. `plugin.json` 全字段
 
 | 字段 | 必填 | 说明 |
 | --- | --- | --- |
-| `schema` | 是 | 固定 `netlab-plugin/1` |
-| `id` | 是 | 反向域名格式，必须等于目录名 |
-| `name` / `version` | 是 | 显示名与语义化版本（`MAJOR.MINOR[.PATCH][-pre][+build]`） |
-| `plugin_api` | 是 | `1.0` 或 `2.0`（主版本必须匹配） |
-| `netlab` | 是 | 宿主版本范围，如 `>=3.0 <4.0`；严格语法，不支持 `\|\|`、`~=`、通配符 |
-| `entry` | 是 | `模块:函数`，加载时调用该函数并传入 `PluginContext` |
-| `capabilities` | 是 | 非空数组，取值见上 |
-| `dependencies` | 否 | `{"<plugin_id>": "<version range>"}`；缺失/冲突/循环会在依赖页报告 |
-| `permissions` | 否 | 权限声明；加载前由 `PermissionPolicy` 校验，未登记或未授予权限直接拒绝加载；不是 OS 沙箱 |
-| `configuration` / `config_schema` | 否 | JSON Schema 子集，插件中心自动生成配置表单并持久化到私有数据目录 |
+| `schema` | 是 | 固定为 `netlab-plugin/1` |
+| `id` | 是 | 反向域名风格（如 `com.example.double`），必须匹配目录名 |
+| `name` | 否 | 展示名；缺省为 `id` |
+| `version` | 是 | 语义化版本 `MAJOR.MINOR[.PATCH][-pre][+build]` |
+| `plugin_api` | 是 | `1.MINOR` 或 `2.MINOR`；主版本决定使用的门面 |
+| `netlab` | 否 | 宿主版本范围（semver range）；缺省视为兼容所有版本并产生警告 |
+| `entry` | 是 | `模块:函数` |
 | `author` / `description` | 否 | 展示信息 |
+| `capabilities` | 是 | 非空数组，只能取本文第 4 节的 14 项能力 |
+| `permissions` | 否 | 权限声明；加载前由 `PermissionPolicy` 校验，未登记/未授予会拒绝加载 |
+| `dependencies` | 否 | `{"<plugin_id>": "<semver range>"}`；加载时按依赖拓扑排序 |
+| `configuration` / `config_schema` | 否 | JSON Schema 子集，插件中心据此生成配置表单；配置保存到插件数据目录 |
 
-## Plugin API v2：原生生命周期（可选）
+`plugin.json` 最大 200 KB。`id`、`version`、`plugin_api`、`entry`、`capabilities` 必须通过格式校验；缺失 manifest 会显示为 `missing_manifest`，格式错误会显示为 `invalid`，这两类插件不会被加载；加载期异常才会由 `PluginManager` 记录为 `error`。
 
-当插件需要自己的求解引擎并希望完全掌控编译与运行时，使用 `netlab.plugin_api.v2`：
+## 4. 能力与注册 API
+
+14 项能力按 API 版本分布如下：
+
+| 能力 | 注册方法 | Spec | API |
+| --- | --- | --- | --- |
+| `compute` | `ctx.register_compute` | `ComputeSpec` | v1 |
+| `method` | `ctx.register_method` | `MethodSpec` | v1 |
+| `element` | `ctx.register_element` | `ElementSpec` | v1 |
+| `analysis` | `ctx.register_analysis` | `AnalysisSpec` | v1 |
+| `data_io` | `ctx.register_data_io` | `DataFormatSpec` | v1 |
+| `panel` | `ctx.register_panel` | `PanelSpec` | v1 |
+| `template` | `ctx.register_template` | `TemplateSpec` | v1 |
+| `engine` | `ctx.register_engine` | `EngineSpec` | v1 |
+| `visual` | `ctx.register_visual` | `VisualSpec` | v1 |
+| `domain` | `ctx.register_domain` | `DomainSpec` | v2 |
+| `component` | `ctx.register_component` | `ComponentSpec` | v2 |
+| `port_type` | `ctx.register_port_type` | `PortTypeSpec` | v2 |
+| `equation_provider` | `ctx.register_equation_provider` | `EquationProviderSpec` | v2 |
+| `solver` | `ctx.register_solver` | `SolverSpec` | v2 |
+
+`PluginFacade` 会检查能力是否已在 manifest 声明；未声明就调用 `register_*` 会立即得到 `PluginFacadeError`。注册先进入暂存区，只有入口函数完整执行成功后，`PluginManager` 才原子提交能力。
+
+## 5. v1 与 v2 的导入规则
+
+- v1 插件：`from netlab.plugin_api.v1 import ...`，只使用 v1 的 9 个注册方法；不要导入 `netlab.core.*`。
+- v2 插件：`from netlab.plugin_api.v2 import ...`，使用 v2 的原生生命周期和 5 个新增注册方法。v2 会重新导出 v1 类型，但 v1 插件不能调用 v2 的注册方法。
+- 无论 v1/v2，插件都应把平台提供的能力当作受控门面，不要依赖内部模块的实现细节。
+
+### v2 原生求解引擎
+
+当插件注册的 `EngineSpec.version` 主版本 `>= 2` 时，平台使用 v2 生命周期：`PluginModel.compile()` → `PluginCompiledModel` → `create_runtime()` → `PluginRuntime`。示例骨架：
 
 ```python
 from netlab.plugin_api.v2 import PluginCompiledModel, PluginModel, PluginRuntime
@@ -87,29 +141,47 @@ class MyModel(PluginModel):
     def create_runtime(self, compiled, *, initial_state=None, block_instances=None, solver_options=None) -> MyRuntime: ...
 ```
 
-- 在 manifest 中声明 `plugin_api: "2.0"`，并在 `EngineSpec.factory` 中提供模型工厂；注册期只做**无副作用静态校验**，不会调用 `factory(None)`，函数工厂在首次真实装配时用真实 Scene 校验 `compile/create_runtime`。
-- v1 `EngineSpec`（`build/step/reset/probes/stats`）仍受支持；v2 是加性扩展，不破坏 v1。
-- `PluginRuntime.snapshot()/restore()` 必须返回/接受可序列化 dict；禁止把活引擎对象放进快照。
+`PluginCompiledModel` 需要定义 `mode`；`PluginRuntime` 必须提供 `engine` 和 `scene`。`snapshot()` / `restore()` 使用可序列化 dict，不要放活引擎对象。
 
-## 加载与启用（插件中心）
+## 6. 私有数据、权限与资源隔离
 
-1. 把插件目录放到 `NetlabHome/extensions/plugins/<id>/`（目录名与 `plugin.json` 的 `id` 一致）。
-2. 打开 UI **插件 → 插件中心…**（或模块库工具栏「插件管理」）。
-3. 点击「扫描」只读发现插件；「扫描并加载」会按依赖顺序加载可加载插件。
-4. 在列表或详情页执行加载/卸载/启用/禁用/重载/删除；删除会移入 `.trash`，有依赖者时需确认级联。
-5. 配置、日志、诊断分别在插件详情的对应标签页；所有操作走 `/api/plugins/center` 系列接口（见 [PLUGIN_CENTER.md](PLUGIN_CENTER.md)）。
+`PluginContext` 的关键成员：
 
-> 旧 `/api/plugins*` 接口仍保留兼容；新插件与脚本应使用 `/api/plugins/center*`。
+- `plugin_id`、`plugin_dir`、`data_dir`、`manifest`；
+- `data_path(relative)`：只接受相对路径，拒绝绝对路径与 `..` 逃逸；
+- `run_sandboxed(source, *, timeout_s=5.0, memory_mb=256, cpu_seconds=5, max_processes=1, max_open_files=64)`：在独立进程执行辅助源码，返回 `SandboxResult`；超时或超出限制会终止子进程；
+- `register_*`：所有注册必须通过门面，能力必须已在 manifest 声明。
 
-## 官方 PlotKit 插件（D125）
+权限声明写在 `plugin.json.permissions`。默认授予的低风险权限包括 `filesystem:plugin_data`、`network:none`、`subprocess:none`、`recorder`、`analysis`；`filesystem:read`、`filesystem:write`、`network:outbound`、`subprocess:spawn`、`clipboard:read`、`clipboard:write` 默认不授予。权限闸门不是 OS 沙箱；需要隔离计算时用 `run_sandboxed`。
 
-`extensions/plugins/netlab.plotkit/` 是随仓库分发的面板插件：`plugin.json`
-声明 `capabilities=["panel"]`，`plugin.py` 注册 `PanelSpec(id="plotkit")`，
-面板布局指向宿主挂载的 `/plotkit/` iframe。PlotKit 的 Python 包是**外部依赖**
-（`plotkit>=0.3,<0.4`，由 `netlab/plotkit_bridge.py` 经公开 API 单向加载）；
-插件包只负责发现/启停与面板声明，`plotkit_bridge.mount()` 只在插件未被停用时挂载子应用。
-C-4 收口后**没有**插件内副本或 `netlab/_vendor/plotkit` 回退路径。
-验证：`python -m pytest netlab/tests/test_plotkit_plugin.py -q`。
+## 7. 本地加载与调试
 
-详细规范和验收矩阵见 [EXTENSIBILITY_ARCHITECTURE.md](EXTENSIBILITY_ARCHITECTURE.md)，
-决策见 [adr/0002-plugin-extension-architecture.md](adr/0002-plugin-extension-architecture.md)。
+1. 将插件目录放到 `extensions/plugins/<id>/`，确认目录名和 `plugin.json` 的 `id` 一致。
+2. 从仓库根目录启动桌面应用：
+
+```bash
+cd NetlabHome
+python -m netlab.desktop
+```
+
+3. 打开 **插件 → 插件中心…**，先点「扫描」确认能发现插件，再点「扫描并加载」。列表和详情页可执行加载/卸载/启用/禁用/重载/删除。
+4. 出现 `error` 时查看插件的诊断与日志标签页；入口日志使用 `netlab.plugin.<plugin_id>` logger。
+
+常用检查：
+
+```bash
+python -m pytest netlab/tests/test_plugin_manager.py netlab/tests/test_plugin_facade.py -q
+python -m pytest netlab/tests/test_plugin_center.py -q
+```
+
+如果扫描不到插件，依次检查：插件根目录是否被 `NETLAB_PLUGIN_DIR` 覆盖、`plugin.json` 是否小于 200 KB、`schema` 是否为 `netlab-plugin/1`、`id` 是否与目录名一致、宿主 `netlab` 版本是否满足 `netlab` 范围。
+
+## 8. 官方 PlotKit 插件
+
+`extensions/plugins/netlab.plotkit/` 是随仓库分发的面板插件：`plugin.json` 声明 `capabilities=["panel"]`，`plugin.py` 注册 `PanelSpec(id="plotkit")`，面板布局指向宿主挂载的 `/plotkit/`。它是硬前置插件 `netlab.plotkit`，不能被禁用或卸载。
+
+## 9. 相关文档
+
+- [EXTENSIBILITY_ARCHITECTURE.md](EXTENSIBILITY_ARCHITECTURE.md)：完整分层、manifest 校验、加载生命周期与 v2 协议；
+- [PLUGIN_CENTER.md](PLUGIN_CENTER.md)：插件中心状态、HTTP API、配置与诊断；
+- [CODE_GUIDE.md](CODE_GUIDE.md)：插件模块与调用链的代码位置。

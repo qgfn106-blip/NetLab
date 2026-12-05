@@ -1,135 +1,132 @@
 # Netlab 插件中心（Plugin Center）
 
-> 最后更新：2026-12-03
-> 状态：已实现（后端 `netlab.plugin_center` + `netlab.server_plugin_center`，前端 `frontend/app/plugin_center.ts`）
-> 适用范围：桌面端与浏览器端的插件管理界面、HTTP API、扫描/校验/依赖/生命周期/配置/诊断实现说明。
-
-插件中心是 Netlab 的正式应用功能，不是演示页。它替代旧版仅列出插件的简易弹窗，同时保留旧的 `/api/plugins` 接口供兼容调用。
+> 插件中心是插件生命周期的管理与诊断界面；其中不执行插件代码的“预检”由只读扫描器完成。
 
 ## 1. 目标与边界
 
-- 在一个界面内完成插件的**扫描、识别、加载、卸载、启用、禁用、重载、配置、依赖检查、权限展示、运行状态、日志与诊断**。
-- 扫描阶段**只读**插件目录与 `plugin.json`，绝不 import 插件代码；只有执行“加载”/“扫描并加载”时才导入插件。
-- 插件入口是**受信任的进程内 Python 代码**；能力声明由 `PluginFacade` 在 `PluginContext.register_*` 时强制校验，权限页展示声明与风险；manifest 权限在加载前由 `PermissionPolicy` 闸门校验。入口插件不做强制隔离；辅助重计算可调用 `ctx.run_sandboxed()` 走独立进程资源沙箱（见 §8）。
-- 不提供在线市场、自动下载或自动 `pip install`。
+插件中心负责：
+
+- 发现插件目录并只读校验 `plugin.json`；
+- 按依赖关系加载、卸载、启用、禁用、重载和删除插件；
+- 展示权限声明、配置表单、诊断信息和插件日志；
+- 通过 `/api/plugins/center` 提供稳定的 HTTP 接口。
+
+它不负责：
+
+- 替代 Python 进程级安全边界；插件仍是受信任的进程内代码；
+- 替代 `PluginFacade` 的能力声明校验；
+- 自动修改插件源码或安装目录。
 
 ## 2. 入口
 
-- 顶部菜单：**插件 → 插件中心…**
-- 模块库（Blocks）面板工具栏：**插件管理**
-- 旧入口 `openPluginManager()` 保留为兼容包装，内部直接打开插件中心。
+- UI：**插件 → 插件中心…**（模块库工具栏也有「插件管理」入口）。前端源码位于 `frontend/app/plugin_center.ts`。
+- HTTP：`netlab/server_plugin_center/__init__.py`，前缀 `/api/plugins/center`。路由必须先于旧 `/api/plugins` 挂载，否则 `/api/plugins/{plugin_id}` 会吞掉 `/api/plugins/center`。
+- 旧 `/api/plugins*` 接口仍保留兼容；新脚本和插件应使用 `/api/plugins/center*`。
 
 ## 3. 目录与数据
 
-| 用途 | 路径 |
-| --- | --- |
-| 插件包根目录 | `<仓库>/extensions/plugins/<plugin_id>/`（每个插件一个目录，目录名必须等于 manifest 的 `id`） |
-| 插件私有数据 | `<仓库>/extensions/plugin_data/<plugin_id>/` |
-| 插件配置 | `<仓库>/extensions/plugin_data/<plugin_id>/config.json` |
-| 插件状态锁文件 | `<仓库>/extensions/plugin_data/plugins_state.json` |
-| 删除插件时的暂存区 | `<插件根>/.trash/<目录名>-<时间戳>/` |
+插件根目录：
 
-扫描会跳过隐藏目录、符号链接与没有 `plugin.json` 的目录，并把后者作为 `missing_manifest` 记录返回（便于用户发现损坏的插件包）。
+```text
+NETLAB_PLUGIN_DIR
+  > NetlabHome/extensions/plugins
+  > NetlabHome/netlab/_bundled/extensions/plugins
+```
+
+数据根目录：
+
+```text
+NETLAB_PLUGIN_DATA_DIR
+  > NetlabHome/extensions/plugin_data
+  > ~/.netlab/plugin_data
+```
+
+每个插件的数据目录为 `<data_root>/<plugin_id>/`；配置文件为 `<data_root>/<plugin_id>/config.json`，属于插件数据，不属于安装目录。`PluginManager` 的禁用状态持久化在插件根目录的 `plugins_state.json`。
 
 ## 4. 状态模型
 
-扫描状态（`PluginScanner`）：
+运行态记录 `PluginRecord.status` 只有五个值：
 
 | 状态 | 含义 |
 | --- | --- |
-| `ready` | manifest 合法，可以加载 |
-| `missing_manifest` | 目录存在但没有 `plugin.json` |
-| `invalid` | manifest 缺失字段、JSON 损坏、目录名与 id 不一致、版本范围非法等 |
-| `duplicate` | 多个目录声明同一个 `id` |
-| `incompatible` | `plugin_api` 主版本或 `netlab` 版本范围与本机不兼容 |
+| `discovered` | 已发现且 manifest 基本有效，尚未加载 |
+| `loaded` | 入口已执行，能力已安装 |
+| `disabled` | 已禁用并写入 `plugins_state.json` |
+| `error` | manifest 校验失败、加载异常或初始化回滚 |
+| `incompatible` | 当前宿主 `netlab` 版本不满足 manifest 的 `netlab` 范围 |
 
-运行状态（插件记录）：`discovered`（已发现未加载）、`loaded`、`disabled`、`error`、`incompatible`、`stale`（记录与目录内容不一致）。
+> `stale` 是独立的布尔字段，只表示记录已被下一次扫描的新记录取代；它不是 `status` 的取值，也不能当作第六种状态。
+
+只读扫描器 `PluginScanner` 另有自己的发现状态：`ready`、`missing_manifest`、`invalid`、`duplicate`、`incompatible`。`PluginCenterService.scan()` 只在扫描器状态为 `ready` 时用 `PluginManager` 的记录状态覆盖展示状态；其余扫描器状态原样保留。因此列表中的 `status` 既可能是运行态五态，也可能是 `invalid`、`missing_manifest`、`duplicate` 等扫描器状态。
+
+`PluginCenterService.scan()` 返回的 `summary` 统计：`total`、`loaded`、`ready`（含 `discovered`）、`disabled`、`error`、`incompatible`、`invalid`（含 `missing_manifest`）、`duplicate`。
 
 ## 5. 后端模块
 
+| 模块 | 职责 |
+| --- | --- |
+| `netlab/plugins/manager.py:259` `PluginManager` | 扫描、依赖拓扑、权限闸门、加载/卸载、启停、状态持久化 |
+| `netlab/plugins/plugin_permissions.py:72` `PermissionPolicy`（权限目录见同文件 `:13-53`） | 权限目录与加载前声明校验；不是 OS 沙箱 |
+| `netlab/plugins/plugin_facade.py` `PluginFacade` | 能力声明检查、注册暂存、只读模型、参数白名单 |
+| `netlab/plugin_center/scanner.py` `PluginScanner` | 只读扫描；不导入、不执行插件代码 |
+| `netlab/plugin_center/service.py` `PluginCenterService` | 聚合 manager、scanner、依赖、配置、权限、诊断 |
+| `netlab/plugin_center/dependencies.py` `DependencyResolver` | 缺失依赖、版本范围、重复 id、循环检测、拓扑排序 |
+| `netlab/plugin_center/configuration.py` `ConfigurationManager` | 读取配置 schema、校验并保存 `config.json` |
+| `netlab/plugin_center/diagnostics.py` `DiagnosticService` / `PluginLogStore` | 运行环境检查与 `netlab.plugin` 日志缓冲 |
+| `netlab/server_plugin_center/__init__.py` | FastAPI 路由 `/api/plugins/center` |
+
+## 6. 扫描、加载与依赖
+
+- **扫描**：`PluginCenterService.scan(load=False)` 先调用 `PluginManager.scan(load=False)` 建立/刷新记录，再调用 `PluginScanner.scan()` 获取目录视图；`load=True` 时按依赖拓扑加载可加载插件。扫描阶段不会导入插件模块。
+- **加载**：`PluginCenterService.load(plugin_id)` 对已加载插件直接返回摘要；对 `disabled` 插件先重新启用；对 `incompatible` / `error` 抛 `ValidationError`；其余情况递归加载依赖，检测循环，缺少依赖或依赖版本不满足时拒绝。
+- **卸载**：`unload` 撤销注册并移除模块；**删除**通过 `DELETE /{plugin_id}` 执行，默认拒绝有依赖者的删除，`cascade=true` 才级联，目录移入插件根目录的 `.trash`。
+- **启停**：`enable` / `disable` 修改持久化禁用集合；`netlab.plotkit` 是必需插件，不能禁用或卸载。
+- **重载**：`reload` 先卸载再加载，保留插件数据目录和配置。
+
+依赖声明格式为 `{"<plugin_id>": "<semver range>"}`；解析器会报告缺失、禁用、版本不满足、重复 id 和循环依赖。
+
+## 7. HTTP API
+
+所有接口以 `/api/plugins/center` 为前缀：
+
+| 方法与路径 | 用途 |
+| --- | --- |
+| `GET /api/plugins/center` | 总览与统计 |
+| `POST /api/plugins/center/scan` | 扫描；请求体 `{"load": false}` 时只读发现，`true` 时扫描并加载 |
+| `GET /api/plugins/center/diagnostics` | 全局诊断 |
+| `GET /api/plugins/center/logs?plugin_id=&limit=200` | 日志；`limit` 默认 200，范围 1–1000 |
+| `GET /api/plugins/center/{plugin_id}` | 插件详情 |
+| `POST /api/plugins/center/{plugin_id}/load` | 加载 |
+| `POST /api/plugins/center/{plugin_id}/unload` | 卸载 |
+| `POST /api/plugins/center/{plugin_id}/enable` | 请求体 `{"enabled": true/false}` |
+| `POST /api/plugins/center/{plugin_id}/reload` | 重载 |
+| `DELETE /api/plugins/center/{plugin_id}?cascade=false` | 删除；有依赖者需 `cascade=true` |
+| `GET /api/plugins/center/{plugin_id}/config` | 读取配置 schema 与当前值 |
+| `PUT /api/plugins/center/{plugin_id}/config` | 请求体 `{"values": {...}}`，校验后保存 |
+| `GET /api/plugins/center/{plugin_id}/diagnostics` | 单插件诊断 |
+
+## 8. 详情视图与诊断
+
+插件详情聚合展示：manifest 基本信息、运行状态与 `stale`、已注册能力、依赖与反向依赖、权限声明、配置表单、诊断结果和日志。日志来自 `logging.getLogger("netlab.plugin")` 的记录，`PluginLogStore` 默认保留 500 条；详细日志同时便于定位入口执行失败和初始化回滚。
+
+## 9. 配置、权限与安全
+
+- 配置 schema 从原始 manifest 的 `configuration` 或 `config_schema` 读取，支持 JSON Schema 子集：`object/properties/required/default/type/enum/minimum/maximum/minLength/maxLength/pattern/items/additionalProperties`；保存前校验，写入 `<data_root>/<plugin_id>/config.json`。
+- `PermissionPolicy` 在插件代码导入前校验 `manifest.permissions`；未登记或未授予权限拒绝加载。权限目录覆盖 `filesystem:plugin_data/read/write`、`network:none/outbound`、`subprocess:none/spawn`、`clipboard:read/write`、`recorder`、`analysis`。
+- 权限闸门不拦截 `open()`、`socket()`、`subprocess`；需要资源隔离时使用插件上下文的 `run_sandboxed`，它限制 CPU/内存/进程/打开文件数，但不是文件系统或网络 ACL。
+
+## 10. 测试
+
+`netlab/tests/test_plugin_center.py` 当前包含 **22 个测试**，覆盖空目录扫描、多个插件、缺失/非法 manifest、重复 id、API 与 netlab 版本不兼容、依赖缺失/冲突/循环、加载回滚、启停/卸载、级联删除、权限闸门和配置等。HTTP 路由测试位于 `netlab/tests/test_plugin_center_api.py`。
+
+从仓库根目录运行：
+
+```bash
+python -m pytest netlab/tests/test_plugin_center.py netlab/tests/test_plugin_center_api.py -q
 ```
-netlab/plugin_center/
-  scanner.py        # 只读扫描、manifest 校验、重复 id 检测
-  manifest.py       # 在 PluginManifest.from_payload 之上的插件中心级校验
-  dependencies.py   # 依赖图、拓扑顺序、缺失/版本冲突/循环检测
-  configuration.py  # JSON Schema 子集校验与 config.json 持久化
-  permissions.py    # 权限目录适配器（核心 PermissionPolicy 在 core/model/plugin_permissions.py）
-  diagnostics.py    # 环境检查、插件检查、日志环形缓冲
-  service.py        # PluginCenterService：聚合以上组件与 PluginManager
-netlab/server_plugin_center/
-  __init__.py       # /api/plugins/center HTTP 路由
-```
 
-`PluginManager`（`netlab/core/model/plugins.py`）仍是唯一负责实际导入/注册/卸载插件的组件；插件中心服务在其上提供只读扫描、依赖解析和展示层聚合。
+## 11. 相关文档
 
-## 6. HTTP API
-
-所有请求沿用`extra="forbid"`与统一错误体。静态路径均声明在 `/{plugin_id}` 之前，避免被详情路由吞掉。
-
-| 方法 | 路径 | 说明 |
-| --- | --- | --- |
-| GET | `/api/plugins/center` | 总览：根目录、主机版本、统计、依赖问题、环境 |
-| POST | `/api/plugins/center/scan` | 扫描；请求体 `{"load": false}`，`load=true` 时按依赖顺序加载可加载插件 |
-| GET | `/api/plugins/center/diagnostics` | 全量诊断报告 |
-| GET | `/api/plugins/center/logs?plugin_id=&limit=200` | 插件日志（按时间过滤/截断） |
-| GET | `/api/plugins/center/{plugin_id}` | 插件详情（九个区，见 §7） |
-| POST | `/api/plugins/center/{plugin_id}/load` | 加载插件（递归加载依赖） |
-| POST | `/api/plugins/center/{plugin_id}/unload` | 卸载插件（保留发现记录） |
-| POST | `/api/plugins/center/{plugin_id}/enable` | 启用/禁用，请求体 `{"enabled": true\|false}` |
-| POST | `/api/plugins/center/{plugin_id}/reload` | 重载插件 |
-| DELETE | `/api/plugins/center/{plugin_id}?cascade=false` | 删除插件目录（移入 `.trash`）；有依赖者时须 `cascade=true` |
-| GET | `/api/plugins/center/{plugin_id}/config` | 读取配置（schema、值、默认值、错误、路径） |
-| PUT | `/api/plugins/center/{plugin_id}/config` | 保存配置，请求体 `{"values": {...}}` |
-| GET | `/api/plugins/center/{plugin_id}/diagnostics` | 单插件诊断 |
-
-## 7. 详情九个区
-
-前端详情页与后端 `detail()` 返回一一对应：
-
-1. **概览**：id、名称、版本、状态、作者、能力、路径、加载时间。
-2. **Manifest**：原始 manifest 与警告。
-3. **依赖**：声明、解析结果、依赖者、问题（缺失/版本冲突/循环）。
-4. **权限**：声明项、风险等级、是否授予、说明。
-5. **配置**：JSON Schema 表单、默认值、当前值、校验错误。
-6. **运行状态**：注册项、加载时间、stale、必需插件标记。
-7. **日志**：来自 `netlab.plugin` logger 的最近日志，按插件过滤。
-8. **诊断**：环境、进程级资源沙箱后端、条目检查、锁文件、错误记录。
-9. **文件**：插件目录下的文件清单（最多 500 条，跳过 `__pycache__` 与 `.pyc`）。
-
-## 8. 配置、权限与安全
-
-- 配置 schema 支持 JSON Schema 子集：`object/array/string/number/integer/boolean/null`，`properties/required/default/enum/min/max/minLength/maxLength/pattern/items/additionalProperties`。
-- 配置保存在插件私有数据目录，不写入插件包；非法配置只报告错误，不覆盖原文件。
-- 权限目录当前包含 `filesystem:plugin_data`、`filesystem:read/write`、`network:none/outbound`、`subprocess:none/spawn`、`clipboard:read/write`、`recorder`、`analysis`。加载前 `PermissionPolicy.validate()` 会拒绝未登记或未授予的权限，插件记录进入 `error`（PlotKit 使用已授予的 `recorder/analysis`）。
-- 权限闸门只覆盖 manifest 声明，不是文件/网络强制访问控制：入口插件代码直接 `open`/`socket`/`subprocess` 仍可绕过。插件可选的重计算代码应走 `plugin_sandbox` 独立进程资源沙箱（Windows Job Object / POSIX rlimit）；完整文件/网络隔离仍需宿主/容器层。
-- Runtime 快照支持 `runtime-snapshot/1.0` 的原子 JSON 文件保存/加载（`netlab-runtime-snapshot-file/1` 外壳，恢复时校验模型/编译/场景指纹）；桌面“仿真”菜单可导出/载入，HTTP 为 `GET /api/runtime/snapshot` 与 `POST /api/runtime/snapshot/restore`；不写工程文件。
-
-## 9. 依赖解析
-
-`DependencyResolver.resolve()` 返回：
-
-- `order`：按依赖先后的加载顺序；
-- `issues`：`missing_dependency`、`version_conflict`、`cycle`、`duplicate_id`、`required_plugin_missing`；
-- `dependencies` / `dependents`：双向邻接；
-- `cycles`：检测到的环。
-
-依赖版本使用 `netlab/core/semver.py` 的严格语义化版本与范围解析（拒绝 `||`、`~=`、通配符等未支持语法）。
-
-## 10. 扫描不执行代码
-
-`PluginScanner.scan()` 只读取 `plugin.json`，不导入插件模块、不调用插件入口。因此：
-
-- 空目录返回 `plugin_root_missing` 警告而不会崩溃；
-- manifest 损坏只产生 `invalid` 记录，不影响其它插件；
-- 只有用户触发加载后才会执行插件代码。
-
-## 11. 测试
-
-- `netlab/tests/test_plugin_center.py`：25 个用例，覆盖任务书 15.2 的 25 个插件管理场景。
-- `netlab/tests/test_plugin_manager.py`：旧插件管理器回归。
-- `netlab/tests/test_semver.py`：严格版本与范围。
-- 前端：`frontend/tests/app_endpoints.test.mjs` 与 endpoint 快照保证新端点被类型检查覆盖。
-
-## 12. 与旧接口的关系
-
-旧的 `GET/POST /api/plugins*` 接口保留，用于兼容脚本与旧调用方；插件中心界面全部使用 `/api/plugins/center`。新功能应优先使用后者。
+- [EXTENSIBILITY_ARCHITECTURE.md](EXTENSIBILITY_ARCHITECTURE.md)：扩展分层、manifest 与加载生命周期；
+- [PLUGIN_GUIDE.md](PLUGIN_GUIDE.md)：插件作者指南与注册 API；
+- [CODE_GUIDE.md](CODE_GUIDE.md)：插件模块与调用链的代码位置。

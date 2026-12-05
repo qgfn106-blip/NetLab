@@ -1,452 +1,366 @@
-# Netlab 代码导读
+# NetLab 代码地图（CODE_GUIDE）
 
-> 面向**接手这个仓库的工程师**。目标：半天内建立地图，知道“某个功能该改哪个文件”，并能安全地加东西。
->
-> 本文事实来自当前工作树（**初版 2026-11-07 复核；2026-11-30 补充插件中心与三层执行链；2026-12-03 补充权限闸门与快照持久化**）。结论后附 `文件:行` 证据；**行号与行数为当时快照，随代码演进会漂移，以实际源码为准**（需要精确行数时以仓库当前源码 `wc -l` 为准）。
->
-> 编码/格式规范（Python black+flake8、前端 TypeScript+esbuild）以 `NetlabExtras/Private-Docs/netlab/docs/CODE_STANDARDS.md` 为唯一 SSOT（决策 D119；内部治理文档已迁私有库）。
->
-> 注意：`server.py` / `run.py` / `plotkit_bridge.py` 位于 **`netlab/` 包根**，不是仓库根 `NetlabHome/`。
+> 适用仓库：`NetlabHome`；基线：`bd6953c`（2026-12-06）。
+> 本文只回答“现在代码在哪里、怎么流动、改哪里”，不把目标架构写成既成事实。设计目标见 [FINAL_ARCHITECTURE.md](../../docs/architecture/FINAL_ARCHITECTURE.md)，迁移对照见 [ARCHITECTURE_MIGRATION_MAP.md](../../docs/architecture/ARCHITECTURE_MIGRATION_MAP.md)。
+> 维护规则：移动/新增模块时同步更新本文第 1、3、4、6 节；不要继续把 `core/model` 的兼容 shim 当成主实现。
 
 ---
 
-## 0. 30 秒心智模型
+## 0. 读法：先建立三句话
 
-Netlab 是一个“搭网络 → 点运行 → 看波形”的离散仿真台。四个事实决定了整个代码形状：
+1. **当前生产入口仍是 `netlab/server.py` + `server_*` 路由 + 进程内 `SERVICE`**，不是 `interfaces/http`，也不是纯 `ApplicationServices`。
+2. **新内核路径是 `core.domain.Model` → `core.compiler.ModelCompiler` → `CompiledModel` → `core.runtime.Runtime`**；旧 `Scene`/`Simulation` 仍在运行，但属于遗留容器。
+3. **`core/model` 不是新内核目录**：一半是兼容 re-export，另一半是尚未迁走的真实遗留实现；改代码前先查第 6 节。
 
-1. **两种仿真语义并存**：`signal`（字典数据沿有向边传播）与 `circuit`（节点电压法 MNA，支持反馈/双向元件），另有 `vector`（二维矢量场）。三者由 `Scene` 统一装配，见 `netlab/core/model/scene.py:172`（SignalEngine）与 `:507`（CircuitEngine）。
-2. **`Scene` 是模型，`Simulation` 是驱动器**：`Simulation` 持后台线程、锁、配置和录制环形缓冲；`NetworkContainer` 管理一个工程里的多条网络，并把属性访问转发给“当前网络”。
-3. **后端只有一个进程内单例 `SERVICE`**：FastAPI 的每个 `/api/*` 端点几乎都是对 `SERVICE` 的一行转调（`netlab/server.py:101`）。
-4. **前端是 TypeScript 源码经 esbuild 构建的静态资源**：`frontend/`（`app.ts`/`app.utils.ts`/`desktop-shim.ts` 等）由 `frontend/package.json` 的 esbuild 脚本编译为 `*.js`，再由 FastAPI 的 `/static` 挂载；前端与后端只通过 HTTP JSON 通信，不 import 任何 Python。
-
-一句话数据流：
-
-```
-frontend/app.js  ──HTTP──▶  netlab/server.py (SERVICE)  ──▶  Simulation  ──▶  Scene/Engine  ──▶  Recorder
-      ▲                                                                                              │
-      └──────────────────── GET /api/live?cursor=… ◀──────────────────────────────────────────────┘
-```
+| 我想…… | 先看 | 再看 |
+| --- | --- | --- |
+| 启动应用 | [`run.py`](../run.py) | [`server.py`](../server.py)、[`bootstrap/`](../bootstrap/) |
+| 找 HTTP 端点 | [`server.py`](../server.py) 的 `include_router` 区 | 对应 [`server_*/`](../server_project/) |
+| 找用例入口 | [`application/services/__init__.py`](../application/services/__init__.py) | 五个 `*Service` |
+| 找模型/编译 | [`core/domain/model.py`](../core/domain/model.py)、[`core/compiler/`](../core/compiler/) | [`core/compiler/compiled_model.py`](../core/compiler/compiled_model.py) |
+| 找运行/步进 | [`core/runtime/runtime.py`](../core/runtime/runtime.py) | [`core/runtime/state.py`](../core/runtime/state.py) |
+| 找数值算法 | [`core/compute/`](../core/compute/) | `circuit/`、`analysis_metrics.py` |
+| 找插件契约 | [`plugin_api/`](../plugin_api/) | [`plugins/manager.py`](../plugins/manager.py) |
+| 判断是否旧实现 | 第 6 节 shim 表 | 第 8 节历史遗留 |
 
 ---
 
-## 1. 目录地图
+## 1. 顶层目录地图
 
+### 1.1 仓库根 `NetlabHome/`
+
+| 路径 | 角色 | 备注 |
+| --- | --- | --- |
+| [`frontend/`](../../frontend/) | 浏览器前端（TypeScript 源 + esbuild 产物） | 扁平功能文件，不是 `app/api/features/shared` 分层；后端只经 HTTP JSON 通信。 |
+| [`netlab/`](../) | Python 后端主包 | 本文重点；包根含 `server.py`、`run.py`、`plotkit_bridge.py`。 |
+| [`docs/`](../../docs/) | 仓库级设计/审计文档 | `docs/architecture/FINAL_*` 是目标设计，不是现状清单。 |
+| [`tools/`](../../tools/) | 仓库级检查、压测、E2E 脚本 | 如 `check_architecture.py`、`check_docs_links.py`、`bench_*.py`。 |
+| `examples/`、`extensions/`、`library/`、`mathspec/`、`MyProject/` | 示例、扩展、库、数学规范、用户工程 | 非内核代码；引用路径时不要混入 `netlab/core`。 |
+| `NetlabExtras/` | 截图、备份、scratch、私有资料 | 不属于产品运行时。 |
+
+### 1.2 `netlab/` 包内
+
+| 路径 | 角色 | 关键内容 |
+| --- | --- | --- |
+| [`application/`](../application/) | 应用层用例编排 | `services/__init__.py` 的 `ApplicationServices`；`services/*.py` 五个服务；`commands/`、`queries/`、`dto/`、`ports/` 目前多为骨架。 |
+| [`bootstrap/`](../bootstrap/) | 组合根/启动装配 | `create_application_services()`、`create_http_app()`、`run_desktop()`、`run_cli()`；只做装配，不放业务逻辑。 |
+| [`interfaces/`](../interfaces/) | 入站适配器 | `http/app.py`、`http/dependencies/`、`desktop/`、`cli/`；`http/routers`、`middleware`、`schemas` 基本为空骨架。 |
+| [`core/contracts/`](../core/contracts/) | 内核协议/数据类型契约 | 扁平 `model.py`、`compiler.py`、`runtime.py`、`compute.py`、`graph.py`、`solver.py`；不要放实现。 |
+| [`core/domain/`](../core/domain/) | 领域模型 | `model.py`、`blockdefs.py`、`instances.py`、`records.py`、`ports.py`、`topology.py`、`units.py`、`validation.py`。 |
+| [`core/compiler/`](../core/compiler/) | 静态编译 | `compiler.py`、`compiled_model.py`、`providers/`、`equations/`；输入 `Model`，输出 `CompiledModel`。 |
+| [`core/runtime/`](../core/runtime/) | 运行时生命周期 | `runtime.py`、`state.py`；持运行态、步进、暂停/恢复、快照，不做数值公式。 |
+| [`core/compute/`](../core/compute/) | 计算内核/后端 | `simulation.py`（旧容器）、`circuit/`、`analysis*.py`、`digital.py`、`fem.py`、`methods.py`、`statespace.py` 等。 |
+| [`core/model/`](../core/model/) | 兼容层 + 遗留模型实现 | `compiled_model.py`、`runtime.py`、`plugins.py` 等是 shim；`project.py`、`scene.py`、`networks.py`、`graph.py` 等仍是真的。 |
+| [`core/common/`](../core/common/) | 纯工具 | `canonical.py`、`clock.py`、`fastcopy.py`、`fields.py`、`limits.py`、`profiling.py`。 |
+| [`core/compatibility/`](../core/compatibility/) | 旧 Scene 适配 | `scene_adapter.py` 的 `scene_initial_state(scene)`；临时桥，不是新功能落点。 |
+| [`plugins/`](../plugins/) | 插件发现、加载、生命周期 | `manager.py`、`host.py`、`registry.py`、`sandbox.py`、`api/v1`、`api/v2`；插件算法在插件包里，不在管理器。 |
+| [`plugin_api/`](../plugin_api/) | 插件公开契约 | `v1/__init__.py` 的 `PluginContext`；`v2/__init__.py` 的 `PluginContextV2` 与原生生命周期协议。 |
+| [`plugin_center/`](../plugin_center/) | 插件中心管理面 | `scanner.py`、`manifest.py`、`dependencies.py`、`permissions.py`、`configuration.py`、`diagnostics.py`、`service.py`。 |
+| [`infrastructure/`](../infrastructure/) | 基础设施适配 | `persistence/`、`filesystem/`、`cache/`、`process/`、`logging/`、`observability/`；多数仍是骨架。 |
+| [`server.py`](../server.py) | 当前 FastAPI 入口与路由装配 | `SERVICE`、`app = FastAPI(...)`、`include_router(...)`；不是业务实现层。 |
+| [`server_*/`](../server_project/) | 按领域拆分的 HTTP 路由 | `server_analysis/`、`server_blocks/`、`server_control/`、`server_extensions/`、`server_fem/`、`server_help/`、`server_networks/`、`server_plotkit/`、`server_plugin_center/`、`server_plugins/`、`server_preferences/`、`server_project/`、`server_scene/`、`server_shell/`、`server_tools/`、`server_workspace/`。 |
+| [`run.py`](../run.py) | 统一启动脚本 | `main()` 解析参数；默认 `127.0.0.1:8010`；实际用 uvicorn 启动 `netlab.server.app`。 |
+| [`desktop/`](../desktop/) | 桌面壳实现 | pywebview/WebView2；`interfaces/desktop` 只做桥接。 |
+| [`tests/`](../tests/) | 后端测试 | `test_application_services.py` 等；改内核后先跑相关测试。 |
+| [`docs/`](../docs/) | 包内文档 | 本文件、`MATH.md`、`EXTENSIBILITY_ARCHITECTURE.md`、`PLUGIN_GUIDE.md`、`PLUGIN_CENTER.md`。 |
+| [`tools/`](../tools/) | 包内工具 | `bench.py` 与浏览器/CDP 辅助脚本；和仓库根 `tools/` 不是同一目录。 |
+
+### 1.3 启动入口怎么选
+
+```text
+python -m netlab.desktop        # 桌面壳（pywebview），见 netlab/desktop/__main__.py
+python -m netlab.run            # 浏览器模式，默认 127.0.0.1:8010，见 run.py
+python -m netlab.server         # 仅模块级 ASGI 对象；生产启动实际由 run.py 持有 app
 ```
-NetlabHome/
-├─ frontend/                 # TypeScript 源 + esbuild 产物：index.html / app.ts(+app.js) / app.utils.ts(+.js) / style.css / desktop-shim.ts(+.js) / package.json / tsconfig.json
-│  ├─ index.html             # 单页骨架：各 tab-pane 容器、脚本入口
-│  ├─ app.ts / app.js        # 全部前端逻辑源码（app.ts，esbuild 编译为 app.js）：画布、面板、轮询、绘图、相图播放
-│  ├─ style.css              # 全部样式
-│  └─ desktop-shim.ts/.js    # 桌面壳（pywebview）注入的 Promise→QWebChannel 风格原生桥适配（ts 源 → js 产物）
-│
-├─ netlab/                   # Python 包（后端 + 测试 + 文档）
-│  ├─ core/                  # 内核层（本次结构整理的目标）
-│  │  ├─ compute/            # 计算：求解器、元件/节点边算法、分析、参数模式、功率电子(powerelectronics)、原理图导出(schematic_export)
-│  │  ├─ model/              # 连接与网络：Scene、图、功能块、工程文件、模板、工作区、端口契约(ports)、图纸模型(schematic)、视图配置(ui_profile)
-│  │  └─ common/             # 公共：limits（上限、错误类型、类型转换）、fastcopy（状态快拷贝）
-│  ├─ desktop/               # 桌面壳：当前入口是 pywebview + WebView2（另有遗留 Qt 文件）
-│  ├─ tests/                 # pytest 测试（236 个顶层 test_*.py 文件；含 evals/、benchmarks/ 共 246 个）
-│  ├─ docs/                  # 公开文档（本导读/架构/数学/扩展指南等）；内部台账见 NetlabExtras/Private-Docs/netlab/docs/
-│  ├─ server.py              # FastAPI 应用装配与 include_router；/api 端点分散在 server_shell/、server_analysis/、server_scene/ 等子模块
-│  ├─ run.py                 # 一键启动：uvicorn + 自动开浏览器
-│  ├─ plotkit_bridge.py      # 把 PlotKit 作为子应用挂到 /plotkit（可选依赖）
-│  └─ （无 shim）             # D85：33 个转发 shim 已删除，引用全部用 netlab.core.*
-│
-└─ tools/
-   └─ reorg_core.py          # 一次性结构整理脚本（历史记录，见 §6）
+
+`bootstrap.run_desktop()` 转 `interfaces.desktop.main()`，最终到 `netlab.desktop`；`bootstrap.create_http_app()` 本应转 `interfaces.http.app.create_app()`，但该桥接当前有断链（见 §8）。
+
+---
+
+## 2. 分层职责与“什么不该放这里”
+
+| 层/目录 | 职责 | 不该放这里 |
+| --- | --- | --- |
+| `frontend/` | 画布、面板、轮询、绘图、交互状态 | Python 逻辑、求解器、直接文件读写 |
+| `interfaces/` | HTTP/桌面/CLI 入站适配、参数解析、响应序列化 | 领域规则、数值算法、进程单例业务状态 |
+| `application/` | 用例编排、事务边界、调用 domain/compiler/runtime | MNA/牛顿迭代、HTTP 对象、具体存储格式 |
+| `bootstrap/` | 组合根、依赖装配、启动模式选择 | 任何算法、路由实现、全局可变业务状态 |
+| `core/contracts/` | 稳定协议与 DTO 契约 | 具体实现、全局单例、I/O |
+| `core/domain/` | 纯模型、块定义、端口、记录、校验 | 运行时状态、线程、求解器、HTTP |
+| `core/compiler/` | 静态检查、拓扑排序、方程/装配计划生成 | 时间步进、I/O、UI 状态 |
+| `core/runtime/` | 运行态、生命周期、快照、暂停/恢复 | 元件公式、分析报告格式、路由 |
+| `core/compute/` | 数值内核、电路/信号/数字/FEM 后端、分析 | HTTP、应用服务、前端 DTO |
+| `core/model/` | 兼容 re-export 与待迁移遗留实现 | **新功能**；新代码不应在此新增模块 |
+| `core/common/` | 无业务语义的纯工具 | 领域策略、配置读取、全局状态 |
+| `core/compatibility/` | 旧 `Scene` 到新运行态的适配 | 新协议、新功能、长期 API |
+| `plugins/` | 扫描、依赖、加载、启停、沙箱、RPC | 某个插件自己的算法/面板实现 |
+| `plugin_api/` | 插件可依赖的稳定 API | `PluginManager` 内部实现、宿主私有对象 |
+| `plugin_center/` | 插件管理面：清单、诊断、权限、配置 | 计算内核、运行时步进 |
+| `infrastructure/` | 文件、持久化、缓存、进程、日志适配 | 领域模型、编译/运行逻辑 |
+| `server.py` + `server_*/` | HTTP 路由与请求/响应适配 | 算法、跨请求业务状态（理想上） |
+
+### 2.1 依赖方向（目标红线）
+
+```text
+frontend ──HTTP──▶ server.py / server_* ──▶ application ──▶ core
+                         │                         │
+                         └── 遗留：SERVICE ─────────┘──▶ core/compute/simulation.py
+bootstrap ──▶ application（组合根）
+core 不得反向 import application / interfaces / server / desktop
 ```
 
-每个目录一句话职责：
+现状例外：`server.py` 仍直接持 `SERVICE`；`core/runtime/runtime.py` 仍经 `core.model.engine_registry` 取引擎；`core/model/project.py` 仍被 `ProjectService` 直接 import。迁移时先记录例外，不要假装已经分层完成。
 
-| 目录 | 职责 |
+---
+
+## 3. 核心模块地图
+
+### 3.1 `core/domain` 与 `core/compiler`
+
+| 文件 | 作用 | 关键点 |
+| --- | --- | --- |
+| [`core/domain/model.py`](../core/domain/model.py) | 静态模型 `Model` | `@dataclass(frozen=True)`；字段 `mode/integration/solve_algebraic/nodes/edges/blocks/fingerprint/source_revision`；`from_scene()` 是旧 `Scene` 入口。 |
+| [`core/domain/blockdefs.py`](../core/domain/blockdefs.py) | 块/端口定义 | `PortDef`、`BlockDef`、`BlockStore`、`validate_block_structure`；块库的**新**定义落点。 |
+| [`core/domain/instances.py`](../core/domain/instances.py) | 实例模型 | 元件/块实例及参数；与静态 `BlockDef` 分离。 |
+| [`core/compiler/compiler.py`](../core/compiler/compiler.py) | `ModelCompiler` | `compile(model, *, solver_options=None)` 深拷贝节点/边、查重、provider/方程编译，返回 `CompiledModel`。 |
+| [`core/compiler/compiled_model.py`](../core/compiler/compiled_model.py) | 编译产物 | frozen dataclass；含 `execution_payload()` 与 `create_runtime()`；不是运行态。 |
+| `core/compiler/providers/` | 编译期 provider | `base`、`circuit`、`signal`、`vector`；把领域对象转成可执行计划。 |
+| `core/compiler/equations/` | 方程编译 | `compiler.py` 的 `equation-compiler/1.0.0`；`ir/`、`assembly/`、`backend/`、`providers/`、`structural/`。 |
+
+### 3.2 `core/runtime` 与 `core/compute`
+
+| 文件/目录 | 作用 | 关键点 |
+| --- | --- | --- |
+| [`core/runtime/state.py`](../core/runtime/state.py) | `RuntimeState` | 纯数据；`from_payload()` / `to_payload()`；不持有 `Scene`。 |
+| [`core/runtime/runtime.py`](../core/runtime/runtime.py) | `Runtime` | `initialize/pause/resume/step/reset`；内部 `_scene` 实际是 `RuntimeState`（历史字段名）；用 `create_engine(...)` 取后端。 |
+| [`core/compute/simulation.py`](../core/compute/simulation.py) | 旧 `Simulation` 容器 | `default_simulation()` 工厂；持线程、锁、录制缓冲；`server.py` 的 `SERVICE` 仍在用。 |
+| [`core/compute/circuit/solver.py`](../core/compute/circuit/solver.py) | `CircuitSolver` | MNA/牛顿迭代主力；`step()`、检查点、策略回退。 |
+| `core/compute/circuit/` | 电路后端 | `elements.py`、`stamps.py`、`stamp_builder.py`、`catalog.py`、`descriptor*.py`、`ac_backend.py`、`analysis_*.py`；`nodal.py` 只是兼容入口。 |
+| [`core/compute/analysis.py`](../core/compute/analysis.py) | 分析 facade | 保留公共 API；导入 `analysis_metrics`、`analysis_transfer`、`analysis_envelopes`、`analysis_loop`；`run_with_timeout()` 在线程中跑分析。 |
+| `core/compute/analysis_metrics.py` | 指标分析实现 | 波形指标、统计量；旧文档说 `analysis.py` 一千多行是错的，实际 facade 只有 84 行。 |
+| `core/compute/nodal.py` | 兼容 re-export | 转 `circuit.stamps/elements/catalog/solver`；不要在这里加新算法。 |
+| `core/compute/` 其他 | 数字/信号/FEM/方法 | `digital.py`、`fem.py`、`methods.py`、`statespace.py`、`transfer.py`、`waveform.py`、`telemetry_quality.py` 等。 |
+
+### 3.3 `application`、`plugins`、`infrastructure`
+
+| 文件/目录 | 作用 | 关键点 |
+| --- | --- | --- |
+| [`application/services/__init__.py`](../application/services/__init__.py) | `ApplicationServices` | 组合 `ProjectService`、`SimulationService`、`PluginService`、`AnalysisService`、`ResultExportService`；方法见 §4.2。 |
+| `application/services/simulation.py` | `SimulationService` | `create(compiled)` 创建 `Runtime` 并 `initialize()`；只协调生命周期，不写数值算法。 |
+| `application/services/project.py` | `ProjectService` | 当前仍直接 import `core.model.project` 的 `load/save/validate`；迁移期兼容。 |
+| [`plugins/manager.py`](../plugins/manager.py) | `PluginManager` | `CAPABILITIES`、`scan()`、`set_enabled()`、依赖/权限校验收口；插件实现的宿主入口。 |
+| [`plugin_api/v1/__init__.py`](../plugin_api/v1/__init__.py) | v1 插件 API | `PluginContext`；`register_compute/method/element/analysis/...`；`register_engine()` 注册引擎。 |
+| [`plugin_api/v2/__init__.py`](../plugin_api/v2/__init__.py) | v2 原生生命周期 | `PluginContextV2`、`PluginCompiledModel`、`PluginRuntime`、`PluginModel`；v1 的加性扩展。 |
+| [`plugin_center/service.py`](../plugin_center/service.py) | 插件中心服务 | 扫描、manifest、依赖、权限、配置、诊断；面向管理面，不参与实时仿真。 |
+| [`infrastructure/persistence/`](../infrastructure/persistence/) | 持久化适配 | `ProjectRepository`、`SnapshotRepository`；实现仍在演进，使用前先看具体类。 |
+
+---
+
+## 4. 关键符号表
+
+### 4.1 内核与运行
+
+| 文件:符号 | 说明 |
 | --- | --- |
-| `frontend/` | 浏览器端全部 UI 与绘图逻辑；TypeScript 源码经 esbuild 构建为静态 js，无第三方运行时框架/打包器。 |
-| `netlab/` | Python 包根：服务入口、启动器、集成桥（shim 已于 D85 清空）。 |
-| `netlab/core/compute/` | 不关心“场景怎么存”的计算内核：MNA 求解、节点/边算法、分析。 |
-| `netlab/core/model/` | 关心“场景长什么样”的模型层：记录、图、功能块、工程文件、模板、工作区。 |
-| `netlab/core/common/` | 全内核共享的上限常量、错误类型与安全类型转换。 |
-| `netlab/desktop/` | 桌面壳：在后台线程起 uvicorn，用 pywebview 承载同一个 Web 前端。 |
-| `netlab/tests/` | pytest 用例，覆盖求解器、场景、工程、API、模块、前端契约等。 |
-| `netlab/docs/` | 需求与决策台账、架构、进度、导读。 |
-| `tools/` | 仓库级一次性/维护脚本。 |
+| [`application/services/__init__.py:11`](../application/services/__init__.py#L11) `ApplicationServices` | 应用用例门面；组合五个服务；不是 FastAPI 对象。 |
+| [`core/domain/model.py:25`](../core/domain/model.py#L25) `Model` | 不可变静态模型；字段见 §3.1。 |
+| [`core/domain/model.py:55`](../core/domain/model.py#L55) `Model.from_scene` | 把旧 `Scene` 转成 `Model`；迁移期桥。 |
+| [`core/domain/blockdefs.py:48`](../core/domain/blockdefs.py#L48) `PortDef` | 端口定义。 |
+| [`core/domain/blockdefs.py:97`](../core/domain/blockdefs.py#L97) `BlockDef` | 块定义；新块类型从这里开始。 |
+| [`core/domain/blockdefs.py:205`](../core/domain/blockdefs.py#L205) `BlockStore` | 块定义仓库/查询。 |
+| [`core/domain/blockdefs.py:281`](../core/domain/blockdefs.py#L281) `validate_block_structure` | 块结构校验。 |
+| [`core/compiler/compiler.py:32`](../core/compiler/compiler.py#L32) `ModelCompiler` | 编译器类；构造时准备 provider 注册表。 |
+| [`core/compiler/compiler.py:40`](../core/compiler/compiler.py#L40) `ModelCompiler.compile` | 唯一推荐编译入口；返回 `CompiledModel`。 |
+| [`core/compiler/compiled_model.py:57`](../core/compiler/compiled_model.py#L57) `CompiledModel` | 冻结编译产物；`execution_payload()` 给运行时，`create_runtime()` 建 `Runtime`。 |
+| [`core/runtime/state.py:23`](../core/runtime/state.py#L23) `RuntimeState` | 运行态纯数据；`from_payload` / `to_payload`。 |
+| [`core/runtime/runtime.py:175`](../core/runtime/runtime.py#L175) `Runtime` | 运行时门面；构造时从 `CompiledModel` 取 `RuntimeState`。 |
+| [`core/runtime/runtime.py:372`](../core/runtime/runtime.py#L372) `Runtime.initialize` | 初始化后端并进入可步进状态。 |
+| [`core/runtime/runtime.py:388`](../core/runtime/runtime.py#L388) `Runtime.pause` | 暂停。 |
+| [`core/runtime/runtime.py:393`](../core/runtime/runtime.py#L393) `Runtime.resume` | 恢复。 |
+| [`core/runtime/runtime.py:401`](../core/runtime/runtime.py#L401) `Runtime.step` | 单步；签名 `step(dt=None, *, deadline=None)`。 |
+| [`core/runtime/runtime.py:417`](../core/runtime/runtime.py#L417) `Runtime.reset` | 重置到初始状态。 |
+| [`core/compute/simulation.py:320`](../core/compute/simulation.py#L320) `Simulation` | 旧容器；`server.py` 的 `SERVICE` 仍用它，不是新内核入口。 |
+| [`core/compute/simulation.py:1129`](../core/compute/simulation.py#L1129) `default_simulation` | 旧容器工厂；A06 遗留。 |
+| [`core/compute/circuit/solver.py:133`](../core/compute/circuit/solver.py#L133) `CircuitSolver` | 电路求解器；`step()` 是主步进入口。 |
+| [`core/compute/analysis.py:44`](../core/compute/analysis.py#L44) `run_with_timeout` | 分析超时包装；分析 facade 的公共工具。 |
+| [`core/model/engine_registry.py:186`](../core/model/engine_registry.py#L186) `EngineAssembly` | 引擎装配结果/容器；旧模型目录里的真实实现。 |
+| [`core/model/engine_registry.py:252`](../core/model/engine_registry.py#L252) `assemble_engine` | 按 mode/plan 装引擎；`Runtime` 最终走到这里。 |
 
----
+### 4.2 `ApplicationServices` 用例方法
 
-## 2. 模块清单
-
-> 行数为 `wc -l` 实测。`__init__.py` 均为 1 行说明，不单列。
-
-### 2.1 计算（`netlab/core/compute/`，合计 13,224 行，27 个模块）
-
-| 模块 | 行数 | 职责 |
-| --- | ---: | --- |
-| `nodal.py` | 2739 | 节点电压法（MNA）瞬态电路求解器：元件、装配、Newton、AC/工作点。 |
-| `computes.py` | 1550 | 信号层**节点**计算方式注册表（`COMPUTE_SPECS`）与 `solver_traits()` 求解语义标签。 |
-| `circuit_modules.py` | 788 | 电路模块封装/实例化（把子电路变成可复用块）。 |
-| `methods.py` | 719 | 信号层**连接（边）**计算方式注册表（`METHOD_SPECS`）。 |
-| `simulation.py` | 745 | 固定步长仿真循环、配置、录制缓冲、后台线程。 |
-| `analysis.py` | 1089 | 分析旁路：指标、频谱、周期推荐、传递函数（支持线性网络节点方程 + 反馈环、s 域延迟 Padé、z 域显式延迟）、s 域 TF 分析、网络 Bode、相平面指标、A/B/C/D 导出、复数频响、CSV 导出。 |
-| `analysis_plugins.py` | 95 | R40 插件分析算法注册表：`AnalysisSpec`、`run_analysis()`、结果信封校验。 |
-| `complex_support.py` | 80 | 复数边界适配：`as_complex`/`as_real`/`complex_parts`/`map_complex`/`phase_degrees`；时域仍走实数。 |
-| `transistors.py` | 620 | 三极管/MOS 行为模型及其元件规格。 |
-| `digital.py` | 396 | 4 位计数器、4 位 DAC 等行为级数字/模拟接口。 |
-| `magnetics.py` | 329 | 变压器与互感线圈（双端口磁耦合）。 |
-| `powerelectronics.py` | 379 | R15 功率电子/电机：晶闸管/IGBT/JFET（Ron/Roff 分段线性）、继电器（线圈驱动触点）、直流电机（反电动势 + 机械一阶，后向欧拉）。 |
-| `schematic_export.py` | 189 | R18/R19 SchemDraw 静态原理图导出：元件映射、网格回退、打印图框与标题栏（可选依赖，缺失抛 `ComputeError`）。 |
-| `telemetry_quality.py` | 91 | 遥测质量评估：采样步长、插值误差界、FIFO 延迟界。 |
-| `safeexpr.py` | 232 | 受限算术表达式求值（不执行任意 Python）。 |
-| `accel.py` | 218 | 可选加速后端：NumPy / CuPy。 |
-| `linalg.py` | 232 | 数值内核：稳定求解、矩阵指数、连续系统离散化。 |
-| `params.py` | 211 | **`ParamSpec`**：节点/元件参数的统一定义、校验、序列化。 |
-| `statespace.py` | 194 | 连续/离散状态空间模型与离散化。 |
-| `fields.py` | 93 | 读取端字段兼容层：`value` 优先、显式键优先、歧义报错；节点/边/状态空间/块端口共用。 |
-| `transfer.py` | 825 | s 域传递函数：表达式解析、TF→可控标准型、Bode、阶跃（含峰值时间/峰值）、零极点分析。 |
-| `logic.py` | 196 | 逻辑门行为模型。 |
-| `timers.py` | 182 | 555 定时器与 LDO 行为模型。 |
-| `profiling.py` | 162 | 计时装饰器与环形采样。 |
-| `waveform.py` | 114 | 标准波形发生器（电压源/电流源/信号节点共用）。 |
-| `introspection.py` | 72 | 规格自省：把注册表条目转成前端可展示的公式/源码/参数说明。 |
-
-### 2.2 连接与网络（`netlab/core/model/`，合计 12,519 行，20 个模块）
-
-| 模块 | 行数 | 职责 |
-| --- | ---: | --- |
-| `scene.py` | 783 | **`Scene`**：把可序列化的节点/边记录装配成可运行引擎（SignalEngine/CircuitEngine/插件 mode）；`set_algebraic_solver()` 开启 R36 P2/P3 代数环求解；`SignalEngine.probes()` 暴露 `state:<node>:<index>` 状态通道；block 节点 `internal_sim` 参与实例缓存键。 |
-| `plugins.py` | 767 | 插件包管理：manifest 校验、严格 semver 依赖拓扑、动态加载/卸载、能力校验与权限闸门、启用状态、`unload/forget`、可注入引擎注册表与 `get_plugin_manager()`。 |
-| `engine_registry.py` | 436 | 插件引擎注册表：`EngineSpec`/v2 原生生命周期、`EngineRegistry` 可注入实例、无副作用注册校验、`create_engine(..., plan=, registry=)`、`engine_registry_scope()`；拒绝覆盖内置三模式。 |
-| `semver.py` | 125 | 严格语义化版本与范围解析（支持 prerelease；拒绝 `||`、`~=`、通配符等未支持语法）。 |
-| `plugin_facade.py` | 153 | 插件能力门面：能力声明校验、编译摘要只读、探针读取、参数白名单写入。 |
-| `plugin_permissions.py` | 139 | 插件权限目录与 `PermissionPolicy`：加载前拒绝未登记/未授予权限；声明式闸门，不构成文件/网络强制隔离。 |
-| `plugin_sandbox.py` | 372 | 插件辅助代码的进程级资源沙箱：Windows Job Object / POSIX rlimit 限制内存、CPU、子进程数与打开文件数；超时终止进程组，非文件/网络强制隔离。 |
-| `ui_profile.py` | 149 | R40 `netlab-ui/1`：主题令牌、布局、simple/professional 模式归一化（令牌→CSS 变量，不执行插件 HTML/CSS/JS）。 |
-| `templates.py` | 1447 | 内置模板（16 个：信号链、控制环、RC/RLC、运放、三极管……）与 `SIM_PRESETS`。 |
-| `project.py` | 1216 | `.netlab` 工程文件的构建、校验、迁移（v5→v6）、checksum、原子保存/加载、`plugins` 锁段。 |
-| `blocks.py` | 1253 | 功能块系统：`BlockDef`/`PortDef`，把网络封装成带端口的节点；`BlockRuntime` 行为/结构双路径、`compare_block_modes()`。 |
-| `blocklib.py` | 702 | 模块库文件层：模块文件读写、版本、扁平/目录布局；R25 内置块虚拟注册表与只读保护。 |
-| `builtins.py` | 566 | R25 内置只读 structural 块（opamp/comparator/dff/counter4/shift4/timer555/ldo/adc4/dac4），随代码发布、空库可打开。 |
-| `block_behavior.py` | 148 | R25 内置块的行为快速模型：opamp/comparator/dff/counter4/shift4/timer555/ldo/adc4/dac4 的纯 Python 端口时序与状态。 |
-| `extensions.py` | 651 | 应用内 Python 扩展：节点、连接函数与参数声明。 |
-| `graph.py` | 1224 | **`Network`**（有向节点/连接图）、`Node`、`Connection`、`ComputeContext`、`SolverPlan`（R36/P1 断点 + SCC）与 `_step_solved()`（R36/P2 线性 SCC / P3 阻尼 Newton）。 |
-| `workspace.py` | 554 | 工作区：工程目录、共享库、用户设置、快照。 |
-| `schematic.py` | 483 | 图纸模型数据层：引脚表（`ELEMENT_PINS`）、确定性分层自动布局（`auto_layout`）、校验（`validate_schematic`）。 |
-| `networks.py` | 1254 | **`NetworkContainer`**：多网络容器，属性访问转发到当前网络，持久化 `ui`/`plugins`。 |
-| `block_validate.py` | 248 | 模块导入前校验（阻断级/警告级 + 干跑一步）。 |
-| `ports.py` | 221 | 端口契约：器件节点引脚声明、`PortSpec`/`PinSpec`。 |
-
-### 2.3 公共（`netlab/core/common/`，合计 298 行）
-
-| 模块 | 行数 | 职责 |
-| --- | ---: | --- |
-| `limits.py` | 267 | 上限常量（节点/边/字段/字节数）、错误类型（`NetlabError` 家族）、`as_*` 安全转换。 |
-| `fastcopy.py` | 31 | 状态快拷贝工具（`copy_state`），只读路径加速。 |
-
-### 2.4 服务与外壳
-
-| 模块 | 行数 | 职责 |
-| --- | ---: | --- |
-| `netlab/server.py` | 561 | FastAPI 应用装配：静态前端、`SERVICE` 单例（`NetworkContainer`）与 PlotKit 挂载；各 `/api/*` 路由由 `server_*/` 子模块注册。 |
-| `netlab/run.py` | 121 | 启动器：解析 `--host/--port`，起 uvicorn，健康检查后开浏览器。 |
-| `netlab/plotkit_bridge.py` | 708 | 把 PlotKit 子应用挂到 `/plotkit`；探针帧同步 + `analysis:` 独立分析曲线数据集（不随 recorder t 追加）。 |
-| `netlab/desktop/__main__.py` | 22 | 桌面入口：`python -m netlab.desktop` → `webview_app.main()`。 |
-| `netlab/desktop/webview_app.py` | 430 | **当前桌面壳**：pywebview + WebView2，注入 `desktop-shim.js`。 |
-| `netlab/desktop/webview_bridge.py` | 275 | pywebview 原生桥：文件对话框、工程读写、窗口状态。 |
-| `netlab/desktop/server_host.py` | 97 | 在后台线程启动现有 uvicorn/FastAPI，选择空闲端口。 |
-| `netlab/desktop/app.py` | 87 | 遗留 Qt 入口（PySide6），当前不被 `__main__` 使用。 |
-| `netlab/desktop/bridge.py` | 288 | Qt 回退壳的 `QWebChannel` 桥（默认不加载，仅 `python -m netlab.desktop.app` 用）。 |
-| `netlab/desktop/main_window.py` | 281 | Qt 回退壳主窗口（默认不加载）。 |
-| `netlab/desktop/selftest.py` | 109 | 无人工点击的后端/前端冒烟检查。 |
-
-> 桌面壳现状：`netlab/desktop/__init__.py` 的 docstring 仍写着 PySide6/QtWebEngine，但 `__main__.py:15` 实际导入的是 `webview_app.main`（pywebview）。Qt 原生界面已于 2026-11-02 备份到分支后删除。读代码以 `webview_app.py` / `webview_bridge.py` 为准。
-
-### 2.4.1 插件 API（`netlab/plugin_api/v1/`、`v2/`）
-
-| 文件 | 行数 | 职责 |
-| --- | ---: | --- |
-| `v1/__init__.py` | 334 | 稳定插件门面：规格 dataclass、`EngineProtocol`、`PluginContext.register_*/data_path`、`RuntimeSnapshot`；插件只允许依赖此模块。 |
-| `v2/__init__.py` | 147 | 可选原生生命周期：`PluginModel.compile()` / `create_runtime()`、`PluginCompiledModel`、`PluginRuntime`；v1 保持兼容。 |
-
-### 2.4.2 插件中心（`netlab/plugin_center/`、`netlab/server_plugin_center/`）
-
-| 文件 | 行数 | 职责 |
-| --- | ---: | --- |
-| `netlab/plugin_center/scanner.py` | — | 只读扫描插件目录、manifest 校验、重复 id 检测；绝不 import 插件。 |
-| `netlab/plugin_center/dependencies.py` | — | 依赖图、拓扑顺序、缺失/版本冲突/循环检测。 |
-| `netlab/plugin_center/configuration.py` | — | JSON Schema 子集校验与 `config.json` 持久化。 |
-| `netlab/plugin_center/permissions.py` | 11 | 核心 `PermissionPolicy` 的薄适配；权限目录、声明校验、风险展示。 |
-| `netlab/plugin_center/diagnostics.py` | — | 环境检查、插件检查、日志环形缓冲。 |
-| `netlab/plugin_center/service.py` | 326 | `PluginCenterService`：聚合扫描、依赖、配置、权限、诊断与 `PluginManager` 生命周期。 |
-| `netlab/server_plugin_center/__init__.py` | 154 | `/api/plugins/center` 路由（总览/扫描/详情/加载/卸载/启停/重载/删除/配置/日志/诊断）。 |
-
-详见 [PLUGIN_CENTER.md](PLUGIN_CENTER.md)。
-
-### 2.5 前端
-
-| 文件 | 行数 | 职责 |
-| --- | ---: | --- |
-| `frontend/app.ts`（源）/ `app.js`（esbuild 产物） | 15634 / 14119 | 全部前端逻辑：API 封装、画布、面板渲染、实时轮询、图表绘制、相图播放条、CSV/A-B-C-D 导出、PlotKit 发送、块行为/结构对比、插件管理/视图设计。 |
-| `frontend/index.html` | 689 | 单页骨架：各 `tab-pane` 容器与脚本入口。 |
-| `frontend/style.css` | 2605 | 全部样式（含主题变量与插件中心布局）。 |
-| `frontend/app/plugin_center.ts` | 799 | 插件中心界面：总览、搜索筛选、列表操作、九标签详情、依赖图、配置表单、日志与诊断。 |
-| `frontend/desktop-shim.ts`（源）/ `.js`（产物） | 376 / 308 | 桌面模式下把 Promise 风格原生桥映射成 QWebChannel 风格。 |
-
----
-
-## 3. 关键符号索引
-
-### 3.1 场景与仿真
-
-| 符号 | 签名（摘） | 作用 | 位置 |
-| --- | --- | --- | --- |
-| `Scene` | `class Scene(mode: str = "signal", *, engine_registry: Any = None)` | 场景门面：节点/边记录、引擎选择、步进、探针、检查点；可注入项目级 `EngineRegistry`。 | `netlab/core/model/scene.py:767` |
-| `Scene.step` | `step(dt: float) -> dict[str, Any]` | 推进一个仿真步；先 `ensure_engine()` 再调引擎 `step`。 | `scene.py:875` |
-| `Scene.ensure_engine` | `ensure_engine() -> _Engine` | 按 `mode` 惰性创建并缓存 Signal/Circuit 引擎。 | `scene.py:792` |
-| `Scene.probes` | `probes() -> dict[str, float]` | 收集本步可录制/可绘制的标量探针。 | `scene.py:893` |
-| `Scene.capture_checkpoint` / `restore_checkpoint` | `capture_checkpoint() -> dict` / `restore_checkpoint(checkpoint) -> None` | 步失败/超时时的事务回滚。 | `scene.py:806` / `:810` |
-| `Scene.catalog` | `catalog() -> dict[str, Any]` | 给前端的元数据总表：模式、compute、method、element、限制。 | `scene.py:1931` |
-| `Scene.add_node` / `add_edge` | `add_node(...)` / `add_edge(...)` | 场景变更入口（带校验与命名）。 | `scene.py:1339` / `:1482` |
-| `SignalEngine.step` | `step(dt: float) -> None` | 调 `self.network.step(dt)`，失败时回滚各功能块内部场景。 | `scene.py:396` |
-| `CircuitEngine.step` | `step(dt: float) -> None` | 调 `self.solver.step(dt)`，再把解映射回节点 `voltage`。 | `scene.py:670` |
-| `Simulation` | `class Simulation(scene: Scene \| None = None)` | 持场景、`SimConfig`、锁、后台线程、`Recorder`。 | `netlab/core/compute/simulation.py:124` |
-| `SimConfig` | `@dataclass class SimConfig` | `fps/dt/steps_per_frame/sample_every/realtime/…` 与 MNA 容差、稀疏策略。 | `simulation.py:30` |
-| `Recorder` | `@dataclass class Recorder(capacity=RECORDER_CAPACITY)` | 环形缓冲，`push(time, probes)` / `since(cursor, limit)`。 | `simulation.py:63`（容量常量 `:26`，`RECORDER_CAPACITY=1200`） |
-| `Simulation.start` / `pause` / `toggle` / `step_once` | `start() -> None` 等 | 运行状态控制；`step_once` 供“单步”按钮。 | `simulation.py:246` / `:253` / `:257` / `:263` |
-| `Simulation._advance_locked` | `_advance_locked(dt, sample_every) -> bool` | **一步仿真的真正落点**：断点、检查点、`scene.step`、超时、`recorder.push`。 | `simulation.py:189` |
-| `Simulation.live` | `live(cursor: int, limit: int = 400) -> dict` | 返回自 `cursor` 之后的新帧（超限时均匀降采样）。 | `simulation.py:579` |
-| `Simulation.snapshot` | `snapshot() -> dict` | 给 `/api/state` 的完整状态。 | `simulation.py:571` |
-| `NetworkContainer` | `class NetworkContainer(initial: Simulation, *, name: str = "网络 1")` | 多网络容器，持 `RLock`、id→Simulation 映射、当前网络。 | `netlab/core/model/networks.py:31` |
-| `NetworkContainer.__getattr__` | `__getattr__(name: str) -> Any` | **把所有未知属性转发给当前 `Simulation`**（所以 `SERVICE.live(...)` 可用）。 | `networks.py:75` |
-| `NetworkContainer.build_project` / `load_project` | `build_project() -> dict` / `load_project(...) -> ...` | 多网络 ↔ 工程载荷的互相转换。 | `networks.py:203` / `:268` |
-
-### 3.2 计算内核
-
-| 符号 | 签名（摘） | 作用 | 位置 |
-| --- | --- | --- | --- |
-| `CircuitSolver` | `class CircuitSolver(...)` | MNA 求解器主体：索引、装配、Newton、稀疏/稠密、工作点、AC。 | `netlab/core/compute/nodal.py:1612` |
-| `CircuitSolver.step` | `step(dt: float) -> dict[str, Any]` | 推进一个瞬态步。 | `nodal.py:1798` |
-| `CircuitSolver.operating_point` | `operating_point() -> dict[str, Any]` | DC 工作点。 | `nodal.py:2269` |
-| `CircuitSolver.ac_sweep` | `ac_sweep(frequencies, *, input_source=None, probes=None)` | 小信号 AC 扫频。 | `nodal.py:2335` |
-| `CircuitElement` | `class CircuitElement` | 元件基类；子类含 `Resistor/Capacitor/Inductor/VoltageSource/…`（如 `Resistor:218`、`Capacitor:239`、`Diode:634`）。 | `nodal.py:147` |
-| `ElementSpec` | `class ElementSpec` | 元件“规格 + 构造 + 元数据”的描述对象。 | `nodal.py:973` |
-| `ELEMENT_SPECS` | `dict[str, ElementSpec]` | 元件注册表（39 种 kind）；晶体管/逻辑/定时器/数字/磁件/功率电子在文件尾部循环追加。 | `nodal.py:1010`、追加循环 `:2646-2676` |
-| `element_spec` / `create_element` | `element_spec(kind: str) -> ElementSpec` / `create_element(...)` | 按 kind 取规格、创建元件实例。 | `nodal.py:1327` / `:1334` |
-| `element_catalog` / `node_catalog` | `element_catalog() -> list[dict]` / `node_catalog() -> list[dict]` | 给前端的元件/电路节点元数据。 | `nodal.py:1490` / `:1560` |
-| `ComputeSpec` | `@dataclass class ComputeSpec` | 信号层节点算法描述：`kind/label/params/factory/inputs/…`。 | `netlab/core/compute/computes.py:43` |
-| `COMPUTE_SPECS` / `register` | `dict[str, ComputeSpec]` / `register(spec) -> ComputeSpec` | 节点算法注册表（22 种 kind）与注册函数（重复 kind 直接报错）。 | `computes.py:63` / `:128` |
-| `compute_catalog` | `compute_catalog() -> list[dict]` | 把注册表导出给前端。 | `computes.py:1504` |
-| `fields.*` | `resolve_field(...) -> str` / `read_numeric(...) -> float` / `read_node_numeric(node, requested=None) -> float` / `resolve_output(requested=None) -> str` | 读取端字段兼容层：显式键优先，否则数值型 `value`→`voltage`→唯一数值键；歧义/无匹配报中文错误并列出可用键。 | `netlab/core/compute/fields.py:36/70/88/97` |
-| `ParamSpec` | `@dataclass(frozen=True) class ParamSpec` | 参数模式：`type/default/unit/min/max/choices/…` + `coerce()`。 | `netlab/core/compute/params.py:31` |
-| `analysis.*` | `analyze_metrics / spectrum / recommend_period / transfer_function / tf_analysis / phase_metrics / export_csv` | 分析旁路函数族；`tf_analysis` 支持表达式/系数/零极点/场景节点/线性网络总传函（输入/输出节点）五种输入；`phase_metrics` 输出轨迹长度、包围面积、极值/终值/超调。 | `netlab/core/compute/analysis.py:85/200/266/404/649/148/991` |
-| `TransferFunction` | `@dataclass class TransferFunction(num, den)` | s 域有理式：零极点、稳定性、TF→可控标准型、求值、频响、表达式输出。 | `netlab/core/compute/transfer.py:310` |
-| `parse_expression` / `from_params` | `parse_expression(text: str) -> TransferFunction` / `from_params(params) -> TransferFunction` | 解析 `s` 表达式（隐式乘法/整数幂/负指数）；按 `form=expr|coeff|zpk` 构造。 | `transfer.py:530` / `:548` |
-| `analyze` | `analyze(tf, dt=None, duration=None, method="zoh", points=240) -> dict` | 一次给出 Bode、阶跃、零极点、DC 增益与稳定性。 | `transfer.py:788` |
-| `METHOD_SPECS` / `register` / `method_catalog` | `dict[str, MethodSpec]` / `register(spec)` / `method_catalog() -> list[dict]` | 数值方法注册表（12 种 kind）与导出。 | `netlab/core/compute/methods.py:41/44/695` |
-
-### 3.3 模型与工程
-
-| 符号 | 签名（摘） | 作用 | 位置 |
-| --- | --- | --- | --- |
-| `Node` / `Connection` / `Network` | `class Node` / `class Connection` / `class Network(*, auto_delay=False, solve_algebraic=False)` | 信号层图模型；`Network.step(dt)` 默认拓扑推进，`solve_algebraic=True` 时走 `_step_solved()` 解 SCC；`solver_plan()` 返回 R36/P1 的断点 + SCC 执行计划。 | `netlab/core/model/graph.py:162` / `:289` / `:360` |
-| `ComputeContext` / `NodeData` | `class ComputeContext` / `NodeData` | 计算 handler 的输入上下文与节点数据别名。 | `graph.py:147` / `:35` |
-| `PortDef` | `class PortDef` | 功能块端口定义（名称/方向）。 | `netlab/core/model/blocks.py:80` |
-| `BlockDef` | `@dataclass class BlockDef(id, name, mode, description, nodes, edges, ports, …)` | 功能块定义；`model` 取 `behavioral/structural`。 | `blocks.py:129` |
-| `blocklib.*` | `read_block_file / validate_block_structure / render_block_file / blocks_root / …` | 模块库文件层；**仓库中没有 `BlockLibrary` 类**，库能力由这些函数 + `BlockDef` 承担。 | `netlab/core/model/blocklib.py:127/104/72/147` |
-| `compute_checksum` | `compute_checksum(payload: dict) -> str` | 去掉 `checksum` 字段后规范化 JSON 的 SHA-256。 | `netlab/core/model/project.py:86` |
-| `verify_checksum` | `verify_checksum(payload) -> bool` | 兼容新旧两种规范化方式的校验。 | `project.py:96` |
-| `load_project` / `save_project` | `load_project(path, …)` / `save_project(path, payload, …)` | 工程加载（含迁移）与原子保存。 | `project.py:910` / `:965` |
-| `atomic_write` | `atomic_write(path, payload) -> Path` | 写临时文件后替换，旧文件备份为 `.bak`。 | `project.py:874` |
-| `build_project` / `validate_project` / `migrate_project` | `build_project(...)` / `validate_project(project, …)` / `migrate_project(payload)` | 工程构建、校验、版本迁移。 | `project.py:121` / `:682` / `:503` |
-| `TEMPLATES` / `build_template` | `dict[str, dict]` / `build_template(name) -> dict` | 模板表（16 个）与实例化。 | `netlab/core/model/templates.py:1307` / `:1440` |
-
-### 3.4 服务与集成
-
-| 符号 | 签名（摘） | 作用 | 位置 |
-| --- | --- | --- | --- |
-| `SERVICE` | `SERVICE: NetworkContainer = NetworkContainer(default_simulation(), name="网络 1")` | **进程内唯一仿真服务单例**，所有端点围绕它。 | `netlab/server.py:101` |
-| `app` | `FastAPI(title="Netlab 拓扑网络仿真", …)` | 应用对象；`/static` 挂载前端，lifespan 起停线程。 | `server.py:127` 起（`/static` 在 `:133`） |
-| `/api` 端点组织 | 见 §3.4.1 | 端点按“元数据 / 控制 / 节点 / 连接 / 模板与场景 / 工程 / 多网络 / 工作区 / 分析 / 模块 / 扩展”分段。 | `server.py:241` 起的分段注释 |
-| `plotkit_bridge.mount` | `mount(app, service=None) -> bool` | 挂载 `/plotkit` 子应用并起同步线程；缺依赖返回 `False`。 | `netlab/plotkit_bridge.py:669`（`MOUNT_PATH="/plotkit"` `:22`） |
-| `plotkit_bridge.build_figure` | `build_figure(service) -> Any` | 用服务探针构造 PlotKit figure。 | `plotkit_bridge.py:348` |
-| `run.main` | `main()` | uvicorn 启动 + 浏览器打开。 | `netlab/run.py`（`parse_args` / 入口） |
-| `desktop.webview_app.main` | `main()` | 桌面壳入口。 | `netlab/desktop/webview_app.py`（由 `__main__.py:15` 调用） |
-
-#### 3.4.1 `/api` 端点分组（`netlab/server.py`）
-
-| 分组 | 代表端点 | 行 |
-| --- | --- | --- |
-| 页面与元数据 | `GET /`、`/api/catalog`、`/api/state`、`/api/live`、`/api/health` | `445/642/747/752/929` |
-| 仿真控制 | `POST /api/control`、`POST /api/solve-window`、`GET /api/operating-point`、`GET /api/ac-sweep`、`POST /api/mode` | `955/978/986/994/1028` |
-| 节点 | `POST /api/nodes`、`DELETE /api/nodes/{id}`、`POST /api/positions` | `1041/1069/1131` |
-| 连接 | `POST /api/edges`、`DELETE /api/edges/{id}` | `1078/1125` |
-| 模板与场景 | `GET /api/templates`、`POST /api/templates/{name}`、`GET/POST /api/scene…` | `1139/1144/1152/1166` |
-| 工程文件 | `GET /api/project`、`POST /api/project/{export,validate,retry,import}` | `1261/1266/1271/1360/1386` |
-| 多网络 | `GET/POST /api/networks`、`…/activate`、`…/run-all`、`…/pause-all` | `1404/1414/1430/1441/1446` |
-| 工作区 | `GET /api/workspace`、`…/create|save|open|snapshots|snapshot|restore` | `1493…1602` |
-| 分析 | `GET /api/analysis/{metrics,spectrum,period,math,transfer}`、`POST /api/analysis/export` | `1703/1716/1725/1734/1739/1813` |
-| 图纸 / 性能 | `GET/POST /api/schematic/layout`、`GET /api/schematic/validate`、`GET /api/profile` | `1830/1835/1847/1852` |
-| 导出 / 帮助 | `GET /api/export/schematic`、`GET /api/help/search`、`GET /api/help/doc` | `1157/462/608` |
-| 功能块 | `GET /api/blocks`、`…/validate`、`…/{id}/open-internal`、`…/save-copy`、`…/references` | `1883/1901/1944/2007/2029` |
-| 扩展 / 文档 | 应用内 Python 扩展、应用内文档中心 | `2312` 起、`2280` 起 |
-
----
-
-## 4. 调用链：从“用户点运行”到“曲线出现在前端”
-
-以信号/电路网络为例。
-
-| # | 发生处 | 代码 | 做了什么 |
-| ---: | --- | --- | --- |
-| 1 | 浏览器 | `frontend/app.ts:13314` `ui.runBtn.addEventListener('click', () => void control('toggle'))` | 运行按钮触发 `control('toggle')`。 |
-| 2 | 浏览器 | `app.ts:10612` `control()` → `:10594` `networkControl()` | 组装 `{action:'toggle'}`，`jsonRequest('/api/control', 'POST', …)`（`jsonRequest` 定义见 `:1059`）。 |
-| 3 | HTTP | `POST /api/control` | 请求进入 FastAPI。 |
-| 4 | `server.py:955` `control()` | `SERVICE.toggle()` | 降级只读时拒绝；否则按 action 调 `start/pause/toggle/step_once/zero_time/reset`。返回 `{"sim": SERVICE.info()}`。 |
-| 5 | `networks.py:77` `__getattr__` | 属性转发到当前 `Simulation` | `NetworkContainer` 把 `toggle` 转给当前网络。 |
-| 6 | `simulation.py:370` `toggle()` | 置 `running` | 后台 `_loop()`（`:274`）开始按 `fps` 循环。 |
-| 7 | `simulation.py:302` `_advance_locked()` | 断点 → `capture_checkpoint` → `scene.step(step_dt)` | 真正推进一个仿真步；异常/超时会 `restore_checkpoint` 并暂停。 |
-| 8 | `scene.py:987` `Scene.step()` | `ensure_engine().step(dt)` | 选择并调用引擎。 |
-| 9 | 引擎 | `SignalEngine.step`（`scene.py:418`）→ `Network.step`（`graph.py:699`）；或 `CircuitEngine.step`（`scene.py:765`）→ `CircuitSolver.step`（`nodal.py:1798`） | 完成本步计算。 |
-| 10 | `simulation.py` `_advance_locked` | `self.recorder.push(self.time, self.scene.probes())` | 把 `{seq, t, v}` 推入环形缓冲（`Recorder.push` `:110`）。 |
-| 11 | 浏览器轮询 | `app.ts:10551` `pollLoop()` → `:10473` `pollLive()` | 运行中每 110ms、空闲每 500ms 轮询；`GET /api/live?cursor=…&limit=600`（`:10482`）。 |
-| 12 | `server.py:752` `live()` | `SERVICE.live(cursor, limit)` → `Simulation.live`（`simulation.py:715`）→ `Recorder.since`（`:135`） | 返回游标之后的新帧。 |
-| 13 | 浏览器 | `pollLive` 内 `ingestFrame(frame)`（`app.ts:1338`）→ `scheduleChartDraw()`（`:4552`） | 追加到 `state.frames`，安排重绘。 |
-| 14 | 浏览器 | `app.ts:9718` `drawChart()` | 在 `#chart` canvas 上绘制曲线（`index.html` 的 `tab-chart`）。 |
-
-> 单步按钮走同一条链，只是 action 换成 `'step'`，`server.py` 调 `SERVICE.step_once()`；`step`/`reset` 后前端会立即补一次 `pollLive()`（`app.ts:10608`）。
-
----
-
-## 5. 依赖规则
-
-### 5.1 现状：`compute` 与 `model` 是**双向**依赖
-
-任务里问“compute 可被 model 用、model 可被 compute 用？”——**以实际 import 为准，答案是两边都在用，包级存在环**：
-
-| 方向 | 证据（模块级 import） |
+| 方法（行） | 实际去向 |
 | --- | --- |
-| `compute → model` | `core/compute/simulation.py:25` `from ..model.scene import Scene`；`computes.py:16` `from ..model.graph import ComputeContext, NodeData`；`computes.py:36` `from ..model.ports import PortSpec`；`circuit_modules.py:27` `from ..model.blocks import … BlockDef, PortDef` |
-| `model → compute` | `core/model/scene.py:18` `from ..compute.computes import …`；`blocks.py:43/44` 引 `fields/methods`；`extensions.py:47/52/53` 引 `COMPUTE_SPECS/METHOD_SPECS/ParamSpec`；`graph.py:25` `from ..compute.profiling import timed`；`networks.py:27` `from ..compute.simulation import Simulation`；`project.py:28` 同 |
-| `compute/model → common` | 几乎每个模块都 `from ..common.limits import …`（如 `computes.py:15`、`scene.py:20`） |
+| `CreateProject` (22)、`LoadProject` (25)、`SaveProject` (28) | `ProjectService`；当前底层仍是 `core.model.project`。 |
+| `CompileModel` (31) | 每次 `from ...core.compiler.compiler import ModelCompiler`，调用 `ModelCompiler().compile(...)`。 |
+| `CreateSimulation` (36) | `SimulationService.create(compiled)` → `Runtime(compiled)` + `initialize()`。 |
+| `StepSimulation` (39)、`PauseSimulation` (42)、`ResetSimulation` (45) | 转 `Runtime.step/pause/reset`。 |
+| `SaveRuntimeSnapshot` (48)、`RestoreRuntimeSnapshot` (51) | `SimulationService` 的快照保存/恢复。 |
+| `InstallPlugin` (54)、`EnablePlugin` (57)、`DisablePlugin` (60)、`UnloadPlugin` (63) | `PluginService` → `PluginManager`。 |
+| `RunAnalysis` (66) | `AnalysisService`；分析实现仍在 `core.compute.analysis*`。 |
+| `ExportResults` (69) | `ResultExportService`。 |
 
-**结论**：不存在“compute 是底层、model 是上层”的干净分层；两者互相引用。为避免导入期的硬环，代码里大量使用**函数内延迟 import**：
+### 4.3 插件符号
 
-- `core/compute/analysis.py:1047` `from ..model.project import atomic_write`
-- `core/compute/nodal.py:1455` `from ..model.ports import pins_for_device`
-- `core/compute/circuit_modules.py:521` `from ..model.blocklib import validate_block_structure`
-- `core/model/scene.py:1231` `from ..compute.circuit_modules import DEVICE_KINDS, pin_names`
-- `core/model/blocks.py:780` `from ..compute.circuit_modules import encapsulate_circuit`
-
-新代码请沿用这个约定：**模块顶部只 import 同层/更底层；反向依赖放到函数内**，不要扩大包级环。
-
-### 5.2 禁止事项（已核对）
-
-1. **`core` 不得 import `server` / `desktop`**：对 `netlab/core/**.py` 做正则检索，无任何 `server`/`desktop` 导入（见 §8 证据）。内核必须能脱离 FastAPI/桌面壳单独测试。
-2. **PlotKit 是单向依赖 `netlab → plotkit`**：`netlab/plotkit_bridge.py:265` `from plotkit.server.app import create_app`；反向在 `PlotKit/` 中检索不到 `import netlab`。不要把 Netlab 的类型塞进 PlotKit。
-3. **前端不得直接 import Python**：`frontend/` 是静态资源（TypeScript 源码经 esbuild 构建），只通过 `fetch`/XHR 访问 `/api/*`；后端也不“import 前端”，只用 `FileResponse`/`StaticFiles` 提供文件（`server.py:96`、`:342`）。
-4. **渲染线程边界**：仿真线程只写 `Recorder`；HTTP 线程只读 `Recorder`；共享状态一律走 `Simulation.lock` / `NetworkContainer.lock`。新增端点不要在无锁情况下直接改 `Scene`。
-
----
-
-## 6. 结构整理历史（D79 → D85）
-
-### 6.1 两次整理
-
-1. **D79（2026-11-02）**：`tools/reorg_core.py` 把旧模块按“计算 / 模型 / 公共”分桶搬进 `netlab/core/{compute,model,common}/`，并在包根生成 33 个转发 shim（`from .core.<bucket>.<name> import *` + `__getattr__`），以保证历史 import 不炸。
-2. **D85（2026-11-02）**：包根 33 个 1KB shim 让 `netlab/` 看起来“一片混乱”（用户原话），因此**全部删除**，并把仓库内所有引用改写为规范路径：
-   - `from .scene import X` → `from .core.model.scene import X`
-   - `from netlab.graph import X` → `from netlab.core.model.graph import X`
-   - `from netlab import accel` → `from netlab.core.compute import accel`
-   - `desktop/*.py`：`from ..project import X` → `from ..core.model.project import X`
-
-### 6.2 现在的规则
-
-- 包根只允许：`__init__.py`、`server.py`、`run.py`、`plotkit_bridge.py`、`vscode_bridge.py`、`cache_guard.py`，以及 `core/`、`desktop/`、`tests/`、`docs/`、`tools/` 目录。PlotKit 是外部依赖（`plotkit>=0.3,<0.4`），不再有 `_vendor/`。
-- 新增模块请放进 `core/compute`、`core/model` 或 `core/common`；不要再在包根加文件。
-- 回归护栏：`netlab/tests/test_structure_layout.py` 会断言「包根没有多余 .py」与「全仓库没有引用已删旧路径」。
-
----
-
-## 7. 扩展指南
-
-### 7.1 新增一个电路元件（MNA）
-
-| 步骤 | 文件 | 要点 |
-| --- | --- | --- |
-| 1. 写元件类 | `netlab/core/compute/nodal.py` | 继承 `CircuitElement`（`nodal.py:147`），实现装配/状态钩子；可参考 `Resistor`（`:218`）、`Capacitor`（`:239`）、`Diode`（`:634`）。 |
-| 2. 注册规格 | `netlab/core/compute/nodal.py` | 在 `ELEMENT_SPECS`（`:1010`）加 `ElementSpec`（`:973`）：`kind/label/params/cls/formula/notes`。批量器件可仿照文件尾部 `:2646-2676` 从 `transistors/logic/timers/digital/magnetics/powerelectronics` 合并。 |
-| 3. 引脚（若需要） | `netlab/core/model/ports.py` | 在引脚表里声明该 kind 的引脚，`schematic`/前端才能连线。 |
-| 4. 前端图标/表单 | `frontend/app.ts` + `frontend/style.css`（构建产物 `app.js`） | 元件目录由 `/api/catalog` 的 `elements` 字段下发（`server.py:642` → `Scene.catalog` `scene.py:2054` → `element_catalog` `nodal.py:1490`）；前端按 kind 渲染。 |
-| 5. 测试 | `netlab/tests/` | 参考 `test_device_nodes.py`、`test_circuit_modules.py`、`test_circuit_semantics.py`。 |
-
-### 7.2 新增一个信号节点（signal 层算法）
-
-| 步骤 | 文件 | 要点 |
-| --- | --- | --- |
-| 1. 实现 handler 工厂 | `netlab/core/compute/computes.py` | 写 `_xxx_factory(params) -> Handler`，参考 `_gain_factory`（`:233`）、`_integrate_factory`（`:321`）。 |
-| 2. 注册 | 同文件 | `register(ComputeSpec(kind=..., label=..., params=(ParamSpec(...),), factory=..., inputs=(...)))`；`COMPUTE_SPECS` 在 `:63`，`register` 在 `:128`。kind 重复会 `RuntimeError`。 |
-| 3. 参数声明 | `netlab/core/compute/params.py` | 用 `ParamSpec`（`:31`）声明类型、范围、单位、下拉项；前后端共用。 |
-| 4. 前端菜单 | `frontend/app.ts`（构建产物 `app.js`） | “添加节点”菜单来自 `/api/catalog` 的 `computes`（`compute_catalog` `computes.py:1504`）；按 `group/label` 渲染即可，一般无需改后端。 |
-
-> 连接（边）算法同理，但注册表在 `netlab/core/compute/methods.py`（`METHOD_SPECS` / `method_catalog` `:41` / `:695`）。
-
-### 7.3 新增一个模板
-
-| 步骤 | 文件 | 要点 |
-| --- | --- | --- |
-| 1. 写模板函数 | `netlab/core/model/templates.py` | 返回 `{"nodes": [...], "edges": [...], "sim": {...}}`，参考 `rc_step()`（`:318`）、`rlc_series()`（`:361`）。 |
-| 2. 登记 | 同文件 `TEMPLATES` | 在 `TEMPLATES`（`:1307`）加条目（名称、描述、mode、`build`）。 |
-| 3. 目录/实例化 | 同文件 | `template_catalog()`（`:1427`）与 `build_template()`（`:1440`）自动生效；`/api/templates` 直接读它。 |
-
-### 7.4 新增一个分析接口
-
-| 步骤 | 文件 | 要点 |
-| --- | --- | --- |
-| 1. 纯计算函数 | `netlab/core/compute/analysis.py` | 入参用 `sim`/帧序列，返回可 JSON 化结构；参考 `analyze_metrics`（`:85`）、`spectrum`（`:200`）、`transfer_function`（`:404`）。 |
-| 2. 路由 | `netlab/server.py` | 在“分析”分段（`:1703` 起）加 `@app.get("/api/analysis/<name>")`，从 `SERVICE` 取当前网络并调用。 |
-| 3. 前端面板 | `frontend/app.ts`（构建产物 `app.js`） | 分析面板渲染在 `renderAnalysisPanel()`（`:12541`）；`index.html:298` 是 `tab-analysis` 容器。 |
-
-### 7.5 新增一个前端面板
-
-| 步骤 | 文件 | 要点 |
-| --- | --- | --- |
-| 1. 容器 | `frontend/index.html` | 加一个 `<div id="tab-xxx" class="tab-pane">`（现有 pane 见 `:124-298`）。 |
-| 2. 渲染 | `frontend/app.ts`（构建产物 `app.js`） | 写 `renderXxx()`，在 tab 切换/sync 流程里调用；参考 `renderAnalysisPanel()`（`:12541`）。 |
-| 3. 样式 | `frontend/style.css` | 加面板样式；优先复用现有 CSS 变量/类。 |
-| 4. 数据 | 已有 `/api/*` 或新增端点 | 前端只通过 `api()` / `jsonRequest()` 访问后端，不 import Python。 |
-
----
-
-## 8. 核对过的关键位置清单
-
-| 结论 | 证据（文件:行） |
+| 文件:符号 | 说明 |
 | --- | --- |
-| 前端资源在仓库级 `frontend/`，非 `netlab/frontend` | `netlab/server.py:87-99`（`_resolve_frontend_dir` 指向 `parents[1]/"frontend"`，回退 `static`）；目录实测只有 `NetlabHome/frontend/` |
-| 前端静态资源（TS 经 esbuild 构建） | `frontend/` 含 `app.ts`/`app.utils.ts`/`desktop-shim.ts` 源与 esbuild 产物；`server.py:133` `app.mount("/static", StaticFiles(...))` |
-| `Scene` 类与 `step` | `netlab/core/model/scene.py:862`、`:987` |
-| `Simulation` / `Recorder` / `SimConfig` | `netlab/core/compute/simulation.py:236` / `:73` / `:40` |
-| 一步仿真的落点 | `simulation.py:302` `_advance_locked`；录制 `:110` `Recorder.push` |
-| `NetworkContainer` 属性转发 | `netlab/core/model/networks.py:77` `__getattr__` |
-| `CircuitSolver` 与元件注册表 | `netlab/core/compute/nodal.py:1612`、`:1010` `ELEMENT_SPECS`、`:1327` `element_spec` |
-| `ComputeSpec` / `COMPUTE_SPECS` / `register` | `netlab/core/compute/computes.py:43` / `:63` / `:128` |
-| `ParamSpec` | `netlab/core/compute/params.py:31` |
-| `BlockDef`（无 `BlockLibrary` 类） | `netlab/core/model/blocks.py:129`；全仓检索 `class .*Library` 无结果 |
-| 工程 checksum / load / save | `netlab/core/model/project.py:86` / `:96` / `:910` / `:965` / `:874` |
-| `SERVICE` 单例与 `/api` 组织 | `netlab/server.py:101`；分组注释 `:241/444/954/1040/1077/1138/1222/1391/1451/2239/2257/2293/2304/2383` |
-| `/api/live` 与 `/api/control` | `server.py:752` / `:955` |
-| `plotkit_bridge.mount` 与挂载点 | `netlab/plotkit_bridge.py:669`、`:22`（`MOUNT_PATH="/plotkit"`） |
-| compute↔model 双向依赖 | 见 §5.1 的 import 行号 |
-| 函数内延迟 import 的环规避 | `analysis.py:1047`、`nodal.py:1455`、`circuit_modules.py:521`、`scene.py:1231`、`blocks.py:780` |
-| core 不 import server/desktop | 对 `netlab/core/**.py` 检索 `(import|from).*(server|desktop)` 无命中 |
-| PlotKit 无反向依赖 | 对 `PlotKit/**.py` 检索 `import netlab|from netlab` 无命中 |
-| shim 历史与现状 | D79 曾生成 33 个包根 shim，**D85 已全部删除**（现存 0）；规范路径见 §6.1。`tools/reorg_core.py` 仍保留模板 |
-| `tools/reorg_core.py` 的分桶与重写 | `tools/reorg_core.py:13-30`（集合）、`:32-43`（SHIM 模板）、`:45-70`（`rewrite`） |
-| 前端点运行入口 | `frontend/app.ts:13314`（按钮）、`:10612`（`control`）、`:10594`（`networkControl`）、`:1059`（`jsonRequest` 定义） |
-| 前端轮询与重绘 | `frontend/app.ts:10551`（`pollLoop`）、`:10473`（`pollLive`）、`:10482`（GET）、`:1338`（`ingestFrame`）、`:9718`（`drawChart`） |
+| [`plugins/manager.py:93`](../plugins/manager.py#L93) `CAPABILITIES` | 能力名单：compute/method/element/analysis/data_io/panel/template/engine/visual/domain/component/port_type/equation_provider/solver。 |
+| [`plugins/manager.py:259`](../plugins/manager.py#L259) `PluginManager` | 插件生命周期管理器；`scan()`、`set_enabled()`、依赖/权限校验。 |
+| [`plugins/manager.py:391`](../plugins/manager.py#L391) `PluginManager.scan` | 扫描插件目录；`load=True` 时同时加载。 |
+| [`plugins/manager.py:816`](../plugins/manager.py#L816) `PluginManager.set_enabled` | 启停单个插件；失败时返回问题而不是静默。 |
+| [`plugin_api/v1/__init__.py:240`](../plugin_api/v1/__init__.py#L240) `PluginContext` | v1 插件上下文；注册能力的主入口。 |
+| [`plugin_api/v1/__init__.py:308`](../plugin_api/v1/__init__.py#L308) `PluginContext.register_engine` | 注册引擎；v1 插件常用。 |
+| [`plugin_api/v2/__init__.py:149`](../plugin_api/v2/__init__.py#L149) `PluginCompiledModel` | v2 协议；插件自己的编译产物。 |
+| [`plugin_api/v2/__init__.py:156`](../plugin_api/v2/__init__.py#L156) `PluginRuntime` | v2 原生运行时协议：`step/stats/reset/zero_time/probes/snapshot/restore/dispose`。 |
+| [`plugin_api/v2/__init__.py:172`](../plugin_api/v2/__init__.py#L172) `PluginContextV2` | 继承 v1；新增 `register_domain/component/port_type/equation_provider/solver`。 |
+| [`plugin_api/v2/__init__.py:197`](../plugin_api/v2/__init__.py#L197) `PluginModel` | v2 插件模型协议：`compile()` / `create_runtime()`。 |
 
 ---
 
-### 附：给新人的建议阅读顺序
+## 5. 三条调用链
 
-1. `netlab/core/model/scene.py` 的 `Scene`（先看 `step` / `ensure_engine` / `probes`）。
-2. `netlab/core/compute/simulation.py` 的 `Simulation`（`_loop` / `_advance_locked` / `live`）。
-3. `netlab/server.py` 的端点分段（先读 `/api/catalog`、`/api/state`、`/api/live`、`/api/control`）。
-4. `frontend/app.ts` 的 `pollLive` / `drawChart`（只读这两段即可理解前端主线）。
-5. 按任务再深入 `nodal.py`（电路）或 `computes.py`（信号）。
+### 5.1 HTTP 请求链（当前生产路径）
+
+| 步骤 | 位置 | 发生什么 |
+| --- | --- | --- |
+| 1 | [`run.py:156`](../run.py#L156) | `from netlab.server import app`。 |
+| 2 | [`run.py:159`](../run.py#L159) | `uvicorn.run(app, host=args.host, port=args.port, ...)`。 |
+| 3 | [`server.py:127`](../server.py#L127) | 创建 `app = FastAPI(...)`；`lifespan` 在 `:91`。 |
+| 4 | [`server.py:82`](../server.py#L82) | 进程内 `SERVICE: NetworkContainer = default_simulation()`；这是遗留容器。 |
+| 5 | [`server.py:206`](../server.py#L206) 起 | `server_project.init(...)`、`include_router(...)` 装配各 `server_*` 路由。 |
+| 6 | `server_<domain>/routes.py` | 路由函数解析请求，直接调用 `SERVICE`/`FEM` 的具体方法；尚未统一走 `ApplicationServices`。 |
+| 7 | `core/compute/simulation.py` | `SERVICE` 最终操作旧 `Simulation`，不是 `core.runtime.Runtime`。 |
+
+新路径（已存在但未接管全部 HTTP）：`interfaces/http/dependencies.get_services()` → `bootstrap.create_application_services()` → `ApplicationServices` → `SimulationService.create()` → `Runtime`。`interfaces/http/app.py` 本应桥接 `server.get_app`，但该函数不存在，详见 §8。
+
+### 5.2 编译链
+
+| 步骤 | 位置 | 发生什么 |
+| --- | --- | --- |
+| 1 | [`core/domain/model.py:55`](../core/domain/model.py#L55) | `Model.from_scene(scene)` 把旧场景收成静态 `Model`。 |
+| 2 | [`application/services/__init__.py:31`](../application/services/__init__.py#L31) | `ApplicationServices.CompileModel` 导入 `ModelCompiler` 并调用。 |
+| 3 | [`core/compiler/compiler.py:40`](../core/compiler/compiler.py#L40) | `compile()`：`model.to_payload()`、深拷贝 nodes/edges、重复 id 诊断、provider/方程编译。 |
+| 4 | [`core/compiler/compiled_model.py:57`](../core/compiler/compiled_model.py#L57) | 返回 `CompiledModel`，内含 `execution_payload()`、`equation_program`、`assembly_plan`。 |
+| 5 | [`core/compiler/compiled_model.py:127`](../core/compiler/compiled_model.py#L127) | `create_runtime()` 可建 `Runtime`；`Runtime(compiled)` 也走同一路径。 |
+
+要点：`CompiledModel` 不可变，不能把运行中波形/探针写回；运行态只在 `RuntimeState`/`Runtime`。
+
+### 5.3 运行链
+
+| 步骤 | 位置 | 发生什么 |
+| --- | --- | --- |
+| 1 | [`application/services/__init__.py:36`](../application/services/__init__.py#L36) | `CreateSimulation` 调 `SimulationService.create`。 |
+| 2 | [`application/services/simulation.py:13`](../application/services/simulation.py#L13) | `create(compiled)`：`Runtime(compiled)`（`:18`），随后 `runtime.initialize()`（`:19`），存入 `_runtimes`。 |
+| 3 | [`core/runtime/runtime.py:178`](../core/runtime/runtime.py#L178) | `Runtime.__init__`：`RuntimeState.from_payload(compiled.execution_payload())`（`:197`）。 |
+| 4 | [`core/runtime/runtime.py:219`](../core/runtime/runtime.py#L219) | `create_engine(compiled.mode, self._scene, plan=compiled)`，进入 `core/model/engine_registry.py`。 |
+| 5 | [`core/model/engine_registry.py:252`](../core/model/engine_registry.py#L252) | `assemble_engine(...)` 组装 `EngineAssembly`；电路模式最终到 `CircuitSolver`。 |
+| 6 | [`core/runtime/runtime.py:401`](../core/runtime/runtime.py#L401) | `step(dt=None, *, deadline=None)` 推进一步；`pause` :388、`resume` :393、`reset` :417。 |
+| 7 | [`core/compute/circuit/solver.py:133`](../core/compute/circuit/solver.py#L133) | `CircuitSolver.step()` 执行数值步进；`Simulation.step_once()` 是旧容器对应入口。 |
+
+快照链：`ApplicationServices.SaveRuntimeSnapshot`（:48）→ `SimulationService.save_snapshot()`；恢复对应 `RestoreRuntimeSnapshot`（:51）。旧 `Simulation.snapshot()` 在 `core/compute/simulation.py:1083`，`Runtime.snapshot()` 在 `core/runtime/runtime.py` 内，两者不要混用。
+
+---
+
+## 6. 兼容 shim 清单（改代码前必看）
+
+`core/model` 下这些文件不是实现，只是 re-export/警告转调：
+
+| shim 文件 | 真正实现 |
+| --- | --- |
+| `core/model/compiled_model.py` | `core/compiler/compiled_model.py`；`compile_model()` 仅 warning 后委托 `ModelCompiler`。 |
+| `core/model/runtime.py` | `core/runtime/runtime.py`。 |
+| `core/model/plugins.py` | `netlab/plugins/manager.py`。 |
+| `core/model/model.py` | `core/domain/model.py`。 |
+| `core/model/instance_model.py` | `core/domain/instances.py`。 |
+| `core/model/records.py` | `core/domain/records.py`（`EdgeRecord` / `NodeRecord`）。 |
+| `core/model/ports.py` | `core/domain/ports.py`（`PinSpec` / `PortSpec`）。 |
+| `core/model/plugin_facade.py` | `netlab/plugins/plugin_facade.py`。 |
+| `core/model/plugin_permissions.py` | `netlab/plugins/plugin_permissions.py`。 |
+| `core/equation/` | `core/compiler/equations/` 的整包 re-export。 |
+| `core/compute/nodal.py` | `core/compute/circuit/{stamps,elements,catalog,solver}.py` 的兼容入口。 |
+| `netlab/plugins/api/v1`、`netlab/plugins/api/v2` | `netlab/plugin_api/v1`、`v2` 的兼容入口。 |
+| `netlab/plugins/sandbox.py` | 仅 3 行，实现仍在 `core/model/plugin_sandbox.py`。 |
+
+**不是 shim 的 `core/model` 文件**（仍是真实实现/遗留）：`project.py`（约 1186 行，工程读写/迁移）、`scene.py`（旧 `Scene`/引擎装配）、`networks.py`（`NetworkContainer`）、`graph.py`（`Node`/`Connection`/`Network`）、`blocks.py`、`blocklib.py`、`templates.py`、`scene_engines.py`、`engine_registry.py`、`plugin_sandbox.py`、`extensions.py`、`builtins.py`。改这些文件前先确认是否在迁移范围内。
+
+---
+
+## 7. 常见修改指南
+
+| 任务 | 主落点 | 还要检查 |
+| --- | --- | --- |
+| 改节点/块类型 | `core/domain/blockdefs.py` 的 `BlockDef`/`BlockStore`；旧注册仍在 `core/model/blocklib.py`、`blocks.py` | `core/compiler/providers/`、对应 `core/compute` 后端、`netlab/tests` |
+| 改电路元件 | `core/compute/circuit/elements.py`（元件模型）、`stamps.py`/`stamp_builder.py`（装配）、`catalog.py`（注册） | `solver.py` 的 Newton/步进；`analysis_*` 与波形测试 |
+| 改分析 | `core/compute/analysis_metrics.py` 或对应 `analysis_*.py`；公共 facade 是 `analysis.py` | `server_analysis/` 路由；前端 `frontend/app/analysis_*.ts`；`run_with_timeout` |
+| 加插件 | `plugin_api/v1/__init__.py`（简单能力）或 `plugin_api/v2/__init__.py`（原生生命周期） | `plugins/manager.py` 的 `CAPABILITIES`/`scan`/`set_enabled`；`plugin_center` 的 manifest/诊断 |
+| 加 HTTP 路由 | 对应 `server_<domain>/routes.py`，在 `server.py` 的 `include_router` 区挂载 | 若走新路径：`interfaces/http` + `ApplicationServices`；不要假设 `get_app` 可用（见 §8） |
+| 改运行态/快照 | `core/runtime/state.py`、`core/runtime/runtime.py` | `application/services/simulation.py`；旧 `Simulation.snapshot` 不要当新 API |
+| 加计算后端 | `core/model/engine_registry.py` 的 `EngineAssembly`/`assemble_engine` + `core/compute/` 新模块 | `plugin_api` 的 `register_engine`/`register_solver`；编译期 provider |
+| 加前端面板 | `frontend/app/` 下按现有 `*_panel.ts`/`*_view.ts` 前缀文件 | `frontend/index.html`、`frontend/app.ts` 构建入口；不要直接改生成后的 `app.js` |
+
+### 7.1 改代码的最短路径
+
+1. 先确认目标属于“新内核”还是“旧容器”：涉及 `Scene`/`Simulation`/`SERVICE` 的是旧路径；涉及 `Model`/`CompiledModel`/`Runtime` 的是新路径。
+2. 先用 `grep` 找符号的真实定义，不要停在 `core/model/*` 的 shim。
+3. 改完至少跑对应测试：`netlab/tests/test_application_services.py`、`test_compiler*`、`test_runtime*`（按实际文件名）。
+4. 如果新增/移动模块，补本文件第 1、3、6 节和第 4 节符号表。
+
+---
+
+## 8. 已知边界与历史遗留
+
+| 编号 | 事实 | 影响/处理 |
+| --- | --- | --- |
+| A01 | `server.py` 仍以 `SERVICE: NetworkContainer = default_simulation()` 为核心（`:82`），路由直接用它。 | 新 `ApplicationServices` 尚未接管全部 HTTP；改造时逐路由迁移，不要一次性替换。 |
+| A02 | `interfaces/http/app.py` / `__init__.py` 从 `server` 导入 `get_app`，但 `server.py` 只有 `app`，没有 `get_app`。 | `bootstrap.create_http_app()` 当前不可用；生产启动走 `run.py` 的 `from netlab.server import app`。修桥接或删桥接前不要宣称 interfaces 已接管。 |
+| A03 | `server_*` 是实际路由实现；`interfaces/http/routers`、`middleware`、`schemas` 基本为空。 | HTTP 相关改动优先落在 `server_*`；不要把空骨架当已实现层。 |
+| A04 | `core/model` 的 `compiled_model/runtime/plugins/model/instance_model/records/ports/plugin_facade/plugin_permissions` 是 shim。 | 新代码直接 import 真正实现；否则会绕一圈回到同一实现。 |
+| A05 | `core/model` 的 `project.py`、`scene.py`、`networks.py`、`graph.py`、`blocks.py`、`blocklib.py`、`engine_registry.py`、`plugin_sandbox.py` 等仍是真实实现。 | 这是“兼容层不是空壳”的主因；迁移必须逐个模块做，不能整目录删除。 |
+| A06 | 旧 `Simulation`（`core/compute/simulation.py:320`）仍被 `SERVICE` 使用；旧 `Scene` 仍在 `core/model/scene.py`。 | 新运行链用 `Runtime`；旧链修 bug 时不要误改新 `Runtime` 的语义。 |
+| A07 | `core/model/graph.py` 不是 shim：含 `Node`/`Connection`/`Network` 真实类；契约在 `core/contracts/graph.py`。 | 不要把它加入第 6 节 shim 表；需要协议时看 `core/contracts`。 |
+| A08 | `core/model/plugin_sandbox.py` 仍是沙箱实现；`plugins/sandbox.py` 只是薄兼容。 | 改沙箱逻辑去 `core/model/plugin_sandbox.py`，改插件管理去 `plugins/manager.py`。 |
+| A09 | `core/equation/` 是 `core/compiler/equations/` 的 shim。 | 新方程代码放 `core/compiler/equations/`；旧 import 保留但不要扩展。 |
+| A10 | `core/compute/nodal.py` 是兼容入口，真正电路实现在 `core/compute/circuit/`。 | 不要继续把 `nodal.py` 当主求解器；实现与行号应以 circuit 目录为准。 |
+| A11 | `ApplicationServices` 已有 5 个服务和 16 个用例方法，但只被 `bootstrap` 与 `interfaces.http.dependencies` 使用。 | 它是新内核的推荐用例入口；接线前先补 HTTP 适配与测试。 |
+
+### 8.1 文档中容易过时的说法
+
+- “`Scene` 是唯一模型”：新路径是 `core.domain.Model`；`Scene` 是旧模型/适配输入。
+- “`Simulation` 是运行入口”：新路径是 `Runtime`；`Simulation` 是 `SERVICE` 旧容器。
+- “`core/model/compiled_model.py` 是编译产物实现”：它只是 re-export。
+- “`core/compute/analysis.py` 是千行分析实现”：它是 84 行 facade；实现在 `analysis_metrics.py` 等。
+- “`plugins.py` 是 767 行插件管理器”：当前 `core/model/plugins.py` 是 14 行 shim；真正管理器是 `plugins/manager.py`（约 915 行）。
+
+---
+
+## 9. 阅读顺序与自检
+
+### 9.1 推荐路线（约半天）
+
+1. [`server.py`](../server.py) 的 `app`/`SERVICE`/`include_router` → 任选一个 `server_control` 路由看请求如何落到旧容器。
+2. [`application/services/__init__.py`](../application/services/__init__.py) 看 16 个用例方法；再读 [`simulation.py`](../application/services/simulation.py)。
+3. [`core/runtime/runtime.py`](../core/runtime/runtime.py) 的 `__init__`、`initialize`、`step`、`pause`、`reset`。
+4. [`core/compiler/compiled_model.py`](../core/compiler/compiled_model.py) → [`compiler.py`](../core/compiler/compiler.py) → [`core/domain/model.py`](../core/domain/model.py)。
+5. 按需进入 [`core/compute/circuit/solver.py`](../core/compute/circuit/solver.py)（电路）或 [`core/compute/analysis.py`](../core/compute/analysis.py)（分析）。
+6. 最后读第 6、8 节，避免把 shim/遗留当新实现。
+
+### 9.2 自检入口
+
+| 目的 | 位置 |
+| --- | --- |
+| 架构规则检查 | 仓库根 [`tools/check_architecture.py`](../../tools/check_architecture.py) |
+| 文档链接检查 | 仓库根 [`tools/check_docs_links.py`](../../tools/check_docs_links.py) |
+| 应用服务测试 | [`netlab/tests/test_application_services.py`](../tests/test_application_services.py) |
+| 代码规范 | `NetlabExtras/Private-Docs/netlab/docs/CODE_STANDARDS.md`（内部私有库，不在本仓） |
+
+### 9.3 相关文档
+
+| 文档 | 用法 |
+| --- | --- |
+| [ARCHITECTURE.md](../../ARCHITECTURE.md) | 概念和分层背景；路径以本文和实际代码为准。 |
+| [FINAL_ARCHITECTURE.md](../../docs/architecture/FINAL_ARCHITECTURE.md) | 冻结的最终分层职责与唯一事实源。 |
+| [FINAL_DEPENDENCY_RULES.md](../../docs/architecture/FINAL_DEPENDENCY_RULES.md) | 目标依赖规则；与 §2.1 的现状例外对照阅读。 |
+| [ARCHITECTURE_MIGRATION_MAP.md](../../docs/architecture/ARCHITECTURE_MIGRATION_MAP.md) | 旧路径到新分层的迁移对照与遗留状态。 |
+
+---
+
+*本文最后一次按 `bd6953c` 工作树核对；行号是当前快照，代码移动后会漂移。发现不一致时，以实际源码为准并更新本文件。*

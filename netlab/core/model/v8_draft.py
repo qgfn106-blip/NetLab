@@ -1,6 +1,6 @@
 """阶段7 P1-S1 预置：v7→v8 迁移草稿（**未激活**）。
 
-依据 `MIGRATION_AND_COMPATIBILITY.md` §9 与
+依据 v7→v8 迁移设计（历史设计记录已归档）与
 `NetlabExtras/scratch/STAGE7_P1S1_DTO_DESIGN.md` §4.4：
 - appearance → presentation.node_styles / edge_styles
 - EdgeRecord.kind="wire" → PhysicalEdge、"signal" → DependencyEdge

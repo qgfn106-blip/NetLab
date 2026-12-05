@@ -7,15 +7,16 @@
 | 门禁 | 命令 | 通过标准 | 最近证据 |
 |---|---|---|---|
 | G1 依赖方向 / 无环 | `python tools/check_architecture.py` | A1=0、A2 Python new=0、A2 TS=0、A3=0、A6=[]、A7=[] | 当前工作树全部通过；a2_cycle_baseline 已清空 |
-| G2 Model 不可变 / 指纹 | `python -m pytest netlab/tests/test_three_layer_architecture.py netlab/tests/test_p2a_instance_model.py netlab/tests/test_canvas_model.py` | 深层不可变、无运行态、UI 布局不影响数值指纹 | 全量 pytest 通过；G2 断言在 test_three_layer_architecture.py |
+| G2 Model 不可变 / 指纹 | `python -m pytest netlab/tests/test_three_layer_architecture.py netlab/tests/test_p2a_instance_model.py netlab/tests/test_canvas_model.py` | 深层不可变、无运行态、UI 布局不影响数值指纹 | 套件通过；G2 断言在 test_three_layer_architecture.py |
 | G3 CompiledModel 独立 | `python -m pytest netlab/tests/test_arch_convergence_contract.py netlab/tests/test_core_v2_contract.py` | 导入 CompiledModel 不加载 compute；确定性指纹；非法模型拒绝 Runtime | 6 个 convergence tests + core v2 合同测试通过 |
-| G4 Runtime 隔离 | `python -m pytest netlab/tests/test_arch_convergence_contract.py netlab/tests/test_model_runtime_contract.py` | Runtime 使用 RuntimeState 不创建 Scene；多实例不共享运行态；dispose/重建/快照 | 上述套件全量通过；RuntimeState 隔离断言在 test_arch_convergence_contract.py |
+| G4 Runtime 隔离 | `python -m pytest netlab/tests/test_arch_convergence_contract.py netlab/tests/test_model_runtime_contract.py netlab/tests/test_runtime_snapshot_api.py` | Runtime 使用 RuntimeState 不创建 Scene；多实例不共享运行态；dispose/重建/快照 | 套件通过；RuntimeState 隔离与快照断言在 test_arch_convergence_contract.py 与 test_runtime_snapshot_api.py |
 | G5 Equation IR / Provider | `python -m pytest netlab/tests/test_equation_compiler.py netlab/tests/test_equation_ir.py netlab/tests/test_equation_circuit.py` | signal-flow/circuit-mna 可编译、结构/自由度/稀疏/奇异诊断 | 套件通过；EquationCompiler 已进入 ModelCompiler.compile 默认链 |
 | G6 插件生命周期 | 12 个插件测试文件（manager/api/v2/center/sandbox/facade 等） | 依赖顺序/环/失败回滚/卸载保护/v1v2/崩溃恢复 | 93 passed, 1 warning in 9.78s |
 | G7 持久化 | `python -m pytest netlab/tests/test_project.py netlab/tests/test_project_migration.py netlab/tests/test_snapshots.py netlab/tests/test_runtime_snapshot_api.py` | project v8 / snapshot file v1 兼容、损坏/指纹/原子写 | 全量 pytest 通过；版本常量见 core/model/project.py 与 core/runtime/runtime.py |
 | G8 前端 API 契约 | `python -m pytest netlab/tests/test_frontend_api_contract.py netlab/tests/test_b7_frontend_shutdown_contract.py` | API 契约、关闭流程、DTO 形状 | 套件通过；浏览器端到端不在本机门禁内 |
 | G9 发行 / 健康检查 | `python tools/healthcheck.py`；`python -m pip wheel . --no-deps --no-build-isolation -w dist` | 7 项健康检查 passed；wheel 可安装且静态资源/插件随包 | 干净 venv 安装 wheel 后 healthcheck passed=true；wheel 721 files |
 | G10 FEM 冻结 | `python tools/check_fem_freeze.py` | changed=[]、passed=true | passed=true, changed=[] |
+| G11 文档链接 / 锚点 | `python tools/check_docs_links.py` | broken=0；相对路径与 Markdown heading 锚点均可解析 | 当前工作树 broken=0 |
 
 ## 2. 架构门禁细节
 

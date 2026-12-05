@@ -1,6 +1,6 @@
 # 操作指南
 
-> 最后更新：2026-11-07（全部截图按新版深色 UI 重拍；新增引导页 / 添加节点 / 检查器 / 工程设置 / circuit 的分步截图；补 Ctrl+K 文档搜索、Bode 光标读数/方向键吸附、周期多窗口估计）
+> 最后更新：2026-12-06（同步最终分层架构与插件 API v1/v2；修正章节编号与安装链接）
 > 目标：10 分钟内知道界面每一块是干什么的、怎么搭一个能跑的网络或电路、怎么保存与回放。
 
 ## 1. 启动与界面速览
@@ -139,12 +139,12 @@ python -m netlab.run
 
 ## 8. 扩展、插件与块
 
-- **插件（推荐）**：把插件包放到 `extensions/plugins/<plugin-id>/`（含 `plugin.json`），在块库工具栏点「插件管理」→「扫描」→「启用」。插件可注册节点计算、连接函数、电路元件、分析算法、数据格式、面板、视觉、模板和独立引擎模式；只允许从 `netlab.plugin_api.v1` 导入稳定接口。完整规范见 [PLUGIN_GUIDE.md](netlab/docs/PLUGIN_GUIDE.md)。
-- **旧扩展**：`.py` 放到 `extensions/nodes/`（节点）或 `extensions/methods/`（连接函数），在「扩展」页扫描并激活；这是 legacy 兼容层，新能力建议使用插件包。
+- **插件（推荐）**：把插件包放到 `extensions/plugins/<plugin-id>/`（含 `plugin.json`），在块库工具栏点「插件管理」→「扫描」→「启用」。插件可注册节点计算、连接函数、电路元件、分析算法、数据格式、面板、视觉、模板和独立引擎模式；v1 插件只从 `netlab.plugin_api.v1` 导入，v2 插件从 `netlab.plugin_api.v2` 导入。完整规范见 [EXTENSIBILITY_ARCHITECTURE.md](netlab/docs/EXTENSIBILITY_ARCHITECTURE.md)，上手见 [PLUGIN_GUIDE.md](netlab/docs/PLUGIN_GUIDE.md)。
+- **旧扩展**：`.py` 放到 `extensions/nodes/`，在「扩展」页扫描并激活；这是 legacy 兼容层，新能力建议使用插件包。连接函数扩展请通过插件 API 的节点/连接能力注册。
 - **块**：选中一组节点 → 右键「封装为块」→ 成为一个可复用子图，出现在「模板/块」列表；块实例暴露输入/输出端口，双击可进入内部编辑。
 - **视图设计**：块库工具栏点「视图设计」，选择 simple / professional，调整颜色、网格、面板宽度、节点尺寸、节点字段开关（显示节点类型/端口、显示节点数值）；颜色行「调色」按钮打开发光色轮（离线 iro.js 5.5.2）。「应用并保存」写入运行期 UI 配置（`netlab-ui/1`）；工程文件的 `ui` 段仍是旧的视图偏好，其中 `cardDetail/cardValue` 跟随上述两个开关。
 
-## 10. 并网逆变器示例（R31）
+## 9. 并网逆变器示例（R31）
 
 `MyProject/`（本地示例目录，仓库不含此目录）下有三个可载入的示例工程；可将 `netlab/tests/fixtures/projects/` 中的同名 `.netlab` 复制到 `MyProject/`：
 
@@ -157,7 +157,7 @@ python -m netlab.run
 
 打开工程后直接「预计算」即可复现；长预计算可点预计算窗口的「停止计算」中断（P11-07）。
 
-## 11. 性能提示
+## 10. 性能提示
 
 | 想要 | 做法 |
 | --- | --- |
@@ -168,4 +168,4 @@ python -m netlab.run
 
 ---
 
-遇到问题先看 [INSTALL.md](INSTALL.md#5-常见问题)；想理解内部实现看 [ARCHITECTURE.md](ARCHITECTURE.md)。
+遇到问题先看 [INSTALL.md](INSTALL.md) 的「自检」与「完全离线安装」章节；想理解内部实现看 [ARCHITECTURE.md](ARCHITECTURE.md)。

@@ -1,6 +1,6 @@
 """PluginFacade 的具体实现：插件与平台之间的受控读写边界。
 
-CORE_INTERFACE_CONTRACTS.md 定义的 PluginFacade Protocol 只有声明；本模块给出
+PluginFacade Protocol（稳定边界声明）只有声明；本模块给出
 可执行版本。它的职责不是沙箱（插件仍是受信任的进程内代码），而是：
 
 - 注册只能进入暂存区（由 PluginManager 原子落表），且能力必须已在 manifest 声明；

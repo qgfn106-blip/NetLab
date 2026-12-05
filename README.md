@@ -133,6 +133,7 @@ python -m netlab.desktop
 
 | 日期 | 更新内容 |
 |---|---|
+| 2026-12-06 | docs: 全面更新架构、数学与插件文档 |
 | 2026-12-05 | docs(arch): 校正最终验收中的 wheel 记录与合并状态 |
 | 2026-12-05 | refactor(arch): converge NetLab to final layered architecture (#93) |
 | 2026-12-05 | refactor(arch): converge NetLab to final layered architecture |
@@ -152,7 +153,6 @@ python -m netlab.desktop
 | 2026-12-03 | feat: complete plugin governance boundaries and runtime persistence (#83) |
 | 2026-12-03 | feat: complete plugin governance boundaries and runtime persistence (#83) |
 | 2026-12-03 | test: add solver shadow report for registry plumbing |
-| 2026-12-03 | feat: complete plugin governance boundaries and runtime persistence |
 
 <!-- END LAST 20 UPDATES -->
 

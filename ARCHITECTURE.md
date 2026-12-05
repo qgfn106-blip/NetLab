@@ -1,6 +1,6 @@
 # Netlab 架构
 
-> 最后更新：2026-11-06
+> 最后更新：2026-12-05
 
 > 读完这份文档，你应该能回答：**代码分成哪几层、各自在哪个目录**、**一次仿真步怎么走完**、**数据从画布到求解器再回到曲线经过了谁**、**想加功能该动哪里**。
 
@@ -8,9 +8,9 @@
 
 Netlab 是**单进程**应用：一个 Python 后端（FastAPI 服务 + 常驻仿真线程 + 场景状态）负责计算，一个纯静态前端负责显示。浏览器/桌面壳只是这个进程的显示层，不参与计算。
 
-> 结构图：[docs/assets/netlab-architecture.svg](docs/assets/netlab-architecture.svg)（2026-11-06 分层版）
+> 结构图：[docs/assets/netlab-architecture.svg](docs/assets/netlab-architecture.svg)（2026-11-06 分层版；目录与模块名以本文 2026-12-05 修订为准）
 
-> **V2 长远架构路线**：[CORE_ARCHITECTURE_V2.md](netlab/docs/CORE_ARCHITECTURE_V2.md)（需求、目标能力、当前差距） / （P1–P5 路线）。当前实现不等于 V2 目标，规划文档中标注了差距。
+> **V2 架构路线**：[CORE_ARCHITECTURE_V2.md](netlab/docs/CORE_ARCHITECTURE_V2.md)（需求、目标能力、差距） / （P1–P5 路线）。阶段 0–12 已落地，P5（阶段 13）尚未开工；本文描述当前实现，目标差距与未完成项见 [PLANNING_STATUS_20261205.md](docs/audit/PLANNING_STATUS_20261205.md)。
 
 ## 1. 目录即分层
 
@@ -18,20 +18,23 @@ Netlab 是**单进程**应用：一个 Python 后端（FastAPI 服务 + 常驻�
 NetlabHome/
 ├─ frontend/                  ← 前端（浏览器里跑；源码 TypeScript 经 esbuild 编译为提交的 .js）
 │   ├─ index.html             页面骨架
-│   ├─ app.ts                 前端 TypeScript 源（esbuild → app.js）
-│   ├─ app.js                 全部交互与 Canvas 2D 绘制（单文件，编译产物）
+│   ├─ app/                   前端 TypeScript 模块（编辑器、分析、工作台、图表、运行时快照等）
+│   ├─ app.js                 构建产物（由 app/ 模块打包；运行期无需构建）
 │   ├─ style.css              主题与布局
 │   └─ desktop-shim.js        桌面壳注入（无边框窗口按钮等）
 │
 └─ netlab/                    ← 后端（Python 包）
-    ├─ server.py              HTTP 接口层（/api/*，薄封装）
+    ├─ server.py              HTTP 应用装配与公共中间件（/api/*，薄封装）
+    ├─ server_*/              领域路由：analysis / control / networks / blocks / plugins / plugin_center …
     ├─ run.py                 命令行启动（uvicorn + 可选打开浏览器）
     ├─ plotkit_bridge.py      把 PlotKit 以子应用挂到 /plotkit（单向依赖）
-    ├─ plugin_api/v1/         插件稳定门面（只导出稳定协议，不导出内核私有模块）
+    ├─ plugin_api/v1/         插件稳定门面 v1（只导出稳定协议，不导出内核私有模块）
+    ├─ plugin_api/v2/         插件稳定门面 v2（原生生命周期、semver、EngineRegistry scope）
     ├─ desktop/               桌面壳（pywebview + WebView2；无边框窗口）
     ├─ core/                  ← 内核层（不含任何 HTTP / UI 代码）
     │   ├─ compute/           计算：求解器、元件模型、复频域、数字逻辑
-    │   ├─ model/             连接与网络：场景、图、工程、块、插件、UI profile、工作区
+    │   ├─ model/             连接与网络：场景、图、工程、块、插件、运行时、UI profile、工作区
+    │   ├─ equation/          方程编译器（阶段 10-12）
     │   └─ common/            公共：错误与限额（limits）
     ├─ tests/                 pytest（HTTP + 纯函数 + 工程回归 + 像素）
     └─ docs/                  规格、进度、经验、数学与代码导读
@@ -46,20 +49,20 @@ NetlabHome/
 | 层 | 目录 | 可以做 | 不可以做 |
 | --- | --- | --- | --- |
 | 前端 | `frontend/` | DOM / Canvas / HTTP 调用 | import Python、直接读文件 |
-| 接口层 | `netlab/server.py`、`run.py`、`plotkit_bridge.py` | 校验请求、调 `SERVICE`、序列化 | 写求解算法 |
+| 接口层 | `netlab/server.py`、`netlab/server_*/`、`run.py`、`plotkit_bridge.py` | 校验请求、调 `SERVICE`、序列化 | 写求解算法 |
 | 桌面壳 | `netlab/desktop/` | 开窗口、注入 shim、桥接文件对话框 | 写求解算法 |
-| 内核层 | `netlab/core/{compute,model,common}/` | 纯 Python 计算与数据模型 | import server / desktop / 前端 |
+| 内核层 | `netlab/core/{compute,model,equation,common}/` | 纯 Python 计算与数据模型 | import server / desktop / 前端 |
 
 ## 2. 总体形状
 
 ```
 ┌──────────────────────────────────────────────────────────────────────┐
-│ 前端 frontend/（index.html + app.js + style.css）                     │
+│ 前端 frontend/（index.html + app/ 模块 → app.js + style.css）         │
 │  画布渲染 · 参数面板 · 曲线/回放 · 轮询 /api/state + /api/live         │
 └───────────────▲──────────────────────────────────┬───────────────────┘
                 │ JSON（HTTP/本机）                 │ 用户操作
 ┌───────────────┴──────────────────────────────────▼───────────────────┐
-│ 接口层 netlab/server.py（FastAPI）                                    │
+│ 接口层 netlab/server.py + server_* 路由（FastAPI）                    │
 │  请求校验 · 场景增删改 · 工程/工作区文件 · 分析接口 · 控制接口          │
 └───────┬───────────────────────┬──────────────────────────────────────────┘
         │                       │
@@ -90,7 +93,7 @@ NetlabHome/
 
 ```json
 {
-  "format": "netlab-project", "version": 7,
+  "format": "netlab-project", "version": 8,
   "networks": [ { "id", "name", "mode": "signal|vector|circuit",
                   "nodes": [ { "id", "name", "kind", "position", "params", "data" } ],
                   "edges": [ { "id", "name", "source", "target", "kind", "params" } ] } ],
@@ -152,13 +155,18 @@ NetlabHome/
 
 现有 `signal`/`circuit`/`vector` 语义不可替换。插件通过 `EngineSpec(mode, factory, node_kinds, edge_kinds)` 注册**新 mode**；`Scene.ensure_engine()` 对非内置 mode 调 `create_engine(mode, scene)`。引擎必须实现 `EngineProtocol.build/step/reset/probes/stats`，节点/边仍是统一 `NodeRecord`/`EdgeRecord`，插件私有状态只放 `params`/`data`/`state` 或 `ext` 子树。
 
+### 4.6 运行态快照（阶段 10-12 收尾）
+
+`core/model/runtime.py` 提供三层模型与 `RuntimeSnapshot`：快照包含格式标识、场景/运行态载荷与指纹校验。接口层暴露 `GET /api/runtime/snapshot` 与 `POST /api/runtime/snapshot/restore`，文件格式为 `netlab-runtime-snapshot-file/1`；前端“仿真”菜单可保存/载入快照。恢复在仿真锁内执行，失败不改变当前运行态。
+
 ## 5. 参数、元件与扩展
 
 - `core/compute/params.py:ParamSpec` 描述参数键/类型/默认值/单位/范围；`Scene` 增删改时统一 `validate_params`。
 - `core/compute/nodal.py:ELEMENT_SPECS` 是元件目录（名称、参数、公式文本、引脚、分组）；`transistors.py`/`logic.py`/`timers.py`/`digital.py`/`magnetics.py` 的规格在导入时合并。
 - 目录里的 `formula` 是给人看的，必须与实现一致。
 - `core/model/extensions.py`：从 `extensions/nodes/*.py`、`extensions/methods/*.py` 动态加载自定义节点/连接，白名单校验后注册；这是 legacy 兼容层。
-- `core/model/plugins.py`：扫描 `extensions/plugins/<id>/plugin.json`，校验 `netlab-plugin/1` manifest 与 `netlab.plugin_api.v1` 版本范围，按依赖拓扑动态导入；插件可注册 compute/method/element/analysis/data_format/panel/visual/template/engine 九类能力。插件不是沙箱，必须显式启用/信任。
+- `core/model/plugins.py`：扫描 `extensions/plugins/<id>/plugin.json`，校验 `netlab-plugin/1` manifest 与 `netlab.plugin_api.v1`/`v2` 版本范围，按依赖拓扑动态导入；插件可注册 compute/method/element/analysis/data_format/panel/visual/template/engine 九类能力。入口插件不强制隔离，必须显式启用/信任；辅助重计算可选用 `PluginContext.run_sandboxed()` 进程级资源沙箱（超时、内存、CPU、进程数、文件数），但它不是文件/网络强制隔离。
+- `plugin_center/`：应用内插件中心，负责扫描、加载、依赖检查、manifest 权限闸门、配置与诊断；`server_plugin_center/` 暴露 `/api/plugins/center`。
 - `core/model/blocks.py`：把一组节点封装成可复用块（`encapsulate_nodes`），块实例运行时是嵌套 `Scene`，暴露输入/输出端口；R25 的 9 个内置 structural 块走虚拟注册表，库缺失仍可打开。
 
 ## 6. 线程与数据流
@@ -184,7 +192,7 @@ FastAPI 的逐字段编码；前端 `drawChart` 二分定位时间窗并按像�
 
 ## 7. 前端（`frontend/`）
 
-运行期无需构建：`index.html` 直接加载编译产物 `app.js` 与 `style.css`；前端源码为 TypeScript（`app.ts` / `app.utils.ts`），由本地 esbuild 预编译（`frontend/package.json`）。
+运行期无需构建：`index.html` 直接加载编译产物 `app.js` 与 `style.css`；前端源码为 TypeScript 模块（`frontend/app/`），由本地 esbuild 预编译（`frontend/package.json`）。模块按职责拆分：编辑器壳、分析图表、分析工作台、运行时快照、端点封装等。
 
 - 画布用 Canvas 2D 绘制节点/连线/网格，支持缩放、平移、框选、正交连线。
 - 参数面板由 `/api/catalog` 描述数据动态生成，前端不硬编码元件字段。
@@ -198,9 +206,10 @@ FastAPI 的逐字段编码；前端 `drawChart` 二分定位时间窗并按像�
 graph LR
   FE[frontend/ 静态资源] -->|HTTP| API[server.py 接口层]
   API --> CORE[core/* 内核]
-  API --> PLUGINS[plugin_api/v1 + core/model/plugins.py]
+  API --> PLUGINS[plugin_api/v1 + v2 + core/model/plugins.py]
   PLUGINS --> CORE
   PLUGINPKG[extensions/plugins/* 插件包] -->|只 import| PLUGINS
+  CENTER[plugin_center + server_plugin_center] --> PLUGINS
   SHELL[desktop/ 桌面壳] --> API
   BRIDGE[plotkit_bridge] -->|单向| PK[PlotKit 包]
   CORE --> COMMON[core/common]
@@ -208,7 +217,7 @@ graph LR
   CORE --> MODEL[core/model]
 ```
 
-- **禁止**：`core/**` 不得 import `server`、`desktop`、`frontend`；`PlotKit` 不得 import `netlab`；插件包不得 import `netlab.core.*` 的私有模块，只能 import `netlab.plugin_api.v1`。
+- **禁止**：`core/**` 不得 import `server`、`desktop`、`frontend`；`PlotKit` 不得 import `netlab`；插件包不得 import `netlab.core.*` 的私有模块，只能 import `netlab.plugin_api.v1` 或 `v2`。
 - 内核内部 `compute` 与 `model` 目前**允许双向**（例如 `blocks`(model) 用 `computes`(compute)，`computes`(compute) 用 `graph`(model)），这是历史事实；新增代码优先让 `model` 依赖 `compute`。
 - 模块引用一律用**规范路径** `netlab.core.<分桶>.<模块>`；旧写法（`from netlab.scene import ...`、`from .graph import ...`）已于 D85 全量改写，包根不再保留转发 shim。新增模块请直接放进对应分桶，不要往 `netlab/` 包根堆文件。
 
@@ -219,15 +228,15 @@ graph LR
 | 新增电路元件 | `core/compute/nodal.py` 或对应元件模块：子类 + `ELEMENT_SPECS` 条目 + 参数表 |
 | 新增信号节点/连接 | `core/compute/computes.py` / `methods.py` + 前端 `AddMenu` 描述 |
 | 新增模板 | `core/model/templates.py:TEMPLATES` |
-| 新增分析接口 | `server.py` 端点 → `Simulation`/`Scene` 方法 → 引擎实现 |
+| 新增分析接口 | `server_analysis/` 路由 → `Simulation`/`Scene` 方法 → 引擎实现 |
 | 改参数校验 | `core/compute/params.py` + 对应 spec |
 | 改工程格式 | `core/model/project.py`（版本迁移 + checksum） |
-| 改画布交互 | `frontend/app.ts`（产物 `app.js`）+ `frontend/style.css` |
+| 改画布交互 | `frontend/app/` 对应模块（产物 `app.js`）+ `frontend/style.css` |
 | 改窗口外观 | `netlab/desktop/webview_app.py` + `frontend/desktop-shim.js` |
-| 改绘图接入 | `netlab/plotkit_bridge.py` + `frontend/app.ts` 的 placePlotkit |
-| 新增插件能力 | `plugin_api/v1/__init__.py` + `core/model/plugins.py` + `PLUGIN_GUIDE.md` |
+| 改绘图接入 | `netlab/plotkit_bridge.py` + `frontend/app/` 的绘图模块 |
+| 新增插件能力 | `plugin_api/v1/__init__.py`（或 v2）+ `core/model/plugins.py` + `PLUGIN_GUIDE.md` |
 | 新增自定义引擎 | `core/model/engine_registry.py` + 实现 `EngineProtocol` 的插件包 |
-| 改 UI 主题/布局 | `core/model/ui_profile.py` + `frontend/style.css` + `frontend/app.ts` 的 applyUiTokens |
+| 改 UI 主题/布局 | `core/model/ui_profile.py` + `frontend/style.css` + `frontend/app/` 的 UI 模块 |
 
 ## 10. 不变式（改动时别破坏）
 

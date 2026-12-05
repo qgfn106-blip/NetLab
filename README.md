@@ -1,6 +1,6 @@
 # RHINE LAB · NETLAB
 
-> 最后更新：2026-11-18
+> 最后更新：2026-12-05
 
 > **节点拓扑、非线性动态、二维矢量，放在同一个可操作的本地仿真台。**
 > 纯本地运行：一个 Python 进程 + 一个浏览器页面，不依赖任何云服务或外网资源。
@@ -20,7 +20,8 @@ Netlab 是一个面向电子、动态系统与电力电子的交互式仿真工�
 | **信号流 / 矢量** | 有向图，节点持有数据字典，连接是纯函数 | 信号链、滤波器、状态空间、非线性振子、相图 |
 | **电路** | 节点电压法（MNA）+ Newton 迭代 | R/L/C、二极管、BJT/MOSFET、运放、比较器、逻辑门、555、变压器…… |
 | **复数分析层（R39）** | 复数图 `(I-W(jω))y=b` / 复数 MNA | 频响、Bode、精确 `e^{-jωT}` 延迟、RC/RLC 网络、MIMO 相位 |
-| **插件扩展（R40）** | 插件 API v1 + 独立引擎模式 | 自定义节点/连接/元件/分析算法/数据格式/面板/视觉/模板 |
+| **插件扩展（R40）** | 插件 API v1/v2 + 插件中心 + 独立引擎模式 | 自定义节点/连接/元件/分析算法/数据格式/面板/视觉/模板 |
+| **运行态快照** | Runtime 快照 `netlab-runtime-snapshot-file/1` | 保存/恢复仿真时钟、运行态与场景状态，用于复现与交接 |
 
 所有工作区共享：网格化画布、实时曲线、回放时间轴、工程文件（`*.netlab`，当前 `version: 8`）、插件与扩展机制。
 
@@ -33,7 +34,9 @@ Netlab 是一个面向电子、动态系统与电力电子的交互式仿真工�
   - **DC 工作点**（`.op`）与 **AC 小信号扫频 / Bode**（工作点线性化 + 复数 MNA）
 - **信号流与动态系统**：R34 s 域传递函数、R35 字段自动匹配、R36 非线性/非定常求解、R37 全局总传函与 A/B/C/D 导出、R38 相图与动态性能指标
 - **复数分析层（R39）**：`complex_support.py` 边界转换、`analysis.frequency_response()` 统一频响入口、复数 MNA、精确延迟
-- **插件扩展（R40）**：`netlab-plugin/1` manifest、独立插件包、`netlab.plugin_api.v1`、自定义分析/数据格式/面板/视觉/模板、独立 `EngineProtocol` 引擎模式
+- **插件扩展（R40）**：`netlab-plugin/1` manifest、独立插件包、`netlab.plugin_api.v1`/`v2`、应用内插件中心、权限闸门与诊断、自定义分析/数据格式/面板/视觉/模板、独立 `EngineProtocol` 引擎模式
+- **插件资源沙箱**：插件辅助重计算可走 `PluginContext.run_sandboxed()` 进程级资源限制（超时、内存、CPU、进程数、文件数）；它是资源沙箱，不是文件/网络强制隔离
+- **运行态快照**：`GET /api/runtime/snapshot` 导出、`POST /api/runtime/snapshot/restore` 恢复；前端“仿真”菜单支持保存/载入快照文件
 - **元件库**：电阻、电容、电感、独立/受控源、二极管、稳压管、LED、开关、NPN/PNP、NMOS/PMOS、运放、比较器、D 触发器、逻辑门、555、LDO、计数器/移位寄存器、ADC/DAC、变压器与耦合电感
 - **交互**：实时曲线、波形回放与时间轴拖拽、采样间隔、预计算窗口、工程保存/加载、画布模板与全局扩展
 - **简单画布与可调节 UI**：`netlab-ui/1` profile、simple/professional 双模式、颜色令牌、布局参数、视图内设计均已接入；颜色编辑器离线 vendored iro.js 5.5.2 色轮，保留原生颜色输入回退
@@ -78,17 +81,20 @@ python -m netlab.desktop
 ├─ frontend/              前端（HTML/CSS/JS；源码 TypeScript，经 esbuild 构建）
 │  ├─ index.html
 │  ├─ style.css
-│  ├─ app.ts / app.utils.ts  前端 TypeScript 源码（esbuild → app.js）
-│  ├─ app.js
+│  ├─ app/                前端 TypeScript 模块（编辑器、分析、工作台、图表等）
+│  ├─ app.js              构建产物（由 app/ 模块打包）
 │  └─ desktop-shim.js     桌面壳注入（无边框窗控）
 ├─ netlab/                后端包（服务端 + 计算内核 + 模型 + 插件 API）
 │  ├─ run.py              一键启动入口
-│  ├─ server.py           HTTP API（/api/*、/plotkit/*、/api/plugins*）
+│  ├─ server.py           HTTP 应用装配（/api/*、/plotkit/*、/api/plugins*）
+│  ├─ server_*/           领域路由：analysis / control / networks / blocks / plugins / plugin_center …
 │  ├─ plotkit_bridge.py   PlotKit 子应用挂载
-│  ├─ plugin_api/v1/      插件稳定门面（只依赖这里，不 import 内核私有模块）
+│  ├─ plugin_api/v1/      插件稳定门面 v1（只依赖这里，不 import 内核私有模块）
+│  ├─ plugin_api/v2/      插件稳定门面 v2（原生生命周期、semver、EngineRegistry scope）
 │  ├─ core/
 │  │  ├─ compute/         计算内核：simulation / nodal / analysis / complex_support …
-│  │  ├─ model/           连接与模型：scene / networks / project / plugins / ui_profile …
+│  │  ├─ model/           连接与模型：scene / networks / project / plugins / runtime / ui_profile …
+│  │  ├─ equation/        方程编译器（阶段 10-12）
 │  │  └─ common/          limits（输入边界与校验）
 │  ├─ tests/              pytest（HTTP + 纯函数 + 工程回归）
 │  └─ docs/               架构、数学、扩展、UI、进度、需求与规格
@@ -104,8 +110,9 @@ python -m netlab.desktop
 ## 扩展与插件
 
 - 插件包放在 `extensions/plugins/<plugin-id>/`，每个包包含 `plugin.json`、Python 入口与可选说明。
-- 插件只能从 `netlab.plugin_api.v1` 导入稳定接口；现有 `signal`/`circuit`/`vector` 内核不可替换，但可以注册新的引擎 mode。
+- 插件从 `netlab.plugin_api.v1` 或 `v2` 导入稳定接口；现有 `signal`/`circuit`/`vector` 内核不可替换，但可以注册新的引擎 mode。
 - 插件能力：节点计算、连接函数、电路元件、分析算法、数据导入导出、面板、视觉、模板、独立引擎。
+- 插件中心提供扫描、加载、依赖检查、manifest 权限闸门、配置与诊断；辅助重计算可选进程级资源沙箱，但不做文件/网络强制隔离。
 - 完整规范见 [EXTENSIBILITY_ARCHITECTURE.md](netlab/docs/EXTENSIBILITY_ARCHITECTURE.md)，上手示例见 [PLUGIN_GUIDE.md](netlab/docs/PLUGIN_GUIDE.md)，应用内管理见 [PLUGIN_CENTER.md](netlab/docs/PLUGIN_CENTER.md)，扩展点清单见 [EXTENDING.md](netlab/docs/EXTENDING.md)。
 
 <!-- BEGIN LAST 20 UPDATES -->
@@ -114,6 +121,7 @@ python -m netlab.desktop
 
 | 日期 | 更新内容 |
 |---|---|
+| 2026-12-05 | docs: 刷新规划基线与当前能力说明 |
 | 2026-12-05 | feat: 完成四项收尾并补齐插件资源沙箱与运行态快照 UI (#87) |
 | 2026-12-05 | ci: 让前端 e2e 服务依赖复用运行时锁定 |
 | 2026-12-05 | chore: 补充 D-5 求解器影子报告 |
@@ -133,7 +141,6 @@ python -m netlab.desktop
 | 2026-11-28 | docs(model): document plugin SPI v2 native lifecycle gap |
 | 2026-11-28 | fix(analysis): require explicit feedback polarity in legacy endpoints |
 | 2026-11-28 | fix(model): decouple scene checkpoints from engine identity |
-| 2026-11-26 | fix(ci): allow README changelog token override |
 
 <!-- END LAST 20 UPDATES -->
 

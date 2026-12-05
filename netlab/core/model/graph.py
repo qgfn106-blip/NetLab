@@ -33,13 +33,13 @@ from ..common.limits import (
     ValidationError,
     json_safe,
 )
-
-NodeData = dict[str, Any]
-NodeInputs = dict[str, NodeData]
-NodeCompute = Callable[[NodeInputs, NodeData], NodeData]
-ConnectionCompute = Callable[
-    ["NodeView", "NodeView", Mapping[str, Any], dict[str, Any], float], NodeData
-]
+from ..contracts.graph import (
+    ComputeContext,
+    ConnectionCompute,
+    NodeCompute,
+    NodeData,
+    NodeInputs,
+)
 
 
 def _fast_result(result: dict[str, Any], *, where: str) -> dict[str, Any]:
@@ -159,20 +159,6 @@ class NewtonConvergenceError(AlgebraicLoopError):
         self.residual = residual
         self.iterations = iterations
 
-
-@dataclass(slots=True)
-class ComputeContext:
-    """注册表驱动的节点计算上下文。``inputs`` 与 ``data`` 均为副本。"""
-
-    name: str
-    inputs: NodeInputs
-    data: NodeData
-    state: dict[str, Any]
-    params: dict[str, Any]
-    dt: float
-    time: float
-    #: R20/Q8：按目标端口分组的入边载荷（target_port → payload）。
-    ports: NodeInputs = field(default_factory=dict)
 
 
 @dataclass(eq=False)

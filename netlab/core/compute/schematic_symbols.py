@@ -16,7 +16,7 @@ from typing import Any, Iterable, Mapping, Sequence
 from schemdraw.elements import Element
 from schemdraw.segments import Segment, SegmentArc, SegmentCircle, SegmentPoly, SegmentText
 
-from netlab.core.model.ports import PINS
+from netlab.core.domain.ports import PINS
 
 SYMBOL_SCHEMA = "netlab-schematic-symbols/1"
 STYLES: tuple[str, ...] = ("gb", "classic")

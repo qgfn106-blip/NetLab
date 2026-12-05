@@ -1,0 +1,13 @@
+include README.md ARCHITECTURE.md CHANGELOG.md INSTALL.md LICENSE
+recursive-include frontend *
+prune frontend/node_modules
+prune frontend/tests
+prune frontend/e2e
+prune frontend/scripts
+prune frontend/tools
+recursive-include extensions *
+recursive-include docs *
+recursive-include tools *
+recursive-include netlab/docs *
+global-exclude *.pyc
+global-exclude __pycache__

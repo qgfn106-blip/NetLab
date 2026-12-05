@@ -1,0 +1,411 @@
+"""P3 方程提供者：把 CompiledModel 的组件描述映射为 EquationProgram。
+
+当前最小垂直切片覆盖：
+- circuit：MNA，电阻、电容（后向欧拉）、电压源、电流源、电感；
+- signal：信号流链，源节点、求和节点、增益节点/边。
+未支持的类型返回可定位诊断，不静默跳过。
+"""
+
+from __future__ import annotations
+
+from dataclasses import dataclass
+from typing import Any, Protocol
+
+from ...compute.waveform import waveform_value
+from ..compiled_model import CompiledModel
+from .ir import (
+    Constraint,
+    Equation,
+    EquationContext,
+    EquationDiagnostic,
+    EquationProgram,
+    Term,
+    Variable,
+)
+
+
+class EquationProvider(Protocol):
+    """方程提供者协议。"""
+
+    name: str
+
+    def supports(self, model: CompiledModel) -> bool:
+        ...
+
+    def build(
+        self, model: CompiledModel, context: EquationContext | None = None
+    ) -> EquationProgram:
+        ...
+
+
+def _get(mapping: Any, key: str, default: Any = None) -> Any:
+    try:
+        return mapping.get(key, default)
+    except AttributeError:
+        return default
+
+
+def _float_param(
+    edge: Any,
+    name: str,
+    default: float,
+    diagnostics: list[EquationDiagnostic],
+) -> float:
+    raw = _get(edge.params, name, default)
+    try:
+        value = float(raw)
+    except (TypeError, ValueError):
+        diagnostics.append(
+            EquationDiagnostic(
+                code="invalid_parameter",
+                message=f"元件 {edge.id!r} 的参数 {name!r} 不是数值：{raw!r}",
+                component=edge.id,
+                parameter=name,
+            )
+        )
+        return default
+    if name in {"R", "L"} and value <= 0.0:
+        diagnostics.append(
+            EquationDiagnostic(
+                code="invalid_parameter",
+                message=f"元件 {edge.id!r} 的参数 {name!r} 必须大于 0，得到 {value!r}",
+                component=edge.id,
+                parameter=name,
+            )
+        )
+    if name == "C" and value < 0.0:
+        diagnostics.append(
+            EquationDiagnostic(
+                code="invalid_parameter",
+                message=f"元件 {edge.id!r} 的电容必须非负，得到 {value!r}",
+                component=edge.id,
+                parameter=name,
+            )
+        )
+    return value
+
+
+def _node_voltage_name(node: Any) -> str | None:
+    if node.kind == "ground":
+        return None
+    return f"V({node.id})"
+
+
+def _add_term(
+    equations: dict[str, list[Term]],
+    node_id: str,
+    variable: str | None,
+    coefficient: float,
+) -> None:
+    if variable is None or coefficient == 0.0 or node_id not in equations:
+        return
+    equations[node_id].append(Term(variable, coefficient))
+
+
+def _add_rhs(equations: dict[str, float], node_id: str, value: float) -> None:
+    if node_id not in equations:
+        return
+    equations[node_id] = equations.get(node_id, 0.0) + value
+
+
+def _branch_variable(edge: Any, variable_names: set[str]) -> str | None:
+    name = f"I({edge.id})"
+    return name if name in variable_names else None
+
+
+@dataclass(frozen=True)
+class CircuitEquationProvider:
+    """电路 MNA 方程提供者。"""
+
+    name: str = "circuit-mna"
+
+    def supports(self, model: CompiledModel) -> bool:
+        return model.mode == "circuit"
+
+    def build(
+        self, model: CompiledModel, context: EquationContext | None = None
+    ) -> EquationProgram:
+        ctx = context or EquationContext()
+        diagnostics: list[EquationDiagnostic] = []
+        variables = tuple(
+            Variable(
+                name=item.name,
+                kind=item.kind,
+                unit="V" if item.kind == "voltage" else ("A" if item.kind == "current" else ""),
+                owner=item.owner_id,
+                description=item.owner_kind,
+            )
+            for item in model.dof_layout
+        )
+        variable_names = {item.name for item in variables}
+        nodes_by_id = {node.id: node for node in model.nodes}
+        non_ground = [node for node in model.nodes if node.kind != "ground"]
+        equations: dict[str, list[Term]] = {node.id: [] for node in non_ground}
+        rhs: dict[str, float] = {node.id: 0.0 for node in non_ground}
+        branch_equations: list[Equation] = []
+
+        for edge in model.edges:
+            if not edge.enabled:
+                continue
+            source = nodes_by_id.get(edge.source)
+            target = nodes_by_id.get(edge.target)
+            if source is None or target is None:
+                diagnostics.append(
+                    EquationDiagnostic(
+                        code="missing_endpoint",
+                        message=f"元件 {edge.id!r} 的端点不存在：{edge.source!r} -> {edge.target!r}",
+                        component=edge.id,
+                    )
+                )
+                continue
+            vs = _node_voltage_name(source)
+            vt = _node_voltage_name(target)
+            kind = edge.kind.lower()
+
+            if kind == "resistor":
+                resistance = _float_param(edge, "R", 1000.0, diagnostics)
+                if resistance <= 0.0:
+                    continue
+                conductance = 1.0 / resistance
+                _add_term(equations, edge.source, vs, conductance)
+                _add_term(equations, edge.source, vt, -conductance)
+                _add_term(equations, edge.target, vs, -conductance)
+                _add_term(equations, edge.target, vt, conductance)
+                continue
+
+            if kind == "capacitor":
+                capacitance = _float_param(edge, "C", 1.0e-6, diagnostics)
+                if capacitance < 0.0:
+                    continue
+                if ctx.dt is None or ctx.dt <= 0.0:
+                    # 直流工作点：电容开路，不贡献 KCL。
+                    continue
+                conductance = capacitance / ctx.dt
+                previous = float(ctx.state_dict().get(f"v:{edge.id}", _get(edge.params, "v0", 0.0)))
+                _add_term(equations, edge.source, vs, conductance)
+                _add_term(equations, edge.source, vt, -conductance)
+                _add_term(equations, edge.target, vs, -conductance)
+                _add_term(equations, edge.target, vt, conductance)
+                _add_rhs(rhs, edge.source, conductance * previous)
+                _add_rhs(rhs, edge.target, -conductance * previous)
+                continue
+
+            if kind == "vsource":
+                branch = _branch_variable(edge, variable_names)
+                if branch is None:
+                    diagnostics.append(
+                        EquationDiagnostic(
+                            code="missing_branch_variable",
+                            message=f"电压源 {edge.id!r} 缺少支路电流变量",
+                            component=edge.id,
+                        )
+                    )
+                    continue
+                _add_term(equations, edge.source, branch, 1.0)
+                _add_term(equations, edge.target, branch, -1.0)
+                terms = []
+                if vs is not None:
+                    terms.append(Term(vs, 1.0))
+                if vt is not None:
+                    terms.append(Term(vt, -1.0))
+                value = float(waveform_value(edge.params, ctx.time))
+                branch_equations.append(
+                    Equation(
+                        name=f"VS({edge.id})",
+                        terms=tuple(terms),
+                        rhs=value,
+                        kind="algebraic",
+                        component=edge.id,
+                    )
+                )
+                continue
+
+            if kind == "isource":
+                value = float(waveform_value(edge.params, ctx.time))
+                _add_rhs(rhs, edge.source, -value)
+                _add_rhs(rhs, edge.target, value)
+                continue
+
+            if kind == "inductor":
+                branch = _branch_variable(edge, variable_names)
+                if branch is None:
+                    diagnostics.append(
+                        EquationDiagnostic(
+                            code="missing_branch_variable",
+                            message=f"电感 {edge.id!r} 缺少支路电流变量",
+                            component=edge.id,
+                        )
+                    )
+                    continue
+                _add_term(equations, edge.source, branch, 1.0)
+                _add_term(equations, edge.target, branch, -1.0)
+                inductance = _float_param(edge, "L", 1.0e-3, diagnostics)
+                if inductance <= 0.0:
+                    continue
+                terms = []
+                if vs is not None:
+                    terms.append(Term(vs, 1.0))
+                if vt is not None:
+                    terms.append(Term(vt, -1.0))
+                if ctx.dt is not None and ctx.dt > 0.0:
+                    previous = float(
+                        ctx.state_dict().get(f"i:{edge.id}", _get(edge.params, "initial", 0.0))
+                    )
+                    coefficient = inductance / ctx.dt
+                    terms.append(Term(branch, -coefficient))
+                    rhs_value = -coefficient * previous
+                else:
+                    rhs_value = 0.0
+                branch_equations.append(
+                    Equation(
+                        name=f"VL({edge.id})",
+                        terms=tuple(terms),
+                        rhs=rhs_value,
+                        kind="differential",
+                        component=edge.id,
+                    )
+                )
+                continue
+
+            diagnostics.append(
+                EquationDiagnostic(
+                    code="unsupported_edge_kind",
+                    message=f"电路方程切片暂不支持元件类型 {edge.kind!r}（{edge.id}）",
+                    component=edge.id,
+                    parameter="kind",
+                )
+            )
+
+        kcl_equations = [
+            Equation(
+                name=f"KCL({node.id})",
+                terms=tuple(equations[node.id]),
+                rhs=rhs[node.id],
+                kind="algebraic",
+                component=node.id,
+            )
+            for node in non_ground
+        ]
+        return EquationProgram(
+            mode=model.mode,
+            variables=variables,
+            equations=tuple(kcl_equations + branch_equations),
+            constraints=(),
+            diagnostics=tuple(diagnostics),
+            metadata=(
+                ("provider", self.name),
+                ("time", ctx.time),
+                ("dt", ctx.dt),
+                ("node_count", len(model.nodes)),
+                ("edge_count", len(model.edges)),
+            ),
+        )
+
+
+@dataclass(frozen=True)
+class SignalEquationProvider:
+    """信号流方程提供者（源、求和、增益）。"""
+
+    name: str = "signal-flow"
+
+    def supports(self, model: CompiledModel) -> bool:
+        return model.mode == "signal"
+
+    def build(
+        self, model: CompiledModel, context: EquationContext | None = None
+    ) -> EquationProgram:
+        ctx = context or EquationContext()
+        diagnostics: list[EquationDiagnostic] = []
+        variables = tuple(
+            Variable(
+                name=item.name,
+                kind=item.kind,
+                owner=item.owner_id,
+                description=item.owner_kind,
+            )
+            for item in model.dof_layout
+        )
+        variable_names = {item.name for item in variables}
+        by_node = {item.owner_id: item.name for item in model.dof_layout}
+        incoming: dict[str, list[Any]] = {}
+        for edge in model.edges:
+            if edge.enabled:
+                incoming.setdefault(edge.target, []).append(edge)
+
+        equations: list[Equation] = []
+        for node in model.nodes:
+            name = by_node.get(node.id)
+            if name is None:
+                diagnostics.append(
+                    EquationDiagnostic(
+                        code="missing_signal_variable",
+                        message=f"信号节点 {node.id!r} 没有对应变量",
+                        component=node.id,
+                    )
+                )
+                continue
+            data_voltage = _get(node.data, "voltage", None)
+            node_gain = float(_get(node.params, "gain", 1.0))
+            incoming_edges = incoming.get(node.id, [])
+            if data_voltage is not None or node.kind in {"manual", "source"}:
+                value = float(data_voltage if data_voltage is not None else _get(node.params, "voltage", 0.0))
+                equations.append(
+                    Equation(
+                        name=f"SIG({node.id})",
+                        terms=(Term(name, 1.0),),
+                        rhs=value,
+                        component=node.id,
+                    )
+                )
+                continue
+            if incoming_edges:
+                terms = [Term(name, 1.0)]
+                for edge in incoming_edges:
+                    source_name = by_node.get(edge.source)
+                    if source_name is None:
+                        diagnostics.append(
+                            EquationDiagnostic(
+                                code="missing_signal_variable",
+                                message=f"信号边 {edge.id!r} 的源节点 {edge.source!r} 没有变量",
+                                component=edge.id,
+                            )
+                        )
+                        continue
+                    edge_gain = float(_get(edge.params, "gain", 1.0))
+                    terms.append(Term(source_name, -node_gain * edge_gain))
+                equations.append(
+                    Equation(
+                        name=f"SIG({node.id})",
+                        terms=tuple(terms),
+                        rhs=0.0,
+                        component=node.id,
+                    )
+                )
+                continue
+            equations.append(
+                Equation(
+                    name=f"SIG({node.id})",
+                    terms=(Term(name, 1.0),),
+                    rhs=0.0,
+                    component=node.id,
+                )
+            )
+        return EquationProgram(
+            mode=model.mode,
+            variables=variables,
+            equations=tuple(equations),
+            constraints=(),
+            diagnostics=tuple(diagnostics),
+            metadata=(
+                ("provider", self.name),
+                ("time", ctx.time),
+                ("node_count", len(model.nodes)),
+                ("edge_count", len(model.edges)),
+            ),
+        )
+
+
+def default_providers() -> tuple[EquationProvider, ...]:
+    """返回内置提供者顺序。"""
+
+    return (CircuitEquationProvider(), SignalEquationProvider())

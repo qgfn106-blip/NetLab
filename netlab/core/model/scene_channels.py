@@ -1,12 +1,10 @@
 from __future__ import annotations
 
 import copy
-from typing import Any, TYPE_CHECKING
+import importlib
+from typing import Any
 
 from .channels import KIND_EDGE, KIND_NODE, KIND_STATE, ChannelKey
-
-if TYPE_CHECKING:  # 运行期避免把 compute 实现拖进 model 层
-    from .scene_engines import _Engine
 
 
 class _SceneChannelsMixin:
@@ -53,9 +51,10 @@ class _SceneChannelsMixin:
 
     def runtime_state(self) -> dict[str, Any]:
         """给 HTTP 层的完整快照：包含最新输出、输入与引擎统计。"""
-        from .scene_engines import SignalEngine
+        # 兼容期动态获取具体引擎类型，避免 model 层静态依赖 compute 实现。
+        SignalEngine = importlib.import_module(".scene_engines", __package__).SignalEngine
 
-        engine: _Engine | None = None
+        engine: Any | None = None
         engine_error: str | None = None
         try:
             engine = self.ensure_engine()

@@ -23,7 +23,7 @@ from ..core.compute.math_accel.diagnostics import (
     snapshot as math_accel_diagnostics_snapshot,
 )
 from ..core.model.engine_registry import plugin_modes
-from ..core.model.plugins import get_plugin_manager
+from ..plugins.manager import get_plugin_manager
 from ..core.model.templates import template_catalog
 from ..core.model.ui_profile import default_ui, normalize_ui, ui_catalog
 

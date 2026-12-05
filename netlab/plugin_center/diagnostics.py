@@ -13,8 +13,8 @@ from pathlib import Path
 from typing import Any
 
 from .. import __version__ as NETLAB_VERSION
-from ..core.model.plugin_sandbox import sandbox_diagnostics
-from ..core.model.plugins import LOCKFILE_NAME, PluginManager
+from ..plugins.sandbox import sandbox_diagnostics
+from ..plugins.manager import LOCKFILE_NAME, PluginManager
 
 LOG_NAME = "netlab.plugin"
 

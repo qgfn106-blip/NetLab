@@ -14,7 +14,6 @@ import time
 import uuid
 from typing import Any, TYPE_CHECKING
 
-from .blocks import BlockRuntime, BlockStore
 from .instance_model import stable_fingerprint
 from .records import EdgeRecord, NodeRecord
 from ..common.clock import SimClock
@@ -81,9 +80,11 @@ class Scene(_SceneChannelsMixin, _SceneIOMixin, _SceneEditMixin):
         #: 建模初值快照：运行态写入 record.data 后仍保留可持久化/可指纹化的 authored data。
         self._authored_node_data: dict[str, dict[str, Any]] = {}
         # 功能块定义；BlockRuntime 的内部场景共享同一份定义表。
+        from ..domain.blockdefs import BlockStore
+
         self.blocks = BlockStore()
         # 功能块实例的运行时缓存：结构变化重建引擎时复用，内部 state 才不会丢。
-        self.block_instances: dict[str, BlockRuntime] = {}
+        self.block_instances: dict[str, Any] = {}
         self.block_depth = 0
         self.revision = 0
         self._engine: _Engine | None = None
@@ -214,7 +215,7 @@ class Scene(_SceneChannelsMixin, _SceneIOMixin, _SceneEditMixin):
         self._dirty = True
 
     def model_fingerprint(self) -> str:
-        """当前场景静态模型的稳定指纹（不含运行态与修订号）。"""
+        """当前场景静态模型的稳定指纹（不含运行态、修订号与表现层）。"""
         from .model import Model
 
         return Model.from_scene(self).fingerprint

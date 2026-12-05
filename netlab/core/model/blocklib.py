@@ -31,8 +31,9 @@ from typing import Any
 
 from .blocks import BlockDef, validate_block_structure
 from .builtins import builtin_block, builtin_blocks, is_builtin
+from .blockio import atomic_write_text as atomic_write
+from ..common.canonical import canonical_json
 from ..common.limits import LimitError, NotFoundError, ValidationError
-from .project import atomic_write, canonical_json
 
 BLOCK_FORMAT = "netlab-block"
 BLOCK_FORMAT_VERSION = 1

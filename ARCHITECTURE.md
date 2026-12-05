@@ -1,57 +1,63 @@
 # Netlab 架构
 
-> 最后更新：2026-12-05
+> 最后更新：2026-12-05（架构收敛）
+
+> 当前架构唯一事实源：[docs/architecture/FINAL_ARCHITECTURE.md](docs/architecture/FINAL_ARCHITECTURE.md)。本文保留系统运行机制说明；目录、职责与依赖方向若与事实源冲突，以事实源为准。
 
 > 读完这份文档，你应该能回答：**代码分成哪几层、各自在哪个目录**、**一次仿真步怎么走完**、**数据从画布到求解器再回到曲线经过了谁**、**想加功能该动哪里**。
 
 ## 0. 一句话
 
-Netlab 是**单进程**应用：一个 Python 后端（FastAPI 服务 + 常驻仿真线程 + 场景状态）负责计算，一个纯静态前端负责显示。浏览器/桌面壳只是这个进程的显示层，不参与计算。
+NetLab 是**模块化单进程**应用：Frontend → Interfaces → Application →（Domain、Runtime）分层；`ModelCompiler` 把不可变 `Model` 编译为 `CompiledModel`，`Runtime` 是唯一运行态权威，Compute 提供专业数值 Backend。浏览器/桌面壳只是显示层，不参与计算。
 
-> 结构图：[docs/assets/netlab-architecture.svg](docs/assets/netlab-architecture.svg)（2026-11-06 分层版；目录与模块名以本文 2026-12-05 修订为准）
+> 结构图：[docs/assets/netlab-architecture.svg](docs/assets/netlab-architecture.svg)（历史分层图；目录与模块名以本文与 FINAL_ARCHITECTURE.md 为准）
 
-> **V2 架构路线**：[CORE_ARCHITECTURE_V2.md](netlab/docs/CORE_ARCHITECTURE_V2.md)（需求、目标能力、差距） / （P1–P5 路线）。阶段 0–12 已落地，P5（阶段 13）尚未开工；本文描述当前实现，目标差距与未完成项见 [PLANNING_STATUS_20261205.md](docs/audit/PLANNING_STATUS_20261205.md)。
+> **V2 架构路线**：[CORE_ARCHITECTURE_V2.md](netlab/docs/CORE_ARCHITECTURE_V2.md) 保留历史需求；当前差距与批次状态见 [PLANNING_STATUS_20261205.md](docs/audit/PLANNING_STATUS_20261205.md)。
 
 ## 1. 目录即分层
 
 ```
 NetlabHome/
-├─ frontend/                  ← 前端（浏览器里跑；源码 TypeScript 经 esbuild 编译为提交的 .js）
+├─ frontend/                  ← 前端（app/ + api/ + features/ + shared/ 为目标结构）
 │   ├─ index.html             页面骨架
-│   ├─ app/                   前端 TypeScript 模块（编辑器、分析、工作台、图表、运行时快照等）
-│   ├─ app.js                 构建产物（由 app/ 模块打包；运行期无需构建）
+│   ├─ app/                   现有前端模块（编辑器、分析、工作台、图表、运行时快照）
+│   ├─ app.js                 构建产物（运行期无需构建）
 │   ├─ style.css              主题与布局
-│   └─ desktop-shim.js        桌面壳注入（无边框窗口按钮等）
+│   └─ desktop-shim.js        桌面壳注入
 │
 └─ netlab/                    ← 后端（Python 包）
-    ├─ server.py              HTTP 应用装配与公共中间件（/api/*，薄封装）
-    ├─ server_*/              领域路由：analysis / control / networks / blocks / plugins / plugin_center …
-    ├─ run.py                 命令行启动（uvicorn + 可选打开浏览器）
-    ├─ plotkit_bridge.py      把 PlotKit 以子应用挂到 /plotkit（单向依赖）
-    ├─ plugin_api/v1/         插件稳定门面 v1（只导出稳定协议，不导出内核私有模块）
-    ├─ plugin_api/v2/         插件稳定门面 v2（原生生命周期、semver、EngineRegistry scope）
-    ├─ desktop/               桌面壳（pywebview + WebView2；无边框窗口）
-    ├─ core/                  ← 内核层（不含任何 HTTP / UI 代码）
-    │   ├─ compute/           计算：求解器、元件模型、复频域、数字逻辑
-    │   ├─ model/             连接与网络：场景、图、工程、块、插件、运行时、UI profile、工作区
-    │   ├─ equation/          方程编译器（阶段 10-12）
-    │   └─ common/            公共：错误与限额（limits）
-    ├─ tests/                 pytest（HTTP + 纯函数 + 工程回归 + 像素）
-    └─ docs/                  规格、进度、经验、数学与代码导读
+    ├─ bootstrap/             应用装配入口（services/http/desktop/cli）
+    ├─ interfaces/            http / desktop / cli 适配层
+    ├─ application/           commands / queries / services / dto / ports
+    ├─ core/
+    │   ├─ contracts/         稳定协议（Model/CompiledModel/Compute/Solver/Runtime）
+    │   ├─ domain/            物理拓扑、records、units、validation（纯数据）
+    │   ├─ compiler/          ModelCompiler、CompiledModel、providers、equations
+    │   ├─ runtime/           Runtime、RuntimeState、快照
+    │   ├─ compute/           专业数值 Backend / Solver / 分析
+    │   ├─ model/             旧路径兼容层（Scene/Engine 装配、工程/模板）
+    │   └─ common/            错误与限额
+    ├─ plugins/               插件生命周期、权限、宿主与注册表
+    ├─ plugin_api/{v1,v2}/    插件稳定 API（兼容保留）
+    ├─ infrastructure/        persistence / filesystem / cache / logging
+    ├─ server.py + server_*/  HTTP 路由（兼容实现，逐步迁入 interfaces/http/routers）
+    ├─ tests/                 pytest
+    └─ docs/                  规格、数学与代码导读
 ```
 
-> 包根只有真正的入口与适配模块：`__init__.py`、`server.py`、`run.py`、`plotkit_bridge.py`、`vscode_bridge.py`、`cache_guard.py`、`desktop/`、`core/`。**没有历史转发 shim**（D85 已清空并改写全部引用），也没有 PlotKit 源码副本（C-4 收口，PlotKit 作为外部依赖安装）。
+> 当前架构以 `docs/architecture/FINAL_ARCHITECTURE.md` 为准。旧 `core/model` 中的 Scene/Engine 装配保留为兼容入口；新代码应使用 `ModelCompiler` + `CompiledModel` + `Runtime`。
 
-> 说明：后端目录就是 `netlab/`（Python 包名必须叫 `netlab`，`python -m netlab.*` 才能工作，所以不再套一层 `backend/`）。前端与后端已经是两个平级目录，互不混淆。
+> 说明：后端目录就是 `netlab/`（Python 包名必须叫 `netlab`）。前端与后端平级；wheel 构建时通过 `setup.py` 把前端与内置插件复制到 `netlab/static`、`netlab/_bundled`。
 
 **分层规则**：
 
 | 层 | 目录 | 可以做 | 不可以做 |
 | --- | --- | --- | --- |
 | 前端 | `frontend/` | DOM / Canvas / HTTP 调用 | import Python、直接读文件 |
-| 接口层 | `netlab/server.py`、`netlab/server_*/`、`run.py`、`plotkit_bridge.py` | 校验请求、调 `SERVICE`、序列化 | 写求解算法 |
-| 桌面壳 | `netlab/desktop/` | 开窗口、注入 shim、桥接文件对话框 | 写求解算法 |
-| 内核层 | `netlab/core/{compute,model,equation,common}/` | 纯 Python 计算与数据模型 | import server / desktop / 前端 |
+| 接口层 | `netlab/interfaces/`、`netlab/server.py`、`netlab/server_*/` | 校验请求、调 Application 服务、序列化 | 写求解算法 |
+| 应用层 | `netlab/application/` | 用例编排、事务边界、DTO/Ports | 直接 import FastAPI/前端 |
+| 内核层 | `netlab/core/{contracts,domain,compiler,runtime,compute}/` | 纯 Python 计算与数据模型 | import server / desktop / frontend |
+| 插件与基础设施 | `netlab/plugins/`、`netlab/infrastructure/` | 生命周期、持久化、缓存、日志 | 插件访问 core 私有实现 |
 
 ## 2. 总体形状
 

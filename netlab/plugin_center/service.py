@@ -9,7 +9,7 @@ from pathlib import Path
 from typing import Any
 
 from ..core.common.limits import ValidationError
-from ..core.model.plugins import REQUIRED_PLUGIN_IDS, PluginManager, get_plugin_manager
+from ..plugins.manager import REQUIRED_PLUGIN_IDS, PluginManager, get_plugin_manager
 from .configuration import ConfigurationManager, schema_from_manifest, validate_schema
 from .dependencies import DependencyResolver
 from .diagnostics import DiagnosticService, PluginLogStore

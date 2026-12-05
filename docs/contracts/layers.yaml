@@ -10,8 +10,58 @@ forbidden_edges:
       - netlab.desktop
       - netlab.plotkit_bridge
       - netlab.vscode_bridge
+      - netlab.application
+      - netlab.interfaces
+      - netlab.infrastructure
       - plotkit
-    reason: core 必须可在无 UI/无绘图/无桌面环境独立导入
+    reason: core 必须可在无 UI/无应用层/无绘图/无桌面环境独立导入
+  - from: netlab.core.domain
+    to:
+      - netlab.core.compute
+      - netlab.core.runtime
+      - netlab.core.model.scene
+      - netlab.application
+      - netlab.interfaces
+      - netlab.infrastructure
+      - netlab.plugins
+    reason: Domain 只描述物理/拓扑，不依赖计算、运行态或外部适配层
+  - from: netlab.core.compute
+    to:
+      - netlab.interfaces
+      - netlab.application
+      - netlab.server
+      - netlab.desktop
+      - netlab.plugins
+    reason: Compute 不接触 HTTP/应用/插件基础设施
+  - from: netlab.core.compiler
+    to:
+      - netlab.interfaces
+      - netlab.application
+    reason: Compiler 是纯编译层，不接触接口/应用服务
+  - from: netlab.core.runtime
+    to:
+      - netlab.core.model.scene
+      - netlab.interfaces
+      - netlab.application
+    reason: Runtime 不依赖 Scene、HTTP 或应用服务
+  - from: netlab.application
+    to:
+      - netlab.interfaces
+      - netlab.server
+      - netlab.desktop
+    reason: 应用层不反向依赖接口适配层
+  - from: netlab.infrastructure
+    to:
+      - netlab.interfaces
+      - netlab.server
+      - netlab.desktop
+    reason: 基础设施只实现端口，不依赖接口适配层
+  - from: netlab.plugins
+    to:
+      - netlab.server
+      - netlab.desktop
+      - netlab.interfaces
+    reason: 插件基础设施不依赖 HTTP/桌面适配层
   - from: netlab.server_
     to:
       - netlab.server_
@@ -69,7 +119,7 @@ mutable_globals_whitelist:
     names: [_LOCK, _REGISTRY, _FORBIDDEN_NAMES, _SAFE_BUILTINS]
     reason: 扩展注册表与只读安全表，注册表由锁保护
     remove_by: "2027-01-31"
-  - module: netlab.core.model.plugins
+  - module: netlab.plugins.manager
     names: [_PLUGIN_LOCK, _MANAGER, _MANAGER_LOCK]
     reason: 插件管理器单例与锁
     remove_by: "2026-12-31"
@@ -82,14 +132,5 @@ mutable_globals_whitelist:
     reason: 只读安全表达式函数表
     remove_by: "2027-01-31"
 
-# A2 环基线：仅登记 2026-11-09 前已存在的环，禁止新增；每项到期前必须拆掉。
-a2_cycle_baseline:
-  - cycle: [netlab.core.compute.circuit_modules, netlab.core.model.blocks]
-    reason: circuit_modules 需要 BlockDef 类型，blocks 运行期回调 circuit_modules 展开模块
-    remove_by: "2026-12-31"
-  - cycle: [netlab.core.compute.circuit_modules, netlab.core.model.blocks, netlab.core.model.scene]
-    reason: 同上，scene 经 circuit_modules 触达 blocks
-    remove_by: "2026-12-31"
-  - cycle: [netlab.core.model.blocklib, netlab.core.model.project]
-    reason: blocklib 复用 project 的 canonical_json/atomic_write；待抽 model_io
-    remove_by: "2026-12-31"
+# A2 环基线：2026-12-05 架构收敛后已清零；任何新环直接失败。
+a2_cycle_baseline: []

@@ -7,7 +7,7 @@
 
 ![信号流与实时曲线](docs/assets/signal-flow.png)
 
-[架构图](docs/assets/netlab-architecture.svg)
+[架构图](docs/assets/netlab-architecture.svg) · 当前架构事实源：[docs/architecture/FINAL_ARCHITECTURE.md](docs/architecture/FINAL_ARCHITECTURE.md)
 
 ---
 
@@ -84,20 +84,29 @@ python -m netlab.desktop
 │  ├─ app/                前端 TypeScript 模块（编辑器、分析、工作台、图表等）
 │  ├─ app.js              构建产物（由 app/ 模块打包）
 │  └─ desktop-shim.js     桌面壳注入（无边框窗控）
-├─ netlab/                后端包（服务端 + 计算内核 + 模型 + 插件 API）
-│  ├─ run.py              一键启动入口
+├─ netlab/                后端包（分层：interfaces → application → core；插件与基础设施为横切）
+│  ├─ bootstrap/          组合根：创建应用服务、HTTP 应用、桌面与 CLI 入口
+│  ├─ interfaces/         HTTP / 桌面 / CLI 适配层（HTTP 路由委托 server_*）
+│  ├─ application/        用例服务：project / simulation / plugin（commands / queries / dto / ports）
+│  ├─ core/
+│  │  ├─ contracts/       跨层稳定契约（Model / Compiler / Runtime / Compute / Solver Protocol）
+│  │  ├─ domain/          领域模型（Model / 记录 / 拓扑 / 校验 / 单位 / 元件 / 端口 / BlockDef）
+│  │  ├─ compiler/        唯一 ModelCompiler + CompiledModel + Equation IR
+│  │  ├─ runtime/         Runtime + RuntimeState（运行态唯一权威）
+│  │  ├─ compute/         计算内核：simulation / nodal / analysis / complex_support / FEM …
+│  │  ├─ model/           旧 Scene/Engine 兼容层（编辑装配与迁移适配）
+│  │  └─ common/          公共工具（limits / canonical / semver）
+│  ├─ plugins/            插件基础设施：manager / registry / host / rpc / facade / sandbox
+│  ├─ plugin_api/v1,v2/   插件稳定门面（只依赖契约，不 import 内核私有模块）
+│  ├─ plugin_center/      插件中心：扫描、Manifest、依赖、权限、诊断、生命周期服务
+│  ├─ infrastructure/     persistence / filesystem / cache / process / logging / observability
 │  ├─ server.py           HTTP 应用装配（/api/*、/plotkit/*、/api/plugins*）
 │  ├─ server_*/           领域路由：analysis / control / networks / blocks / plugins / plugin_center …
-│  ├─ plotkit_bridge.py   PlotKit 子应用挂载
-│  ├─ plugin_api/v1/      插件稳定门面 v1（只依赖这里，不 import 内核私有模块）
-│  ├─ plugin_api/v2/      插件稳定门面 v2（原生生命周期、semver、EngineRegistry scope）
-│  ├─ core/
-│  │  ├─ compute/         计算内核：simulation / nodal / analysis / complex_support …
-│  │  ├─ model/           连接与模型：scene / networks / project / plugins / runtime / ui_profile …
-│  │  ├─ equation/        方程编译器（阶段 10-12）
-│  │  └─ common/          limits（输入边界与校验）
-│  ├─ tests/              pytest（HTTP + 纯函数 + 工程回归）
+│  ├─ run.py              一键启动入口
+│  ├─ tests/              pytest（HTTP + 纯函数 + 架构契约 + 工程回归）
 │  └─ docs/               架构、数学、扩展、UI、进度、需求与规格
+├─ docs/architecture/     FINAL_ARCHITECTURE / DEPENDENCY_RULES / MIGRATION_MAP / DEPENDENCY_GRAPH
+├─ docs/validation/       SCIENTIFIC_VALIDATION / PERFORMANCE_BASELINE
 ├─ docs/assets/           README 截图、结构图
 ├─ library/               共享库（运行时生成，默认空）
 ├─ extensions/plugins/    插件包目录（运行时生成，默认空）

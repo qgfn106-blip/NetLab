@@ -14,7 +14,7 @@ from typing import Any
 
 from .. import __version__ as NETLAB_VERSION
 from ..core.common.limits import NetlabError
-from ..core.model.plugins import MAX_MANIFEST_BYTES
+from ..plugins.manager import MAX_MANIFEST_BYTES
 from ..core.semver import satisfies
 from .manifest import validate_manifest
 

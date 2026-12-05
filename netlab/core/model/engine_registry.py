@@ -6,6 +6,7 @@
 
 from __future__ import annotations
 
+import importlib
 import inspect
 from collections.abc import Iterator
 from contextlib import contextmanager
@@ -127,14 +128,13 @@ def plugin_modes(registry: EngineRegistry | None = None) -> tuple[str, ...]:
 
 
 def _builtin_factory(mode: str) -> Any:
+    # 延迟加载内建引擎：engine_registry 是装配入口，不应静态依赖具体引擎模块，
+    # 也避免 scene -> engine_registry -> scene_engines -> blocks -> scene 的
+    # 兼容期静态环。实际导入发生在首次创建对应模式引擎时。
     if mode == "circuit":
-        from .scene_engines import CircuitEngine
-
-        return CircuitEngine
+        return importlib.import_module(".scene_engines", __package__).CircuitEngine
     if mode in ("signal", "vector"):
-        from .scene_engines import SignalEngine
-
-        return SignalEngine
+        return importlib.import_module(".scene_engines", __package__).SignalEngine
     return None
 
 
@@ -262,14 +262,14 @@ def assemble_engine(
     create_runtime 返回 None 后静默空转。
     """
     if is_builtin_mode(mode):
-        from .compiled_model import _scene_initial_state
+        from ..compatibility.scene_adapter import scene_initial_state
         from .model import Model
 
         model = Model.from_scene(scene)
         compiled = model.compile()
-        # 只把普通字典快照交给 Runtime；Runtime 自己重建独立 Scene/Engine。
+        # 只把普通字典快照交给 Runtime；Runtime 自己用 RuntimeState 重建引擎。
         runtime = compiled.create_runtime(
-            initial_state=_scene_initial_state(scene),
+            initial_state=scene_initial_state(scene),
             block_instances=block_instances,
             solver_options=getattr(scene, "solver_options", None),
         )
@@ -312,9 +312,9 @@ def _assemble_native_plugin_engine(
     runtime_fn = model.create_runtime
     kwargs: dict[str, Any] = {}
     if _accepts_keyword(runtime_fn, "initial_state"):
-        from .compiled_model import _scene_initial_state
+        from ..compatibility.scene_adapter import scene_initial_state
 
-        kwargs["initial_state"] = _scene_initial_state(scene)
+        kwargs["initial_state"] = scene_initial_state(scene)
     if _accepts_keyword(runtime_fn, "block_instances"):
         kwargs["block_instances"] = block_instances
     if _accepts_keyword(runtime_fn, "solver_options"):

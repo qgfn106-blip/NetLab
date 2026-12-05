@@ -1,6 +1,6 @@
 # NetLab 最终架构验收报告
 
-> 基线：main=e4272c703259272baa86d40be618704d8fec9880（2026-12-05）。验收对象：refactor/arch-convergence-20261205 工作树。
+> 基线：main=e4272c703259272baa86d40be618704d8fec9880（2026-12-05）。验收对象：refactor/arch-convergence-20261205 工作树（已合入 main 0209e00）。
 > 结论先行：**核心分层与唯一编译链已收敛，可以冻结为本轮架构基线；但“全部最终完成判定”仍有 5 项架构项未闭合（A05 Equation IR 执行接入、A06 HTTP 旧 Simulation、A10 OS 插件隔离、A18 桌面安装器、G5 独立数值对拍），另有 G8 浏览器 E2E 验证未执行，因此不能宣布无条件最终完成。**
 
 ## 1. 交付物清单
@@ -31,7 +31,7 @@
 | 5 | Model-CompiledModel-EquationIR-Runtime 是否真正分离 | **基本分离** | Model 在 core/domain 不可变；CompiledModel 在 core/compiler 不导入 compute；Equation IR 在 core/compiler/equations；Runtime 用 RuntimeState 不创建 Scene |
 | 6 | 核心计算是否统一生命周期 | **接口统一，专业后端尚未 100% 适配** | core/contracts 定义 ComputeBackend.initialize/step/solve/diagnostics/dispose；Circuit/Signal/Vector 走统一编译；FEM 冻结且未改造；部分旧 Engine 仍经兼容路径 |
 | 7 | 插件是否有真实安全边界 | **否（OS 级隔离未完成）** | 受信任进程内插件 + 权限声明 + 资源限制 + 事务卸载；第三方不可信场景不得宣称强制沙箱；A10 保持未闭合 |
-| 8 | 安装发行是否完整 | **wheel 路径完整；Docker/桌面未验证** | wheel 6,192,025 bytes、721 files、静态资源/插件/文档齐全；干净 venv healthcheck passed；Docker 与 PyInstaller 本机未执行 |
+| 8 | 安装发行是否完整 | **wheel 路径完整；Docker/桌面未验证** | wheel 6,192,020 bytes、721 files、静态资源/插件/文档齐全；干净 venv healthcheck passed；Docker 与 PyInstaller 本机未执行 |
 | 9 | FEM 是否冻结 | **是** | tools/check_fem_freeze.py：passed=true, changed=[]；冻结路径 netlab/core/compute/fem.py、netlab/server_fem、netlab/tests/test_fem.py |
 | 10 | 能否正式冻结本轮架构 | **可以有条件冻结核心架构；不能宣布全部最终完成** | 核心 DAG、唯一编译链、RuntimeState、发行 wheel 已成立；A05/A06/A10/A18/G5 五项未闭合，正式冻结需带条件与退出项 |
 

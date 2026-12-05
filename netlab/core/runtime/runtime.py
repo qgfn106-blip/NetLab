@@ -183,6 +183,7 @@ class Runtime:
         block_instances: Any = None,
         solver_options: Any = None,
         backend: Any = None,
+        backend_preference: str = "auto",
     ) -> None:
         self._compiled = compiled
         self._disposed = False
@@ -214,7 +215,12 @@ class Runtime:
 
             # 把编译计划真正交给后端：执行顺序/变量布局来自 CompiledModel，
             # 不再让引擎仅凭 Scene 插入顺序重新推导。
-            backend = create_compute_backend(compiled.mode, self._scene, plan=compiled)
+            backend = create_compute_backend(
+                compiled.mode,
+                self._scene,
+                plan=compiled,
+                preferred=backend_preference,
+            )
         self._backend = backend
         self._engine = getattr(backend, "engine", backend)
 

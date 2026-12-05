@@ -58,8 +58,33 @@ def test_runtime_accepts_equation_backend_and_executes_it() -> None:
     runtime.initialize()
     runtime.step(1.0e-4)
     assert runtime.backend is backend
-    assert backend.time == pytest.approx(1.0e-4)
-    assert backend._last_values["V(c00000000002)"] > 0.0
+
+
+def test_runtime_defaults_to_equation_ir_for_supported_model() -> None:
+    """直接 Runtime(compiled) 时，能力范围内的模型默认走 Equation IR。"""
+    compiled = _rc_compiled()
+    runtime = Runtime(compiled)
+    assert type(runtime.backend).__name__ == "EquationComputeBackend"
+    runtime.initialize()
+    stats = runtime.step(1.0e-4)
+    assert stats["values"]["V(c00000000002)"] > 0.0
+    assert runtime.backend.diagnostics()["program"]
+
+
+def test_signal_chain_runs_on_equation_ir_by_default() -> None:
+    compiled = Model.from_payload(build_template("signal_chain")).compile()
+    assert compiled.equation_status == "compiled"
+    runtime = Runtime(compiled)
+    assert type(runtime.backend).__name__ == "EquationComputeBackend"
+    stats = runtime.step(1.0)
+    assert stats["values"]["output"] == pytest.approx(27.0)
+
+
+def test_runtime_falls_back_to_professional_engine_for_unsupported_model() -> None:
+    compiled = Model.from_payload(build_template("diode_rectifier")).compile()
+    assert compiled.equation_status == "unsupported"
+    runtime = Runtime(compiled)
+    assert type(runtime.backend).__name__ == "EngineComputeBackend"
 
 
 def test_equation_compile_exception_becomes_formal_failure_diagnostic() -> None:

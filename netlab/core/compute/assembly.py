@@ -86,14 +86,52 @@ class EngineComputeBackend:
             dispose()
 
 
+_EQUATION_SIGNAL_NODE_KINDS = frozenset({"manual", "source", "sum", "gain"})
+_EQUATION_CIRCUIT_EDGE_KINDS = frozenset(
+    {"resistor", "capacitor", "inductor", "vsource", "isource"}
+)
+
+
+def _equation_backend_supported(plan: Any) -> bool:
+    """只对 Equation IR 能忠实表达的模型启用方程后端，其余交专业引擎。"""
+    if plan is None or getattr(plan, "equation_status", "") != "compiled":
+        return False
+    mode = str(getattr(plan, "mode", ""))
+    if mode == "signal":
+        return all(
+            str(getattr(node, "kind", "")) in _EQUATION_SIGNAL_NODE_KINDS
+            for node in getattr(plan, "nodes", ())
+        )
+    if mode == "circuit":
+        return all(
+            str(getattr(edge, "kind", "")).lower() in _EQUATION_CIRCUIT_EDGE_KINDS
+            for edge in getattr(plan, "edges", ())
+            if getattr(edge, "enabled", True)
+        )
+    return False
+
+
 def create_compute_backend(
     mode: str,
     state: Any,
     *,
     plan: Any = None,
     registry: Any = None,
-) -> EngineComputeBackend:
-    """按模式创建 Compute Backend；唯一动态引擎入口集中在 Compute 层。"""
+    preferred: str = "auto",
+) -> Any:
+    """按模式创建 Compute Backend；唯一动态引擎入口集中在 Compute 层。
+
+    preferred="auto" 时，模型存在可执行 EquationProgram 且在其能力范围内，
+    默认走 Equation IR 正式执行路径；否则由专业 Engine Backend 执行。
+    """
+    if preferred not in {"auto", "engine", "equation"}:
+        raise ValueError(f"未知的 Compute Backend 偏好: {preferred!r}")
+    if preferred != "engine" and _equation_backend_supported(plan):
+        try:
+            return create_equation_compute_backend(plan, state)
+        except EquationBackendUnavailable:
+            if preferred == "equation":
+                raise
     create_engine = importlib.import_module("..model.engine_registry", __package__).create_engine
 
     try:
@@ -249,7 +287,7 @@ class EquationComputeBackend:
                 if edge_id.startswith("I(") and edge_id.endswith(")"):
                     record = edges.get(edge_id[2:-1])
                     if record is not None:
-                        record.data["value"] = float(value)
+                        record.state["value"] = float(value)
 
     def initialize(self, compiled: Any = None) -> None:
         if compiled is not None:

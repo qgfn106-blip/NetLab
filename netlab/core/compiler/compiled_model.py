@@ -143,6 +143,7 @@ class CompiledModel:
         block_instances: Any = None,
         solver_options: Any = None,
         backend: Any = None,
+        backend_preference: str = "auto",
     ) -> Any:
         from ..runtime.runtime import Runtime
 
@@ -154,6 +155,7 @@ class CompiledModel:
             block_instances=block_instances,
             solver_options=solver_options,
             backend=backend,
+            backend_preference=backend_preference,
         )
 
     def to_payload(self) -> dict[str, Any]:
@@ -179,8 +181,11 @@ class CompiledModel:
         diagnostics = getattr(program, "diagnostics", ()) or ()
         errors = [item for item in diagnostics if _diagnostic_is_error(item)]
         provider = str(getattr(program, "provider", "") or "")
-        codes = {str(_diagnostic_field(item, "code", "")) for item in errors}
-        if "unsupported_mode" in codes:
+        codes = [str(_diagnostic_field(item, "code", "")) for item in errors]
+        unsupported_codes = [code for code in codes if code.startswith("unsupported")]
+        if errors and len(unsupported_codes) == len(codes):
+            # 后端能力缺失不是模型编译失败：允许 Runtime 选择受支持的专业后端，
+            # 但不得把它报告为 equation-program 编译成功。
             return "unsupported"
         if errors:
             return "failed"

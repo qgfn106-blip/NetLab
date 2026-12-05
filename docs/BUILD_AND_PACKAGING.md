@@ -75,8 +75,8 @@ python -m pip wheel . --no-deps --no-build-isolation -w dist
 结果：
 
 - `dist/netlab-3.20.2-py3-none-any.whl`
-- 大小：6,192,025 bytes
-- SHA-256：`a37b0581964ee74129795749a389f6a48d15f5060053ed4972856f606bdb6804`
+- 大小：6,192,020 bytes
+- SHA-256：`e733edfca1b6f16746cd769209935957ec5a3599400695d3f60e6b81bbf03722`
 - wheel 内条目：721 个
 - `netlab/static/index.html`：存在
 - `netlab/static/`：123 个文件

@@ -33,7 +33,7 @@
 ## 三、Batch 0–8 执行状态
 
 - Batch 0 事实基线+架构冻结：**done**；FINAL_ARCHITECTURE.md、FINAL_DEPENDENCY_RULES.md、本矩阵、新增 FEM 冻结与健康检查工具。
-- Batch 1 发布工程与依赖收敛：**done**：setup.py build_py 复制 frontend→netlab/static 与 extensions→netlab/_bundled；wheel `netlab-3.20.2-py3-none-any.whl`（721 files，sha256 a37b0581…）在干净 venv 安装后 healthcheck `passed=true`；记录见 docs/BUILD_AND_PACKAGING.md。
+- Batch 1 发布工程与依赖收敛：**done**：setup.py build_py 复制 frontend→netlab/static 与 extensions→netlab/_bundled；wheel `netlab-3.20.2-py3-none-any.whl`（721 files，sha256 e733edf…）在干净 venv 安装后 healthcheck `passed=true`；记录见 docs/BUILD_AND_PACKAGING.md。
 - Batch 2 Domain/Model 收敛：**done（核心）**：Model/records/instances 已迁 domain；ProjectDocument/SceneDocument/Model 三分离仍有兼容层。
 - Batch 3 CompiledModel/Compiler 统一：**done**：唯一 ModelCompiler/CompiledModel，Provider 化 circuit/signal/vector；CompiledModel 不依赖 Compute。
 - Batch 4 Runtime/Compute 解耦：**done（核心）**：Runtime 使用 RuntimeState，不创建 Scene；多实例隔离与快照测试通过；Scene 兼容镜像保留。

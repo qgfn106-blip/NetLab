@@ -513,3 +513,10 @@ R30 的自动化 UI 验收脚本在 `NetlabExtras/scratch/verify_r30.mjs`（引�
 - **传递函数（R34）**：`#analysisInputNode` / `#analysisOutputNode` → `runAnalysisTransfer()` → `POST /api/analysis/tf`（体 `{input_node,output_node,points}`，另有 `node/field/expr/numerator/denominator/zeros/poles/gain/method/dt/duration/delay_pade_order`）；结果 `state.analysisTF` 含 `bode/state_space/step` 等，摘要写入 `#analysisTFOut`，`#analysisTFView` 切 bode/step 视图，`#analysisTFChart` 绘制。
 - **网络传函推导**：`GET /api/analysis/transfer?input=&output=&domain=s`；**相平面**：`POST /api/analysis/phase`；**插件分析**：`POST /api/analysis/plugin`（`kind/params/probes/input_node/output_node`）。
 - **Bode 读数**：鼠标移动/按住拖动连续读数、`←/→` 吸附采样点（`Shift` ×10），提示条与角标见 `drawAnalysisTF()` / `attachTfCursor()`；对数轴反查公式见 [MATH.md](MATH.md)。
+
+## 22. 分析图表外观设置与导出（2026-11-22/23 落地，2026-12-05 校正）
+
+- **外观配置**：`ChartAppearance`（`frontend/app/analysis_chart_appearance.ts:13`）覆盖画布尺寸、DPI、字体、线宽、配色、坐标轴范围/刻度、网格、图例、标记、箭头与曲线样式；内置 `default` / `matlab` / `publication` / `minimal` 四档预设（`:96`）。
+- **子图设置**：工作台“图表设置”对话框（`analysis_workbench_chart_settings.ts:136` 的 `openChartSettingsDialog`）只修改当前子图，随工程保存；`x_min/x_max/y_min/y_max` 留空表示自动取景。
+- **导出**：工作台工具栏选择 `png/svg/pdf/spec/csv/json/zip` 与“当前画布/全部状态”后调用 `exportResult()`（`analysis_workbench_actions.ts:207`）；桌面环境用 `saveBlobViaDesktop()`（`:134`）原生另存，浏览器用 `previewExport()`（`:148`）预览下载。
+- **后端**：`POST /api/analysis/workbench/export`（`server_analysis/workbench.py:423`）→ `export_session()`；`ChartAppearance` 经 `export_bundle.py:214` 校验并映射为 PlotKit 画布/DPI/字体/线宽/坐标轴外观。导出只引用后端缓存结果，前端提交选择。

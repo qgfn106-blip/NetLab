@@ -89,10 +89,10 @@ try {
   await page.waitForTimeout(250);
   await page.waitForFunction(() => {
     const text = document.querySelector('.analysis-chart-readout')?.textContent || '';
-    return /Hz|dB|°/.test(text);
+    return /rad\/s|dB|°/.test(text);
   }, null, { timeout: 5000 });
   const readout = await page.locator('.analysis-chart-readout').innerText();
-  assert(/dB|°|Hz/.test(readout), '悬停读数缺少频率/幅值/相位: ' + readout);
+  assert(/dB|°|rad\/s/.test(readout), '悬停读数缺少频率/幅值/相位: ' + readout);
 
   // 3b) 离开图表必须清除游标，状态栏不得残留上一张图的值。
   await page.mouse.move(5, 5);
@@ -108,6 +108,11 @@ try {
   await reset.first().click();
 
   // 4b) 频响通路可切到 FFT 轨迹近似；状态栏明确标注近似且不参与判稳。
+  // 默认扫频已改为 0.01–1000 rad/s（0.0016–159 Hz），FFT 需要更长的阶跃窗口覆盖一个十倍频程。
+  await page.locator('[data-awb="step-duration"]').fill('2');
+  await page.locator('[data-awb="step-duration"]').dispatchEvent('change');
+  await page.locator('[data-awb="step-dt"]').fill('0.001');
+  await page.locator('[data-awb="step-dt"]').dispatchEvent('change');
   await page.locator('[data-awb="frequency-path"]').selectOption('fft_trajectory');
   await page.locator('[data-awb="run"]').click();
   await page.waitForFunction(() => (document.querySelector('.awb-status')?.textContent || '').includes('FFT 近似'), null, { timeout: 30000 });

@@ -34,6 +34,8 @@ import {
 import { WorkbenchActions } from './analysis_workbench_actions.js';
 import { loopListHtml } from './analysis_workbench_loops.js';
 
+const TWO_PI = 2 * Math.PI;
+const formatOmega = (hz: number): string => String(Number((hz * TWO_PI).toPrecision(6)));
 export class AnalysisWorkbench extends WorkbenchActions {
   private readonly options: { onKindChange?: (kind: AnalysisKind) => void };
   private initialUi: WorkbenchUiRec;
@@ -327,8 +329,8 @@ export class AnalysisWorkbench extends WorkbenchActions {
       '<div class="awb-params">',
       '  <label>输入源 <select data-awb="input">' + this.sourceOptions(active?.input_source) + '</select></label>',
       '  <label>输出 <select data-awb="output">' + this.outputOptions(active?.output) + '</select></label>',
-      '  <label>f 起 <input type="number" data-awb="f-start" min="0.000001" step="any" value="' + this.params.f_start + '"></label>',
-      '  <label>f 止 <input type="number" data-awb="f-stop" min="0.000001" step="any" value="' + this.params.f_stop + '"></label>',
+      '  <label>ω 起 (rad/s) <input type="number" data-awb="f-start" min="0.000001" step="any" value="' + formatOmega(this.params.f_start) + '"></label>',
+      '  <label>ω 止 (rad/s) <input type="number" data-awb="f-stop" min="0.000001" step="any" value="' + formatOmega(this.params.f_stop) + '"></label>',
       '  <label>点数 <input type="number" data-awb="points" min="2" max="2001" step="1" value="' + this.params.points + '"></label>',
       (this.activeKind === 'bode' || this.activeKind === 'poles') ? '  <label>频响通路 <select data-awb="frequency-path">' + optionHtml('descriptor_linearized', '描述器线性化', this.frequencyPath === 'descriptor_linearized') + optionHtml('fft_trajectory', 'FFT 近似（不判稳）', this.frequencyPath === 'fft_trajectory') + '</select></label>' : '',
       '  <label>阶跃 dt <input type="number" data-awb="step-dt" min="0.000000001" step="any" value="' + this.params.step_dt + '"></label>',
@@ -405,28 +407,6 @@ export class AnalysisWorkbench extends WorkbenchActions {
     return names.map((name) => optionHtml(name, name, name === chosen)).join('');
   }
 
-  private bindParamInputs(): void {
-    type NumericParamKey = 'f_start' | 'f_stop' | 'points' | 'step_dt' | 'step_duration';
-    const bindNumber = (selector: string, key: NumericParamKey) => {
-      const input = this.navHost.querySelector(selector) as HTMLInputElement | null;
-      input?.addEventListener('change', () => {
-        const value = Number(input.value);
-        if (Number.isFinite(value)) this.params[key] = value;
-      });
-    };
-    bindNumber('[data-awb="f-start"]', 'f_start');
-    bindNumber('[data-awb="f-stop"]', 'f_stop');
-    bindNumber('[data-awb="points"]', 'points');
-    bindNumber('[data-awb="step-dt"]', 'step_dt');
-    bindNumber('[data-awb="step-duration"]', 'step_duration');
-    const feedback = this.navHost.querySelector('[data-awb="feedback"]') as HTMLSelectElement | null;
-    feedback?.addEventListener('change', () => {
-      const value = feedback.value === '' ? null : Number(feedback.value);
-      this.params.feedback_sign = value === 1 || value === -1 ? value : null; this.params.feedback_sign_confirmed = this.params.feedback_sign !== null;
-    });
-    const frequencyPath = this.navHost.querySelector('[data-awb="frequency-path"]') as HTMLSelectElement | null;
-    frequencyPath?.addEventListener('change', () => { this.frequencyPath = frequencyPath.value === 'fft_trajectory' ? 'fft_trajectory' : 'descriptor_linearized'; });
-  }
 
   protected activeState(): WorkbenchStateRec | undefined {
     const session = this.session;
@@ -517,7 +497,12 @@ export class AnalysisWorkbench extends WorkbenchActions {
       || active?.input_source
       || String(independentCircuitSources(this.circuit?.nodes, this.circuit?.edges)[0]?.name || '');
     const nodes = electricalCircuitNodes(this.circuit?.nodes);
-    const preferred = nodes.find((node) => String(node.name || '').toLowerCase() === 'out')
+    const outputPort = nodes.find((node) => {
+      const params = (node.params || {}) as Record<string, unknown>;
+      return String(params.port_direction || '') === 'output';
+    });
+    const preferred = outputPort
+      || nodes.find((node) => String(node.name || '').toLowerCase() === 'out')
       || nodes.find((node) => /out|vout|load/i.test(String(node.name || '')))
       || nodes[nodes.length - 1];
     const output = (this.navHost.querySelector('[data-awb="output"]') as HTMLSelectElement | null)?.value

@@ -24,6 +24,7 @@ export const MARKER_SYMBOLS: Record<string, string> = {
 
 export const DETAIL_LABELS: Record<string, string> = {
   frequency_hz: '频率 (Hz)',
+  frequency_rad_s: '角频率 (rad/s)',
   magnitude_db: '幅值 (dB)',
   phase_deg: '相位 (°)',
   slope_db_per_dec: '局部斜率 (dB/dec)',
@@ -35,6 +36,7 @@ export const DETAIL_LABELS: Record<string, string> = {
   gain_margin_db: '增益裕度 (dB)',
   phase_margin_deg: '相位裕度 (°)',
   margin_frequency_hz: '裕度频率 (Hz)',
+  margin_frequency_rad_s: '裕度角频率 (rad/s)',
   closed_loop_stable: '闭环稳定',
   output: '输出',
   element: '断裂元件',
@@ -70,6 +72,14 @@ export function fmtFrequency(hz: number | null): string {
 
 export { clampRange } from './analysis_chart_model.js';
 
+export function fmtAngularFrequency(omega: number | null): string {
+  if (omega === null || !Number.isFinite(omega)) return '—';
+  const abs = Math.abs(omega);
+  if (abs >= 1e6) return fmtDetail(omega / 1e6, 3, 'Mrad/s');
+  if (abs >= 1e3) return fmtDetail(omega / 1e3, 3, 'krad/s');
+  return fmtDetail(omega, 3, 'rad/s');
+}
+
 export function categoryLabel(category: string): string {
   return ({ stability: '稳定/极点', response: '响应', margin: '裕度', loop: '回路' } as Record<string, string>)[category] || category;
 }
@@ -78,7 +88,7 @@ export function pointSummary(curve: AnalysisCurve, index: number): string {
   const x = curve.x[index];
   const y = curve.y[index];
   const parts: string[] = [];
-  if (curve.axes[0] === 'f') parts.push('f = ' + fmtFrequency(x));
+  if (curve.axes[0] === 'f') parts.push('ω = ' + fmtAngularFrequency(x));
   else parts.push(curve.axes[0] + ' = ' + fmtDetail(x));
   if (curve.axes[1] === 'mag_db') parts.push('|H| = ' + fmtDetail(y, 3, 'dB'));
   else if (curve.axes[1] === 'phase_deg') parts.push('∠H = ' + fmtDetail(y, 2, '°'));
@@ -92,7 +102,7 @@ export function pointSummary(curve: AnalysisCurve, index: number): string {
 export function markerSummary(marker: AnalysisMarker): string {
   const detail = marker.detail || {};
   const parts: string[] = [];
-  if (marker.axis_x === 'f') parts.push('f = ' + fmtFrequency(marker.x));
+  if (marker.axis_x === 'f') parts.push('ω = ' + fmtAngularFrequency(marker.x));
   if (Number.isFinite(marker.y)) parts.push(fmtDetail(marker.y, 3));
   for (const key of ['gain_margin_db', 'phase_margin_deg', 'real', 'imag']) {
     const value = asNumber(detail[key]);

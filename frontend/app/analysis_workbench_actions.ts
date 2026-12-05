@@ -23,7 +23,7 @@ export abstract class WorkbenchActions {
   protected params: {
     f_start: number; f_stop: number; points: number; step_dt: number; step_duration: number;
     feedback_sign: number | null; feedback_sign_confirmed: boolean;
-  } = { f_start: 1, f_stop: 1e5, points: 121, step_dt: 1e-5, step_duration: 5e-3, feedback_sign: null, feedback_sign_confirmed: false };
+  } = { f_start: 0.01 / (2 * Math.PI), f_stop: 1000 / (2 * Math.PI), points: 121, step_dt: 1e-5, step_duration: 5e-3, feedback_sign: null, feedback_sign_confirmed: false };
   protected frequencyPath = 'descriptor_linearized';
   protected loopCandidates: Array<Record<string, unknown>> = [];
   protected loopGroups: Array<Record<string, unknown>> = [];
@@ -36,6 +36,34 @@ export abstract class WorkbenchActions {
   protected exportFormat = 'png';
   protected exportScope: 'subcanvas' | 'canvas' = 'subcanvas';
   protected lastCursor: { frequency: number; unit: string; canvasId: string } | null = null;
+
+  protected bindParamInputs(): void {
+    const twoPi = 2 * Math.PI;
+    type NumericParamKey = 'f_start' | 'f_stop' | 'points' | 'step_dt' | 'step_duration';
+    const bindNumber = (
+      selector: string,
+      key: NumericParamKey,
+      toStorage: (value: number) => number = (value) => value,
+    ) => {
+      const input = this.navHost.querySelector(selector) as HTMLInputElement | null;
+      input?.addEventListener('change', () => {
+        const value = Number(input.value);
+        if (Number.isFinite(value)) this.params[key] = toStorage(value);
+      });
+    };
+    bindNumber('[data-awb="f-start"]', 'f_start', (value) => value / twoPi);
+    bindNumber('[data-awb="f-stop"]', 'f_stop', (value) => value / twoPi);
+    bindNumber('[data-awb="points"]', 'points');
+    bindNumber('[data-awb="step-dt"]', 'step_dt');
+    bindNumber('[data-awb="step-duration"]', 'step_duration');
+    const feedback = this.navHost.querySelector('[data-awb="feedback"]') as HTMLSelectElement | null;
+    feedback?.addEventListener('change', () => {
+      const value = feedback.value === '' ? null : Number(feedback.value);
+      this.params.feedback_sign = value === 1 || value === -1 ? value : null; this.params.feedback_sign_confirmed = this.params.feedback_sign !== null;
+    });
+    const frequencyPath = this.navHost.querySelector('[data-awb="frequency-path"]') as HTMLSelectElement | null;
+    frequencyPath?.addEventListener('change', () => { this.frequencyPath = frequencyPath.value === 'fft_trajectory' ? 'fft_trajectory' : 'descriptor_linearized'; });
+  }
 
   protected abstract selectedCanvas(): WorkbenchCanvasRec | null;
   protected abstract currentKind(): AnalysisKind;

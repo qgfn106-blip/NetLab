@@ -17,6 +17,7 @@ const MARKER_SYMBOLS = {
 };
 const DETAIL_LABELS = {
   frequency_hz: "\u9891\u7387 (Hz)",
+  frequency_rad_s: "\u89D2\u9891\u7387 (rad/s)",
   magnitude_db: "\u5E45\u503C (dB)",
   phase_deg: "\u76F8\u4F4D (\xB0)",
   slope_db_per_dec: "\u5C40\u90E8\u659C\u7387 (dB/dec)",
@@ -28,6 +29,7 @@ const DETAIL_LABELS = {
   gain_margin_db: "\u589E\u76CA\u88D5\u5EA6 (dB)",
   phase_margin_deg: "\u76F8\u4F4D\u88D5\u5EA6 (\xB0)",
   margin_frequency_hz: "\u88D5\u5EA6\u9891\u7387 (Hz)",
+  margin_frequency_rad_s: "\u88D5\u5EA6\u89D2\u9891\u7387 (rad/s)",
   closed_loop_stable: "\u95ED\u73AF\u7A33\u5B9A",
   output: "\u8F93\u51FA",
   element: "\u65AD\u88C2\u5143\u4EF6"
@@ -55,6 +57,13 @@ function fmtFrequency(hz) {
   return fmtDetail(hz, 3, "Hz");
 }
 import { clampRange } from "./analysis_chart_model.js";
+function fmtAngularFrequency(omega) {
+  if (omega === null || !Number.isFinite(omega)) return "\u2014";
+  const abs = Math.abs(omega);
+  if (abs >= 1e6) return fmtDetail(omega / 1e6, 3, "Mrad/s");
+  if (abs >= 1e3) return fmtDetail(omega / 1e3, 3, "krad/s");
+  return fmtDetail(omega, 3, "rad/s");
+}
 function categoryLabel(category) {
   return { stability: "\u7A33\u5B9A/\u6781\u70B9", response: "\u54CD\u5E94", margin: "\u88D5\u5EA6", loop: "\u56DE\u8DEF" }[category] || category;
 }
@@ -62,7 +71,7 @@ function pointSummary(curve, index) {
   const x = curve.x[index];
   const y = curve.y[index];
   const parts = [];
-  if (curve.axes[0] === "f") parts.push("f = " + fmtFrequency(x));
+  if (curve.axes[0] === "f") parts.push("\u03C9 = " + fmtAngularFrequency(x));
   else parts.push(curve.axes[0] + " = " + fmtDetail(x));
   if (curve.axes[1] === "mag_db") parts.push("|H| = " + fmtDetail(y, 3, "dB"));
   else if (curve.axes[1] === "phase_deg") parts.push("\u2220H = " + fmtDetail(y, 2, "\xB0"));
@@ -75,7 +84,7 @@ function pointSummary(curve, index) {
 function markerSummary(marker) {
   const detail = marker.detail || {};
   const parts = [];
-  if (marker.axis_x === "f") parts.push("f = " + fmtFrequency(marker.x));
+  if (marker.axis_x === "f") parts.push("\u03C9 = " + fmtAngularFrequency(marker.x));
   if (Number.isFinite(marker.y)) parts.push(fmtDetail(marker.y, 3));
   for (const key of ["gain_margin_db", "phase_margin_deg", "real", "imag"]) {
     const value = asNumber(detail[key]);
@@ -211,6 +220,7 @@ export {
   clampRange,
   drawNyquistDirections,
   escapeDetailHtml,
+  fmtAngularFrequency,
   fmtDetail,
   fmtFrequency,
   markerSummary,

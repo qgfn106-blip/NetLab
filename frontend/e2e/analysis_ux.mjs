@@ -114,9 +114,9 @@ try {
   const chartBox = await page.locator('.analysis-chart-canvas').boundingBox();
   assert(chartBox, '分析画布没有布局尺寸');
   await page.mouse.move(chartBox.x + chartBox.width * 0.45, chartBox.y + chartBox.height * 0.35, { steps: 3 });
-  await page.waitForFunction(() => /f\s*=\s*\d/.test(document.querySelector('.analysis-chart-readout')?.textContent || ''), null, { timeout: 8000 });
+  await page.waitForFunction(() => /(?:f|ω)\s*=\s*\d/.test(document.querySelector('.analysis-chart-readout')?.textContent || ''), null, { timeout: 8000 });
   const readout = await page.locator('.analysis-chart-readout').innerText();
-  assert(/f\s*=\s*\d/.test(readout), `读数缺少频率: ${readout}`);
+  assert(/(?:f|ω)\s*=\s*\d/.test(readout), `读数缺少频率: ${readout}`);
   await page.locator('#analWinClose').click();
   await page.waitForSelector('#analWin', { state: 'hidden', timeout: 5000 });
 

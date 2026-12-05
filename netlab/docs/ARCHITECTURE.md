@@ -15,7 +15,7 @@
 | 想加电路元件 | 5.7 → 8 → [EXTENDING.md](EXTENDING.md) 第 3 节 |
 | 想改前端交互/画面 | 11 → [EXTENDING.md](EXTENDING.md) 第 8 节 |
 | 线上报错/结果不对 | 12、15、16 |
-| 要动代码 / 改文件 | 先读 [CODE_STANDARDS.md](CODE_STANDARDS.md)（Python black+flake8、前端 TypeScript+esbuild，D119 规范 SSOT） |
+| 要动代码 / 改文件 | 先读 `NetlabExtras/Private-Docs/netlab/docs/CODE_STANDARDS.md`（Python black+flake8、前端 TypeScript+esbuild，D119 规范 SSOT；内部治理文档已迁私有库） |
 
 文档里的“文件/符号”都指源码中的真实名字，不用记行号，改版后仍然可搜。
 
@@ -951,7 +951,7 @@ scheduleChartDraw 70–80ms ─► drawChart：二分定位时间窗 → 稠密�
 - **输入白名单**：Pydantic `extra="forbid"` + `validate_params` 拒绝未知参数 + `json_safe` 拒绝非 JSON 类型/NaN/Inf/超限结构。
 - **输出隔离**：连接拿到只读视图；节点拿到深拷贝；返回值再校验。
 - **前端不拼 HTML**：全部 `textContent` / `value`；Canvas 绘制文本。
-- **默认只监听 127.0.0.1**，无 CORS、无认证、无 TLS。暴露到公网前必须自己加认证、限流与反向代理。
+- **默认只监听 127.0.0.1**：`python -m netlab` 直起时无 CORS、无认证、无 TLS；桌面壳已用 X-Netlab-Token/cookie 守卫写接口（`server.py:266-376`）。暴露到公网前必须自己加认证、限流与反向代理。
 - **关闭接口只允许本机**（`request.client.host` 必须是 loopback）且必须 `confirm=true`；关闭时 `os._exit(0)` 释放端口。
 - 场景导入上限 2 MB，导入/清空/切模式/删模板都有前端确认。
 
@@ -967,7 +967,7 @@ scheduleChartDraw 70–80ms ─► drawChart：二分定位时间窗 → 稠密�
 | 新增场景模板 | `core/model/templates.py` | builder + `TEMPLATES` / `SIM_PRESETS` |
 | 新增参数类型 | `core/compute/params.py` + `frontend/app.ts` | `ParamSpec.coerce` / `to_dict`；`buildParamField` / `collectParamValues` |
 | 新增模式 | `core/model/scene.py` + `server.py` + `frontend/app.ts` + `core/model/templates.py` | `MODES`、`ensure_engine`、`/api/mode`、`kindListFor`、空白模板 |
-| 新增 HTTP 接口 | `server.py` | Pydantic 模型 + 路由 + `SERVICE.mutate` |
+| 新增 HTTP 接口 | `server_*/<对应子模块>.py`（`/api` 路由已分散；`server.py` 只做 include_router 装配） | Pydantic 模型 + 路由 + `SERVICE.mutate` |
 | 改节点/边外观 | `frontend/app.ts` | `drawNodes` / `drawEdges` / `nodeValueText` |
 | 改信号图/相图 | `frontend/app.ts` | `drawChart` / `drawPhase` |
 | 改数值算法 | `core/compute/linalg.py` / `statespace.py` / `waveform.py` | 对应函数 |
@@ -1041,8 +1041,8 @@ node tools/cdp_eval.mjs "document.title"
 
 这些不是“待办清单”，而是读代码时容易误判的地方：
 
-1. **内存场景，无持久化**：没有数据库/文件存储；导出 JSON 是唯一保存方式。
-2. **单实例单用户**：`SERVICE` 是模块级单例，同一进程只有一个场景。
+1. **运行时在内存，但有 .netlab 工程持久化**：无数据库；`core/model/project.py` 的 `save_project` / `load_project` / `atomic_write` 负责工程文件落盘，导出 JSON 只是其中一种交换方式。
+2. **单进程单用户（无账号体系），但可多场景**：`SERVICE` 是模块级 `NetworkContainer`（`server.py:82`），通过 `networks.py:1022/1082` 的 `add_network` / `remove_network` 管理多个网络；同一进程仍无登录/多租户。
 3. **vector 导入不自动加延迟**：`Scene.load_payload` 只在 `mode == "signal"` 时自动把成环边设为延迟。手工构造 vector 模板时要显式写 `"delay": true`。
 4. **清空按钮对 vector 不准确**：`/api/scene/clear` 目前是 `signal ? blank_signal : blank_circuit`，vector 会变成电路空白场景。改模式逻辑时顺手修。
 5. **模式切换是“换空白场景”**，不是保留拓扑换引擎；会丢当前工作。

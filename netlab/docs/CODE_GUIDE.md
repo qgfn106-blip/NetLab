@@ -4,7 +4,7 @@
 >
 > 本文事实来自当前工作树（**初版 2026-11-07 复核；2026-11-30 补充插件中心与三层执行链；2026-12-03 补充权限闸门与快照持久化**）。结论后附 `文件:行` 证据；**行号与行数为当时快照，随代码演进会漂移，以实际源码为准**（需要精确行数时以仓库当前源码 `wc -l` 为准）。
 >
-> 编码/格式规范（Python black+flake8、前端 TypeScript+esbuild）以 [CODE_STANDARDS.md](CODE_STANDARDS.md) 为唯一 SSOT（决策 D119）。
+> 编码/格式规范（Python black+flake8、前端 TypeScript+esbuild）以 `NetlabExtras/Private-Docs/netlab/docs/CODE_STANDARDS.md` 为唯一 SSOT（决策 D119；内部治理文档已迁私有库）。
 >
 > 注意：`server.py` / `run.py` / `plotkit_bridge.py` 位于 **`netlab/` 包根**，不是仓库根 `NetlabHome/`。
 
@@ -45,9 +45,9 @@ NetlabHome/
 │  │  ├─ model/              # 连接与网络：Scene、图、功能块、工程文件、模板、工作区、端口契约(ports)、图纸模型(schematic)、视图配置(ui_profile)
 │  │  └─ common/             # 公共：limits（上限、错误类型、类型转换）、fastcopy（状态快拷贝）
 │  ├─ desktop/               # 桌面壳：当前入口是 pywebview + WebView2（另有遗留 Qt 文件）
-│  ├─ tests/                 # pytest 测试（91 个 test_*.py 文件）
-│  ├─ docs/                  # 文档（需求/决策/进度/本导读都在这里）
-│  ├─ server.py              # FastAPI 应用与全部 /api 端点（≈2.4k 行）
+│  ├─ tests/                 # pytest 测试（236 个顶层 test_*.py 文件；含 evals/、benchmarks/ 共 246 个）
+│  ├─ docs/                  # 公开文档（本导读/架构/数学/扩展指南等）；内部台账见 NetlabExtras/Private-Docs/netlab/docs/
+│  ├─ server.py              # FastAPI 应用装配与 include_router；/api 端点分散在 server_shell/、server_analysis/、server_scene/ 等子模块
 │  ├─ run.py                 # 一键启动：uvicorn + 自动开浏览器
 │  ├─ plotkit_bridge.py      # 把 PlotKit 作为子应用挂到 /plotkit（可选依赖）
 │  └─ （无 shim）             # D85：33 个转发 shim 已删除，引用全部用 netlab.core.*
@@ -144,7 +144,7 @@ NetlabHome/
 
 | 模块 | 行数 | 职责 |
 | --- | ---: | --- |
-| `netlab/server.py` | 2438 | FastAPI 应用：静态前端、全部 `/api/*` 端点、`SERVICE` 单例、PlotKit 挂载、复数频响、块行为/结构对比、插件管理/分析/UI profile。 |
+| `netlab/server.py` | 561 | FastAPI 应用装配：静态前端、`SERVICE` 单例（`NetworkContainer`）与 PlotKit 挂载；各 `/api/*` 路由由 `server_*/` 子模块注册。 |
 | `netlab/run.py` | 121 | 启动器：解析 `--host/--port`，起 uvicorn，健康检查后开浏览器。 |
 | `netlab/plotkit_bridge.py` | 708 | 把 PlotKit 子应用挂到 `/plotkit`；探针帧同步 + `analysis:` 独立分析曲线数据集（不随 recorder t 追加）。 |
 | `netlab/desktop/__main__.py` | 22 | 桌面入口：`python -m netlab.desktop` → `webview_app.main()`。 |

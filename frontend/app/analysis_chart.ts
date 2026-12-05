@@ -355,11 +355,41 @@ export class AnalysisChart {
       const width = Math.max(this.canvasWrap.clientWidth || 640, 240);
       const height = Math.max(this.canvasWrap.clientHeight || this.options.height || 360, 200);
       const boxRatio = Math.max(0.4, (width - 80) / Math.max(height - 70, 80));
-      const maxAbs = Math.max(1.02, Math.abs(xlim[0]), Math.abs(xlim[1]), Math.abs(ylimits[0][0]), Math.abs(ylimits[0][1]));
-      const yspan = maxAbs * 2.3;
-      const xspan = yspan * boxRatio;
-      xlim = [-xspan / 2, xspan / 2];
-      ylimits[0] = [-yspan / 2, yspan / 2];
+      const parseLimit = (raw: string): number | null => {
+        if (!raw.trim()) return null;
+        const parsed = Number(raw);
+        return Number.isFinite(parsed) ? parsed : null;
+      };
+      const explicitX = [parseLimit(this.appearance.x_min), parseLimit(this.appearance.x_max)];
+      const explicitY = [parseLimit(this.appearance.y_min), parseLimit(this.appearance.y_max)];
+      const hasExplicitX = explicitX[0] !== null && explicitX[1] !== null && (explicitX[0] as number) < (explicitX[1] as number);
+      const hasExplicitY = explicitY[0] !== null && explicitY[1] !== null && (explicitY[0] as number) < (explicitY[1] as number);
+      if (hasExplicitX || hasExplicitY) {
+        if (hasExplicitX) xlim = [explicitX[0] as number, explicitX[1] as number];
+        if (hasExplicitY) ylimits[0] = [explicitY[0] as number, explicitY[1] as number];
+      } else {
+        // Nyquist 曲线低频段虚部可达上千，若按极值取景会把曲线挤在原点。
+        // 用幅值中位数附近的区域作为默认视窗，聚焦临界点附近，完整曲线可用坐标范围或滚轮缩放查看。
+        const magnitudes: number[] = [];
+        for (const curve of envelope.curves) {
+          for (const value of curve.y) if (Number.isFinite(value)) magnitudes.push(Math.abs(value));
+        }
+        magnitudes.sort((left, right) => left - right);
+        const quantile = (fraction: number): number => {
+          if (!magnitudes.length) return 0;
+          const index = Math.min(magnitudes.length - 1, Math.max(0, Math.floor(fraction * (magnitudes.length - 1))));
+          return magnitudes[index];
+        };
+        const half = Math.max(1.5, Math.min(20, quantile(0.55) * 0.8 || 2));
+        const ySpan = half * 2;
+        let xSpan = ySpan * boxRatio;
+        let xLo = -xSpan / 2;
+        let xHi = xSpan / 2;
+        if (xLo > -1.15) { xLo = -1.15; xSpan = xHi - xLo; }
+        if (xHi < 0.6) { xHi = 0.6; xSpan = xHi - xLo; }
+        xlim = [xLo, xHi];
+        ylimits[0] = [-half, half];
+      }
     }
     return { xlim, ylims: ylimits };
   }

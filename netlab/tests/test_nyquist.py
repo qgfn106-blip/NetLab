@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import json
 import math
 
 import numpy as np
@@ -135,6 +136,26 @@ def test_imaginary_axis_pole_is_indeterminate():
     assert payload["metrics"]["determinate"] is False
     assert payload["metrics"]["stable"] is None
     assert any(item["code"] == "nyquist_imaginary_axis_pole" for item in payload["warnings"])
+
+
+def test_envelope_source_poles_are_json_serializable():
+    frequencies, loop = _first_order(10.0, -1.0)
+    payload = nyquist_envelope(
+        frequencies,
+        loop,
+        source={"kind": "test"},
+        poles={
+            "finite": [complex(-10.0, 0.0), complex(-1e-7, 0.0)],
+            "right_half_plane": 0,
+            "on_imaginary_axis": False,
+            "imaginary_poles": [],
+        },
+    )
+    encoded = json.dumps(payload, ensure_ascii=False, sort_keys=True)
+    assert "poles" in encoded
+    finite = payload["source"]["poles"]["finite"]
+    assert finite[0] == {"real": -10.0, "imag": 0.0}
+    assert finite[1]["real"] == pytest.approx(-1e-7)
 
 
 def test_envelope_validates():

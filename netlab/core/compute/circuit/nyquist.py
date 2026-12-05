@@ -40,6 +40,32 @@ def frequency_array(frequencies: Any) -> np.ndarray:
     return values
 
 
+def _jsonable_poles(poles: Any) -> dict[str, Any]:
+    """把极点载荷转换成 JSON 可序列化结构（复数写成 {real, imag}）。"""
+    if poles is None or (isinstance(poles, dict) and not poles):
+        return {}
+    source = poles if isinstance(poles, dict) else {"finite": poles}
+
+    def convert(value: Any) -> Any:
+        if isinstance(value, complex):
+            return {"real": float(value.real), "imag": float(value.imag)}
+        if isinstance(value, np.ndarray):
+            return [convert(item) for item in value.tolist()]
+        if isinstance(value, (list, tuple)):
+            return [convert(item) for item in value]
+        if isinstance(value, dict):
+            return {str(key): convert(item) for key, item in value.items()}
+        if isinstance(value, np.bool_):
+            return bool(value)
+        if isinstance(value, np.integer):
+            return int(value)
+        if isinstance(value, np.floating):
+            return float(value)
+        return value
+
+    return convert(source)
+
+
 def complex_payload(values: Any, *, prefix: str = "") -> dict[str, list[float]]:
     array = np.asarray(values, dtype=np.complex128).reshape(-1)
     real = array.real.tolist()
@@ -424,7 +450,7 @@ def nyquist_envelope(
             "break_element": element,
             "output": output,
             "feedback_sign": float(feedback_sign),
-            "poles": dict(poles or {}),
+            "poles": _jsonable_poles(poles),
         }
     )
     return envelope(

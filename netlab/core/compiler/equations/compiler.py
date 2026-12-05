@@ -44,6 +44,39 @@ class CompiledEquationModel:
     cache_key: str
     compiler_version: str = COMPILER_VERSION
 
+    @classmethod
+    def failure(
+        cls,
+        model: CompiledModel,
+        *,
+        code: str,
+        message: str,
+        provider: str = "",
+    ) -> "CompiledEquationModel":
+        """构造正式失败产物；失败必须是可诊断对象，不得用错误字典冒充产物。"""
+        diagnostic = EquationDiagnostic(code=code, message=message, severity="error")
+        structure = SparseStructure(variables=(), rows=(), column_count=0, nnz=0)
+        program = EquationProgram(
+            mode=model.mode,
+            variables=(),
+            equations=(),
+            diagnostics=(diagnostic,),
+        )
+        system = AssembledSystem(matrix=(), rhs=(), variables=(), structure=structure)
+        return cls(
+            model_fingerprint=model.model_fingerprint,
+            mode=model.mode,
+            provider=provider,
+            program=program,
+            structure=structure,
+            system=system,
+            solver_config=DEFAULT_SOLVER_CONFIG,
+            diagnostics=(diagnostic,),
+            execution_plan=(),
+            context_fingerprint="",
+            cache_key="",
+        )
+
     @property
     def has_errors(self) -> bool:
         return any(item.is_error for item in self.diagnostics)

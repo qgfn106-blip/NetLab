@@ -182,6 +182,7 @@ class Runtime:
         initial_state: Mapping[str, Any] | None = None,
         block_instances: Any = None,
         solver_options: Any = None,
+        backend: Any = None,
     ) -> None:
         self._compiled = compiled
         self._disposed = False
@@ -189,8 +190,6 @@ class Runtime:
         self._last_stats: dict[str, Any] = {}
         self._state_dirty = False
         self._paused = False
-
-        import importlib
 
         from ..runtime.state import RuntimeState
 
@@ -210,18 +209,14 @@ class Runtime:
         if initial_state is not None:
             self.import_component_state(initial_state)
 
-        create_engine = importlib.import_module(
-            "..model.engine_registry", __package__
-        ).create_engine
-        # 把编译计划真正交给引擎：执行顺序/变量布局来自 CompiledModel，
-        # 不再让引擎仅凭 Scene 插入顺序重新推导。
-        try:
-            self._engine = create_engine(compiled.mode, self._scene, plan=compiled)
-        except TypeError as exc:
-            # 兼容测试/旧插件替换的两参数 create_engine 工厂；生产入口接受 plan。
-            if "plan" not in str(exc):
-                raise
-            self._engine = create_engine(compiled.mode, self._scene)
+        if backend is None:
+            from ..compute.assembly import create_compute_backend
+
+            # 把编译计划真正交给后端：执行顺序/变量布局来自 CompiledModel，
+            # 不再让引擎仅凭 Scene 插入顺序重新推导。
+            backend = create_compute_backend(compiled.mode, self._scene, plan=compiled)
+        self._backend = backend
+        self._engine = getattr(backend, "engine", backend)
 
     # ---- 基本属性 ---------------------------------------------------------
     @property
@@ -245,6 +240,11 @@ class Runtime:
         return self._engine
 
     @property
+    def backend(self) -> Any:
+        """当前 Compute Backend（Runtime 的正式执行接口）。"""
+        return self._backend
+
+    @property
     def generation(self) -> int:
         return self._generation
 
@@ -262,7 +262,7 @@ class Runtime:
         if checkpoint is None and not self._state_dirty:
             return
         if checkpoint is None:
-            checkpoint = self._engine.capture_checkpoint()
+            checkpoint = self._backend.capture_checkpoint()
         nodes = checkpoint.get("nodes", {}) if isinstance(checkpoint, Mapping) else {}
         if isinstance(nodes, Mapping):
             for node_id, values in nodes.items():
@@ -336,7 +336,7 @@ class Runtime:
     def export_component_state(self) -> dict[str, Any]:
         """导出当前引擎运行态为普通字典（节点 data/state/inputs、边 state、时间）。"""
         self._ensure_alive()
-        checkpoint = self._engine.capture_checkpoint()
+        checkpoint = self._backend.capture_checkpoint()
         self._sync_component_states(checkpoint)
         nodes: dict[str, Any] = {}
         raw_nodes = checkpoint.get("nodes", {}) if isinstance(checkpoint, Mapping) else {}
@@ -372,13 +372,7 @@ class Runtime:
     def initialize(self) -> "Runtime":
         self._ensure_alive()
         if not self._initialized:
-            initializer = getattr(self._engine, "initialize", None)
-            if callable(initializer):
-                initializer()
-            else:
-                reset = getattr(self._engine, "reset", None)
-                if callable(reset):
-                    reset()
+            self._backend.initialize(self._compiled)
             self._initialized = True
         return self
 
@@ -408,7 +402,7 @@ class Runtime:
         step_kwargs: dict[str, Any] = {}
         if deadline is not None:
             step_kwargs["deadline"] = deadline
-        stats = self._engine.step(step_dt, **step_kwargs)
+        stats = self._backend.step(step_dt, **step_kwargs)
         self._generation += 1
         self._last_stats = copy.deepcopy(stats) if isinstance(stats, dict) else {}
         self._state_dirty = True
@@ -416,7 +410,7 @@ class Runtime:
 
     def reset(self) -> None:
         self._ensure_alive()
-        self._engine.reset()
+        self._backend.reset()
         self._generation = 0
         self._initialized = True
         self._last_stats = {}
@@ -424,19 +418,19 @@ class Runtime:
 
     def zero_time(self) -> None:
         self._ensure_alive()
-        self._engine.zero_time()
+        self._backend.zero_time()
         self._state_dirty = True
 
     def capture_checkpoint(self) -> dict[str, Any]:
         self._ensure_alive()
-        return copy.deepcopy(self._engine.capture_checkpoint())
+        return copy.deepcopy(self._backend.capture_checkpoint())
 
     def snapshot(self) -> RuntimeSnapshot:
         # 延迟导入：避免 netlab.core.model 包导入期拉起 compute 依赖链（A7）。
         from ..model.scene_fingerprint import scene_fingerprint as _scene_fingerprint
 
         self._ensure_alive()
-        checkpoint = self._engine.capture_checkpoint()
+        checkpoint = self._backend.capture_checkpoint()
         self._sync_component_states(checkpoint)
         state = {
             "engine": copy.deepcopy(checkpoint),
@@ -481,8 +475,8 @@ class Runtime:
             engine_state = payload.get("engine") or {}
             components = payload.get("components")
             clock = payload.get("clock")
-        self._engine.restore_checkpoint(engine_state)
-        checkpoint = self._engine.capture_checkpoint()
+        self._backend.restore_checkpoint(engine_state)
+        checkpoint = self._backend.capture_checkpoint()
         # 先以引擎恢复后的节点状态为基线，再用快照中的组件覆盖，避免旧组件残留。
         self._sync_component_states(checkpoint)
         if isinstance(components, Mapping):
@@ -502,7 +496,7 @@ class Runtime:
     def dispose(self) -> None:
         if self._disposed:
             return
-        dispose = getattr(self._engine, "dispose", None)
+        dispose = getattr(self._backend, "dispose", None)
         if callable(dispose):
             dispose()
         self._disposed = True

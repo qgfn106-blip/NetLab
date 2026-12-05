@@ -9,15 +9,79 @@
 from __future__ import annotations
 
 import copy
+from dataclasses import dataclass, field
 from typing import Any, Mapping
 
 from ..common.clock import SimClock
 from ..domain.blockdefs import BlockStore
-from ..domain.records import EdgeRecord, NodeRecord
 
 
 def _freeze_first(value: Any, default: Any) -> Any:
     return copy.deepcopy(default if value is None else value)
+
+
+@dataclass
+class RuntimeNodeRecord:
+    """Runtime 私有节点记录：只保留求解与状态同步所需字段。"""
+
+    id: str
+    name: str
+    kind: str
+    params: dict[str, Any] = field(default_factory=dict)
+    data: dict[str, Any] = field(default_factory=dict)
+    state: dict[str, Any] = field(default_factory=dict)
+    inputs: dict[str, dict[str, Any]] = field(default_factory=dict)
+
+    def snapshot(self, *, include_state: bool = True) -> dict[str, Any]:
+        item = {
+            "id": self.id, "name": self.name, "kind": self.kind,
+            "params": copy.deepcopy(self.params), "data": copy.deepcopy(self.data),
+        }
+        if include_state:
+            item["state"] = copy.deepcopy(self.state)
+            item["inputs"] = copy.deepcopy(self.inputs)
+        return item
+
+
+@dataclass
+class RuntimeEdgeRecord:
+    """Runtime 私有边记录：只保留拓扑、求解参数与运行状态。"""
+
+    id: str
+    name: str
+    source: str
+    target: str
+    kind: str
+    params: dict[str, Any] = field(default_factory=dict)
+    state: dict[str, Any] = field(default_factory=dict)
+    delay: bool = False
+    auto_delay: bool = False
+    enabled: bool = True
+    source_pin: str = ""
+    target_pin: str = ""
+    source_port: str = ""
+    target_port: str = ""
+
+    def snapshot(self, *, include_state: bool = True) -> dict[str, Any]:
+        item = {
+            "id": self.id, "name": self.name, "source": self.source,
+            "target": self.target, "kind": self.kind,
+            "source_pin": self.source_pin, "target_pin": self.target_pin,
+            "source_port": self.source_port, "target_port": self.target_port,
+            "params": copy.deepcopy(self.params), "delay": self.delay,
+            "auto_delay": self.auto_delay, "enabled": self.enabled,
+        }
+        if include_state:
+            item["state"] = copy.deepcopy(self.state)
+        return item
+
+
+def _runtime_node_payload(record: RuntimeNodeRecord, *, include_state: bool) -> dict[str, Any]:
+    return record.snapshot(include_state=include_state)
+
+
+def _runtime_edge_payload(record: RuntimeEdgeRecord, *, include_state: bool) -> dict[str, Any]:
+    return record.snapshot(include_state=include_state)
 
 
 class RuntimeState:
@@ -29,8 +93,8 @@ class RuntimeState:
         self.solve_algebraic = False
         self.solver_options: Any = None
         self.clock = SimClock()
-        self.nodes: dict[str, NodeRecord] = {}
-        self.edges: dict[str, EdgeRecord] = {}
+        self.nodes: dict[str, RuntimeNodeRecord] = {}
+        self.edges: dict[str, RuntimeEdgeRecord] = {}
         self.blocks = BlockStore()
         self.block_instances: dict[str, Any] = {}
         self.block_depth = 0
@@ -55,7 +119,7 @@ class RuntimeState:
             node_id = str(raw.get("id", ""))
             if not node_id:
                 continue
-            state.nodes[node_id] = NodeRecord(
+            state.nodes[node_id] = RuntimeNodeRecord(
                 id=node_id,
                 name=str(raw.get("name", node_id) or node_id),
                 kind=str(raw.get("kind", "")),
@@ -63,15 +127,12 @@ class RuntimeState:
                 data=copy.deepcopy(raw.get("data") or {}),
                 state=copy.deepcopy(raw.get("state") or {}),
                 inputs=copy.deepcopy(raw.get("inputs") or {}),
-                position=dict(raw.get("position") or {"x": 0.0, "y": 0.0}),
-                size=dict(raw.get("size") or {}),
-                appearance=copy.deepcopy(raw.get("appearance") or {}),
             )
         for raw in payload.get("edges") or []:
             edge_id = str(raw.get("id", ""))
             if not edge_id:
                 continue
-            state.edges[edge_id] = EdgeRecord(
+            state.edges[edge_id] = RuntimeEdgeRecord(
                 id=edge_id,
                 name=str(raw.get("name", edge_id) or edge_id),
                 source=str(raw.get("source", "")),
@@ -82,15 +143,10 @@ class RuntimeState:
                 delay=float(raw.get("delay", 0.0) or 0.0),
                 auto_delay=bool(raw.get("auto_delay", False)),
                 enabled=bool(raw.get("enabled", True)),
-                route=str(raw.get("route", "auto") or "auto"),
-                waypoints=copy.deepcopy(raw.get("waypoints") or []),
-                anchors=copy.deepcopy(raw.get("anchors") or {}),
-                layout=copy.deepcopy(raw.get("layout") or {}),
                 source_pin=raw.get("source_pin"),
                 target_pin=raw.get("target_pin"),
                 source_port=raw.get("source_port"),
                 target_port=raw.get("target_port"),
-                appearance=copy.deepcopy(raw.get("appearance") or {}),
             )
         return state
 
@@ -99,17 +155,21 @@ class RuntimeState:
         self,
         *,
         include_state: bool = False,
-        authored_data: bool = False,
         include_all_blocks: bool = False,
     ) -> dict[str, Any]:
-        """只读导出当前运行态载荷（兼容旧的 Runtime.scene 读取路径）。"""
-        del authored_data  # 运行态容器没有建模初值缓存；调用方应读取 Project 文档。
+        """导出纯运行态载荷；不包含任何编辑器布局/外观字段。"""
         return {
             "mode": self.mode,
             "integration": self.integration,
             "solve_algebraic": bool(self.solve_algebraic),
-            "nodes": [record.snapshot(include_state=include_state) for record in self.nodes.values()],
-            "edges": [record.snapshot(include_state=include_state) for record in self.edges.values()],
+            "nodes": [
+                _runtime_node_payload(record, include_state=include_state)
+                for record in self.nodes.values()
+            ],
+            "edges": [
+                _runtime_edge_payload(record, include_state=include_state)
+                for record in self.edges.values()
+            ],
             "blocks": (
                 [block.to_payload() for block in self.blocks.defs.values()]
                 if include_all_blocks

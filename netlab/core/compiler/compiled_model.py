@@ -28,6 +28,18 @@ if TYPE_CHECKING:  # 仅类型引用，避免 model <-> compiler 静态循环
 COMPILER_VERSION = "model-compiler/1.0.0"
 
 
+def _diagnostic_field(item: Any, field: str, default: Any = None) -> Any:
+    if isinstance(item, Mapping):
+        return item.get(field, default)
+    return getattr(item, field, default)
+
+
+def _diagnostic_is_error(item: Any) -> bool:
+    if hasattr(item, "is_error"):
+        return bool(item.is_error)
+    return str(_diagnostic_field(item, "severity", "error")) == "error"
+
+
 def topological_order(node_ids: tuple[str, ...], edges: tuple[EdgeDesc, ...]) -> tuple[tuple[str, ...], bool]:
     known = set(node_ids)
     indegree = {node_id: 0 for node_id in node_ids}
@@ -130,6 +142,7 @@ class CompiledModel:
         initial_state: Mapping[str, Any] | None = None,
         block_instances: Any = None,
         solver_options: Any = None,
+        backend: Any = None,
     ) -> Any:
         from ..runtime.runtime import Runtime
 
@@ -140,6 +153,7 @@ class CompiledModel:
             initial_state=initial_state,
             block_instances=block_instances,
             solver_options=solver_options,
+            backend=backend,
         )
 
     def to_payload(self) -> dict[str, Any]:
@@ -151,5 +165,37 @@ class CompiledModel:
         return self.fingerprint
 
     @property
+    def equation_status(self) -> str:
+        """方程产物状态：not_compiled / unsupported / failed / compiled。
+
+        编译成功与失败、以及“后端不支持该模型”必须是可区分状态，不能用
+        错误字典或静默回退冒充编译成功。
+        """
+        program = self.equation_program
+        if program is None:
+            return "not_compiled"
+        if isinstance(program, Mapping) and program.get("error"):
+            return "failed"
+        diagnostics = getattr(program, "diagnostics", ()) or ()
+        errors = [item for item in diagnostics if _diagnostic_is_error(item)]
+        provider = str(getattr(program, "provider", "") or "")
+        codes = {str(_diagnostic_field(item, "code", "")) for item in errors}
+        if "unsupported_mode" in codes:
+            return "unsupported"
+        if errors:
+            return "failed"
+        return "unsupported" if provider == "" else "compiled"
+
+    @property
+    def equation_errors(self) -> tuple[Any, ...]:
+        """方程编译错误诊断；正常或仅后端不支持时为空。"""
+        program = self.equation_program
+        if isinstance(program, Mapping) and program.get("error"):
+            return (program,)
+        diagnostics = getattr(program, "diagnostics", ()) or ()
+        return tuple(item for item in diagnostics if _diagnostic_is_error(item))
+
+    @property
     def has_errors(self) -> bool:
-        return any(item.get("severity") == "error" for item in self.diagnostics)
+        model_errors = any(item.get("severity") == "error" for item in self.diagnostics)
+        return model_errors or self.equation_status == "failed"

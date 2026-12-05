@@ -188,8 +188,14 @@ class ModelCompiler:
             self._equation_compiler = EquationCompiler()
         try:
             return self._equation_compiler.compile(compiled, solver_options=solver_options)
-        except Exception as exc:  # 方程编译失败保留诊断，不阻断旧执行链
-            return {"error": str(exc)}
+        except Exception as exc:  # 方程编译失败必须留下正式诊断产物
+            from .equations.compiler import CompiledEquationModel
+
+            return CompiledEquationModel.failure(
+                compiled,
+                code="equation_compile_exception",
+                message=str(exc),
+            )
 
 
 def compile_model(model: "Any", *, solver_options: dict[str, Any] | None = None) -> CompiledModel:

@@ -1,0 +1,56 @@
+{
+  "version": 1,
+  "generated_at": "2026-12-06T00:32:03.375921+00:00",
+  "code_fingerprint": "062e13cec75d9a83e2b13610126f57f7be570db729bc2e8bf497ccf584f6984e",
+  "files": [
+    "netlab/core/compute/assembly.py"
+  ],
+  "modes": {
+    "off": {
+      "backend": "dense",
+      "sample": [
+        3.0,
+        1.145898034,
+        0.437694101,
+        0.16718427,
+        0.063858709,
+        0.024391856,
+        0.00931686,
+        0.003558724
+      ],
+      "max": 3.0
+    },
+    "shadow": {
+      "compared": "off vs on",
+      "max_abs_error": 5.551115123125783e-17,
+      "max_rel_error": 4.761692744305891e-14,
+      "rtol": 1e-10,
+      "passed": true
+    },
+    "on": {
+      "backend": "sparse",
+      "sample": [
+        3.0,
+        1.145898034,
+        0.437694101,
+        0.16718427,
+        0.063858709,
+        0.024391856,
+        0.00931686,
+        0.003558724
+      ],
+      "max": 3.0,
+      "max_abs_error": 5.551115123125783e-17,
+      "max_rel_error": 4.761692744305891e-14,
+      "rtol": 1e-10,
+      "passed": true
+    }
+  },
+  "reference": {
+    "kind": "numpy_dense_ladder_solve",
+    "max_abs_error": 1.1102230246251565e-16,
+    "max_rel_error": 1.0,
+    "passed": true
+  },
+  "pass": true
+}

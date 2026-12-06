@@ -27,8 +27,8 @@ Netlab 是一个面向电子、动态系统与电力电子的交互式仿真工�
 
 ## 下载与安装
 
-- Windows x64 安装包：[NetLab-Setup-3.20.2-win-x64.exe](https://github.com/qgfn106-blip/NetLab/releases/download/v3.20.2/NetLab-Setup-3.20.2-win-x64.exe)（约 140 MiB；当前未签名，首次运行可能出现 SmartScreen 提示）。
-- Release 附件同时提供 `SHA256SUMS` 与免安装目录压缩包；源码运行与离线部署见 [INSTALL.md](INSTALL.md)。
+- Windows x64 安装包：[NetLab-Setup-3.20.2-win-x64.exe](https://github.com/qgfn106-blip/NetLab/releases/download/v3.20.2/NetLab-Setup-3.20.2-win-x64.exe)（约 50 MiB；当前未签名，首次运行可能出现 SmartScreen 提示）。
+- Release 附件同时提供 `SHA256SUMS` 与免安装目录压缩包（约 73 MiB）；源码运行与离线部署见 [INSTALL.md](INSTALL.md)。
 
 ## 主要能力
 
@@ -138,6 +138,7 @@ python -m netlab.desktop
 
 | 日期 | 更新内容 |
 |---|---|
+| 2026-12-06 | docs(release): correct published Windows asset sizes |
 | 2026-12-06 | fix(release): parse version robustly in portable packaging |
 | 2026-12-06 | fix(ci): split plugin center UI helpers and refresh README changelog |
 | 2026-12-06 | feat: complete A01-A18 architecture convergence and Windows release |
@@ -157,7 +158,6 @@ python -m netlab.desktop
 | 2026-12-05 | chore: 补充 D-5 求解器影子报告 |
 | 2026-12-05 | fix: 锁定 opentelemetry-api 1.46 兼容范围 |
 | 2026-12-05 | test: 补齐插件沙箱跨平台覆盖率 |
-| 2026-12-05 | feat: 完成四项收尾并补齐插件资源沙箱与运行态快照 UI |
 
 <!-- END LAST 20 UPDATES -->
 

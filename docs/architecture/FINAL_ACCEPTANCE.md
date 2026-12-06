@@ -48,7 +48,7 @@
 - 插件测试组：70 passed。
 - 项目/快照测试组：63 passed。
 - 前端：`npm test` 96/96；`npm run e2e` 10/10 flows。
-- Windows 安装器：`NetLab-Setup-3.20.2-win-x64.exe` 146,906,822 bytes；静默安装/卸载 smoke 通过。
+- Windows 发布资产：安装器 `NetLab-Setup-3.20.2-win-x64.exe` 51,790,271 bytes（SHA-256 `fd74446a5b1bef9097bde52cf39b0f1ccb60e65ef8ffa336c86b08f167812e0b`），免安装包 `NetLab-3.20.2-win-x64-portable.zip` 75,981,516 bytes；下载后静默安装、`--selftest` 与卸载 smoke 均通过。
 
 ## 4. 保留边界与后续建议
 

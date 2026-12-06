@@ -15,8 +15,8 @@
 
 ## 下载与校验
 
-- Windows x64 安装器：`NetLab-Setup-3.20.2-win-x64.exe`（约 140 MiB）
-- Windows x64 免安装包：`NetLab-3.20.2-win-x64-portable.zip`
+- Windows x64 安装器：`NetLab-Setup-3.20.2-win-x64.exe`（约 50 MiB）
+- Windows x64 免安装包：`NetLab-3.20.2-win-x64-portable.zip`（约 73 MiB）
 - Python 包：`netlab-3.20.2-py3-none-any.whl` / `netlab-3.20.2.tar.gz`
 - 所有附件的校验值见 `SHA256SUMS-windows.txt` 与 `SHA256SUMS`。
 
@@ -31,4 +31,4 @@
 
 - 安装器未签名，正式分发前建议使用代码签名证书。
 - 未在无 WebView2 的干净 Windows 虚拟机做升级/卸载回归；本机静默安装与卸载 smoke 已通过。
-- Windows 包体积约 140 MiB（安装器）/ 548 MiB（免安装目录），主要来自科学计算依赖。
+- Windows 安装器约 50 MiB，免安装压缩包约 73 MiB；解压后体积取决于科学计算依赖。

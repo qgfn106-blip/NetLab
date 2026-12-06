@@ -27,8 +27,8 @@ Netlab 是一个面向电子、动态系统与电力电子的交互式仿真工�
 
 ## 下载与安装
 
-- Windows x64 安装包：[NetLab-Setup-3.20.2-win-x64.exe](https://github.com/qgfn106-blip/NetLab/releases/download/v3.20.2/NetLab-Setup-3.20.2-win-x64.exe)（约 140 MiB；当前未签名，首次运行可能出现 SmartScreen 提示）。
-- Release 附件同时提供 `SHA256SUMS` 与免安装目录压缩包；源码运行与离线部署见 [INSTALL.md](INSTALL.md)。
+- Windows x64 安装包：[NetLab-Setup-3.20.2-win-x64.exe](https://github.com/qgfn106-blip/NetLab/releases/download/v3.20.2/NetLab-Setup-3.20.2-win-x64.exe)（约 50 MiB；当前未签名，首次运行可能出现 SmartScreen 提示）。
+- Release 附件同时提供 `SHA256SUMS` 与免安装目录压缩包（约 73 MiB）；源码运行与离线部署见 [INSTALL.md](INSTALL.md)。
 
 ## 主要能力
 

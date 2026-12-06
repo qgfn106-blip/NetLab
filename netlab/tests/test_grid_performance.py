@@ -31,12 +31,13 @@ def test_grid_performance_smoke() -> None:
     avg_steps, avg_frames, avg_elapsed = _run("grid_inverter_avg.netlab", 0.005, 1.0e-6)
     assert avg_steps == 5000
     assert avg_frames == 5000
-    assert avg_elapsed < 20.0
+    # 共享 CI runner 的墙钟抖动可达 2x；该冒烟测试只捕捉数量级退化，不做精确基准。
+    assert avg_elapsed < 30.0
 
     sw_steps, sw_frames, sw_elapsed = _run("grid_inverter_switch.netlab", 0.002, 1.0e-6)
     assert sw_steps == 2000
     assert sw_frames == 2000
-    assert sw_elapsed < 30.0
+    assert sw_elapsed < 45.0
 
 
 def test_precompute_can_be_cancelled() -> None:

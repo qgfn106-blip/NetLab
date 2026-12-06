@@ -108,7 +108,8 @@ jobs:
       - name: Package portable zip and checksums
         shell: pwsh
         run: |
-          $version = (Get-Content netlab\__init__.py | Select-String '__version__').ToString().Split('=')[1].Trim().Trim('"')
+          $version = [regex]::Match((Get-Content netlab\__init__.py -Raw), '__version__\s*=\s*"([^"]+)"').Groups[1].Value
+          if (-not $version) { throw 'Unable to determine NetLab version' }
           $zip = "dist\NetLab-$version-win-x64-portable.zip"
           Compress-Archive -Path dist\netlab\* -DestinationPath $zip -CompressionLevel Optimal
           $installer = Get-ChildItem dist\installer\NetLab-Setup-*-win-x64.exe | Select-Object -First 1

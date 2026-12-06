@@ -15,13 +15,17 @@ const STATUS_LABELS = {
   missing_manifest: "\u7F3A\u5C11 Manifest",
   missing: "\u7F3A\u5931",
   warning: "\u8B66\u544A",
-  ok: "\u6B63\u5E38"
+  ok: "\u6B63\u5E38",
+  current: "\u6B63\u5F0F",
+  deprecated: "\u5DF2\u5F03\u7528",
+  unsupported: "\u4E0D\u652F\u6301"
 };
 const TABS = [
   { id: "overview", label: "\u6982\u89C8" },
   { id: "manifest", label: "Manifest" },
   { id: "dependencies", label: "\u4F9D\u8D56" },
   { id: "permissions", label: "\u6743\u9650" },
+  { id: "security", label: "\u5B89\u5168" },
   { id: "configuration", label: "\u914D\u7F6E" },
   { id: "runtime", label: "\u8FD0\u884C\u72B6\u6001" },
   { id: "logs", label: "\u65E5\u5FD7" },
@@ -47,8 +51,8 @@ function statusLabel(status) {
 }
 function statusTone(status) {
   const key = String(status || "");
-  if (key === "loaded" || key === "ok" || key === "ready") return "ok";
-  if (key === "disabled" || key === "discovered" || key === "warning") return "warn";
+  if (key === "loaded" || key === "ok" || key === "ready" || key === "current") return "ok";
+  if (key === "disabled" || key === "discovered" || key === "warning" || key === "deprecated") return "warn";
   if (key === "error" || key === "invalid" || key === "incompatible" || key === "duplicate" || key === "missing_manifest" || key === "missing") return "bad";
   return "muted";
 }
@@ -479,6 +483,7 @@ function renderTab(tab) {
       ["\u540D\u79F0", plugin.name],
       ["\u7248\u672C", plugin.version],
       ["\u63D2\u4EF6 API", plugin.plugin_api],
+      ["API \u517C\u5BB9", statusBadge((plugin.api_compatibility || {}).status)],
       ["NetLab \u8303\u56F4", plugin.netlab],
       ["\u4F5C\u8005", plugin.author],
       ["\u72B6\u6001", statusLabel(plugin.status)],
@@ -559,7 +564,7 @@ function renderTab(tab) {
     const items = Array.isArray(permissions.items) ? permissions.items : [];
     const warnings = Array.isArray(permissions.warnings) ? permissions.warnings : [];
     const note = div("pc-alert warn");
-    note.append(el("strong", null, "\u6743\u9650\u8FB9\u754C\uFF08manifest \u95F8\u95E8\uFF09"), el("p", null, String(permissions.note || "\u52A0\u8F7D\u524D\u62D2\u7EDD\u672A\u6388\u6743/\u672A\u767B\u8BB0\u6743\u9650\uFF1BOS \u7EA7\u6587\u4EF6/\u7F51\u7EDC/\u5B50\u8FDB\u7A0B\u8C03\u7528\u4ECD\u4E0D\u7ECF\u6C99\u7BB1\u62E6\u622A\u3002")));
+    note.append(el("strong", null, "\u6743\u9650\u8FB9\u754C\uFF08manifest \u95F8\u95E8 + \u8FD0\u884C\u65F6\u5BA1\u8BA1\uFF09"), el("p", null, String(permissions.note || "\u52A0\u8F7D\u524D\u62D2\u7EDD\u672A\u6388\u6743/\u672A\u767B\u8BB0\u6743\u9650\uFF1B\u8FD0\u884C\u65F6\u5BA1\u8BA1\u5B88\u536B\u62E6\u622A\u672A\u6388\u6743\u7684\u6587\u4EF6/\u7F51\u7EDC/\u5B50\u8FDB\u7A0B/ctypes \u8C03\u7528\u3002")));
     pane.append(note);
     const box = section("\u6743\u9650\u6E05\u5355", permissions.summary ? "\u5171 " + String(permissions.summary.total) + " \u9879\uFF0C\u5DF2\u6388\u4E88 " + String(permissions.summary.granted) + " \u9879" : "");
     box.append(table(["\u6743\u9650", "\u98CE\u9669", "\u662F\u5426\u6388\u4E88", "\u8BF4\u660E"], items.map((item) => [
@@ -575,6 +580,37 @@ function renderTab(tab) {
       warnings.forEach((warning) => list.append(el("li", null, String(warning))));
       warningBox.append(list);
       pane.append(warningBox);
+    }
+    return pane;
+  }
+  if (tab === "security") {
+    const security = detailData.security || {};
+    const platform = detailData.platform_security || {};
+    const caps = security.capabilities || platform.capabilities || {};
+    const reasons = Array.isArray(security.reasons) ? security.reasons : [];
+    const verdict = div(security.allowed ? "pc-alert warn" : "pc-alert bad");
+    verdict.append(
+      el("strong", null, security.allowed ? "\u5B89\u5168\u7B56\u7565\u5141\u8BB8\u52A0\u8F7D" : "\u5B89\u5168\u7B56\u7565\u62D2\u7EDD\u52A0\u8F7D"),
+      el("p", null, security.mode ? "\u5F53\u524D\u5B89\u5168\u6A21\u5F0F\uFF1A" + String(security.mode) : "\u5C1A\u672A\u8BC4\u4F30\u5B89\u5168\u6A21\u5F0F\uFF08\u63D2\u4EF6\u53EF\u80FD\u672A\u52A0\u8F7D\uFF09")
+    );
+    pane.append(verdict);
+    const box = section("\u4FE1\u4EFB\u4E0E\u9694\u79BB\u80FD\u529B", "\u5B89\u5168\u6A21\u5F0F\u4E0E\u5E73\u53F0\u80FD\u529B\u6765\u81EA\u540E\u7AEF\u771F\u5B9E\u8BC4\u4F30");
+    box.append(keyValueGrid([
+      ["\u4FE1\u4EFB\u7EA7\u522B", security.trust || "\u672A\u58F0\u660E"],
+      ["\u5B89\u5168\u6A21\u5F0F", security.mode || "\u672A\u8BC4\u4F30"],
+      ["\u6587\u4EF6\u7CFB\u7EDF\u9694\u79BB", caps.filesystem_isolation ? "\u662F" : "\u5426\uFF08\u8FD0\u884C\u65F6\u5BA1\u8BA1\u5B88\u536B\uFF09"],
+      ["\u7F51\u7EDC\u9694\u79BB", caps.network_isolation ? "\u662F" : "\u5426\uFF08\u8FD0\u884C\u65F6\u5BA1\u8BA1\u5B88\u536B\uFF09"],
+      ["\u5B50\u8FDB\u7A0B\u9694\u79BB", caps.process_isolation ? "\u662F" : "\u5426\uFF08\u8FD0\u884C\u65F6\u5BA1\u8BA1\u5B88\u536B\uFF09"],
+      ["\u8D44\u6E90\u9650\u5236", caps.resource_limits ? "\u662F" : "\u5426"],
+      ["\u5E73\u53F0", platform.platform || "\u2014"]
+    ]));
+    pane.append(box);
+    if (reasons.length) {
+      const reasonBox = section("\u7B56\u7565\u8BF4\u660E");
+      const list = el("ul", "pc-list-plain");
+      reasons.forEach((reason) => list.append(el("li", null, String(reason))));
+      reasonBox.append(list);
+      pane.append(reasonBox);
     }
     return pane;
   }

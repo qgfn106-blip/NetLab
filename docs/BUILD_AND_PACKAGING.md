@@ -1,6 +1,6 @@
 # 构建、打包与发行
 
-> 最后更新：2026-12-05
+> 最后更新：2026-12-06
 >
 > 本文是 NetLab 发行工程的操作事实源；架构事实见
 > [FINAL_ARCHITECTURE.md](architecture/FINAL_ARCHITECTURE.md)，依赖安装见
@@ -13,7 +13,7 @@
 | Python wheel | `dist/netlab-<version>-py3-none-any.whl` | 已构建并做干净安装自检 |
 | 源码运行 | `pip install -e .` 或仓库根目录直接运行 | 已支持 |
 | Docker | `Dockerfile` / `docker-compose.yml` | 配置已提供；本机无 Docker，未做镜像构建验证 |
-| 桌面打包 | `netlab.spec`（PyInstaller） | 配置已提供；本机未执行桌面安装器构建 |
+| 桌面打包 | `netlab.spec`（PyInstaller）+ `tools/packaging/netlab.iss` | 已构建；本机通过 selftest/--probe 与静默安装卸载冒烟（2026-12-06） |
 | 离线 wheelhouse | `pip download` + `--no-index --find-links` | 已写入离线流程 |
 
 版本以 `netlab/__init__.py::__version__` 为唯一来源，构建时由
@@ -130,24 +130,97 @@ docker run --rm -p 8010:8010 -v "$PWD/MyProject:/app/MyProject" netlab:3.20.2
 Dockerfile/docker-compose 只做了静态检查。正式发行前须在 CI 或装有 Docker
 的机器上补跑并记录结果。
 
-## 7. 桌面打包
+## 7. 桌面打包（Windows x64，已实测）
 
-`netlab.spec` 已声明：
+技术栈：PyInstaller 6.22.3（onedir）+ pywebview/WebView2 + Inno Setup 6.7.3。
+构建机：Windows 11 x64、Python 3.13.9、Node 24.19.0。
 
-- `datas=[("frontend", "frontend"), ("extensions", "extensions"), ("netlab/_vendor", "netlab/_vendor")]`；
-- `collect_all("plotkit")`、`collect_all("webview")`、`collect_all("pythonnet")`。
-
-桌面依赖通过 `pyproject.toml` 的 `desktop` extra 安装（`pywebview`、
-`pythonnet`、`PySide6`）。构建命令：
+### 7.1 构建前端
 
 ```bash
-python -m pip install -e ".[desktop]"
-pyinstaller netlab.spec
+cd frontend
+npm ci --no-audit --no-fund
+npm run build
 ```
 
-**未验证项**：本机未安装 PyInstaller / 桌面打包依赖，未执行安装器构建；
-正式发行前需在 Windows 干净虚拟机验证安装、升级、卸载与快捷方式。
-当前状态属于"A18 桌面安装器待验证"，不宣称已完成。
+`npm run build` 生成 `frontend/app.js`、`frontend/app/*.js`、`desktop-shim.js`
+和主题 CSS；`netlab.spec` 会把 `frontend/` 复制为包内 `netlab/static/`
+（排除 `node_modules`、`*.ts`、测试/脚本等文件）。
+
+### 7.2 构建 PyInstaller 目录
+
+```bash
+python -m PyInstaller --clean --noconfirm netlab.spec
+```
+
+产物为 `dist/netlab/netlab.exe`（本机 31,747,578 字节）和
+`dist/netlab/_internal/`；整目录 1,460 个文件、574,267,188 字节。
+`netlab.spec` 的关键点：
+
+- `frontend/` → `netlab/static/`；`extensions/` 同时映射到 `extensions/`
+  与 `netlab/_bundled/extensions/`，确保 `netlab.plotkit` 在两个插件根下都能被解析；
+- 收集 PlotKit/webview/pythonnet 的数据与动态库，但不 `collect_all("plotkit")`，
+  避免把可选 Jupyter/pandas/VTK 栈拖进发行包；
+- `tools/packaging/netlab_entry.py` 在冻结环境中把 `NETLAB_FRONTEND_DIR`
+  指向包内 `netlab/static`，并把 `NETLAB_PLUGIN_DATA_DIR` 指向
+  `%USERPROFILE%\.netlab\plugin_data`。
+
+### 7.3 自检
+
+```bash
+dist\netlab\netlab.exe --selftest
+```
+
+本机结果：退出码 0，输出
+`{'url': 'http://127.0.0.1:...', 'status': 200, 'shim_injected': True, 'shim_status': 200}`。
+
+GUI 冒烟：
+
+```bash
+dist\netlab\netlab.exe --probe --seconds 15
+```
+
+本机结果：退出码 0，`has_bridge=true`、`has_win_ctl=true`、`has_command=true`、
+`has_autosave_roundtrip=true`；WebView2 窗口实际创建（约 18 秒后自动关闭）。
+
+### 7.4 构建安装器
+
+```bash
+ISCC.exe tools\packaging\netlab.iss
+```
+
+产物：`dist\installer\NetLab-Setup-3.20.2-win-x64.exe`（本机 146,906,822 字节）。
+脚本要点：固定 AppId（升级保留安装目录）、开始菜单/桌面快捷方式、卸载入口、
+`PrivilegesRequired=lowest` 默认按当前用户安装（可选管理员）、LZMA2/max 压缩、
+简体中文/英文双语（中文语言文件随仓库放在 `tools/packaging/ChineseSimplified.isl`）。
+用户数据 `%APPDATA%\Netlab\NetlabDesktop\window.json`、
+`%USERPROFILE%\.netlab\plugin_data` 和用户工程目录均不在 `{app}` 内，卸载不删除。
+
+### 7.5 静默安装/卸载冒烟
+
+```bash
+NetLab-Setup-3.20.2-win-x64.exe /VERYSILENT /SUPPRESSMSGBOXES /NORESTART /SP- ^
+  /DIR="<临时目录>" /LOG="<安装日志>"
+<临时目录>\netlab.exe --selftest
+<临时目录>\unins000.exe /VERYSILENT /SUPPRESSMSGBOXES /NORESTART /SP- /LOG="<卸载日志>"
+```
+
+本机结果：安装、selftest、卸载均退出 0；安装日志出现
+`Installation process succeeded.`；卸载后安装目录、开始菜单和桌面快捷方式均移除。
+
+### 7.6 校验和
+
+`dist/SHA256SUMS` 同时记录安装器与 `dist/netlab/netlab.exe`；
+`dist/installer/SHA256SUMS` 记录安装器单独校验。安装器 SHA-256：
+`6b4ec55d85c5f01577abd0667ea9d3707208837457deac7b48123950ba770f3a`。
+
+### 7.7 已知限制
+
+- 安装器与主程序未做代码签名，SmartScreen 可能提示未知发布者；
+- 本机完成了安装/卸载冒烟，未在全新 Windows 虚拟机做升级覆盖、无 WebView2
+  运行时的兜底验证；正式发行前仍需在干净 VM 复核；
+- PyInstaller 收集了 Anaconda 科学栈（含 MKL），目录约 548 MiB，安装器压缩后
+  约 140 MiB；如后续精简依赖，应重新测量。
 
 ## 8. 离线安装与升级
 

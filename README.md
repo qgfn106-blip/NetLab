@@ -25,13 +25,18 @@ Netlab 是一个面向电子、动态系统与电力电子的交互式仿真工�
 
 所有工作区共享：网格化画布、实时曲线、回放时间轴、工程文件（`*.netlab`，当前 `version: 8`）、插件与扩展机制。
 
+## 下载与安装
+
+- Windows x64 安装包：[NetLab-Setup-3.20.2-win-x64.exe](https://github.com/qgfn106-blip/NetLab/releases/download/v3.20.2/NetLab-Setup-3.20.2-win-x64.exe)（约 140 MiB；当前未签名，首次运行可能出现 SmartScreen 提示）。
+- Release 附件同时提供 `SHA256SUMS` 与免安装目录压缩包；源码运行与离线部署见 [INSTALL.md](INSTALL.md)。
+
 ## 主要能力
 
 - **电路求解器**：梯形法 / 后向欧拉 / **Gear2（BDF2）** 三种积分方法；Newton-Raphson + gmin stepping + source stepping 自愈收敛；稀疏矩阵求解；**DC 工作点**（`.op`）与 **AC 小信号扫频 / Bode**（工作点线性化 + 复数 MNA）。
 - **信号流与动态系统**：R34 s 域传递函数、R35 字段自动匹配、R36 非线性/非定常求解、R37 全局总传函与 A/B/C/D 导出、R38 相图与动态性能指标。
 - **复数分析层（R39）**：`complex_support.py` 边界转换、`analysis.frequency_response()` 统一频响入口、复数 MNA、精确延迟。
 - **插件扩展（R40）**：`netlab-plugin/1` manifest、独立插件包、`netlab.plugin_api.v1`/`v2`、应用内插件中心、权限闸门与诊断、自定义分析/数据格式/面板/视觉/模板、独立 `EngineProtocol` 引擎模式。
-- **插件资源沙箱**：插件辅助重计算可走 `PluginContext.run_sandboxed()` 进程级资源限制（超时、内存、CPU、进程数、文件数）；它是资源沙箱，不是文件/网络强制隔离。
+- **插件安全边界**：插件运行在受信任的进程内；manifest 权限闸门 + 运行时审计守卫可拦截未授权的文件/网络/子进程/ctypes 调用，`PluginContext.run_sandboxed()` 提供进程级资源限制（超时、内存、CPU、进程数、文件数）。以上不构成操作系统级强制隔离，第三方不可信插件不应直接运行。
 - **运行态快照**：`GET /api/runtime/snapshot` 导出、`POST /api/runtime/snapshot/restore` 恢复；前端“仿真”菜单支持保存/载入快照文件。
 - **元件库**：电阻、电容、电感、独立/受控源、二极管、稳压管、LED、开关、NPN/PNP、NMOS/PMOS、运放、比较器、D 触发器、逻辑门、555、LDO、计数器/移位寄存器、ADC/DAC、变压器与耦合电感。
 - **交互**：实时曲线、波形回放与时间轴拖拽、采样间隔、预计算窗口、工程保存/加载、画布模板与全局扩展。
@@ -124,7 +129,7 @@ python -m netlab.desktop
 - 插件包放在 `extensions/plugins/<plugin-id>/`，每个包包含 `plugin.json`、Python 入口与可选说明；仓库内已随附内置插件 `netlab.plotkit`。
 - 插件从 `netlab.plugin_api.v1` 或 `v2` 导入稳定接口；现有 `signal`/`circuit`/`vector` 内核不可替换，但可以注册新的引擎 mode。
 - 插件能力：节点计算、连接函数、电路元件、分析算法、数据导入导出、面板、视觉、模板、独立引擎。
-- 插件中心提供扫描、加载、依赖检查、manifest 权限闸门、配置与诊断；辅助重计算可选进程级资源沙箱，但不做文件/网络强制隔离。
+- 插件中心提供扫描、加载、依赖检查、manifest 权限闸门、运行时审计守卫、配置与诊断；辅助重计算可选进程级资源限制。受信任进程模型不是 OS 强制沙箱，第三方不可信插件不应直接运行。
 - 完整规范见 [EXTENSIBILITY_ARCHITECTURE.md](netlab/docs/EXTENSIBILITY_ARCHITECTURE.md)，上手示例见 [PLUGIN_GUIDE.md](netlab/docs/PLUGIN_GUIDE.md)，应用内管理见 [PLUGIN_CENTER.md](netlab/docs/PLUGIN_CENTER.md)。
 
 <!-- BEGIN LAST 20 UPDATES -->

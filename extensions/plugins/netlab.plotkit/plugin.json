@@ -10,5 +10,6 @@
   "description": "PlotKit 绘图面板（宿主桥接插件）",
   "capabilities": ["panel"],
   "permissions": ["recorder", "analysis"],
+  "trust": "first-party",
   "dependencies": {}
 }

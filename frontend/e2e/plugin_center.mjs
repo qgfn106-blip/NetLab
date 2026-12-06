@@ -67,13 +67,20 @@ try {
   await page.locator('.plugin-center .pc-plugin-item').first().click();
   await page.waitForSelector('.plugin-center .pc-tabs', { timeout: 10000 });
   const tabCount = await page.locator('.plugin-center .pc-tab').count();
-  if (tabCount !== 9) throw new Error(`expected 9 plugin center tabs, got ${tabCount}`);
+  if (tabCount !== 10) throw new Error(`expected 10 plugin center tabs, got ${tabCount}`);
 
   await page.locator('.plugin-center .pc-tab', { hasText: '权限' }).click();
   await page.waitForSelector('.plugin-center .pc-main .pc-section', { timeout: 5000 });
   const permissionText = await page.locator('.plugin-center .pc-main').innerText();
   if (!permissionText.includes('权限清单') || !permissionText.includes('manifest 闸门')) {
     throw new Error('permission tab missing manifest gate copy: ' + permissionText.slice(0, 300));
+  }
+
+  await page.locator('.plugin-center .pc-tab', { hasText: '安全' }).click();
+  await page.waitForSelector('.plugin-center .pc-main .pc-section', { timeout: 5000 });
+  const securityText = await page.locator('.plugin-center .pc-main').innerText();
+  if (!securityText.includes('信任与隔离能力') || !securityText.includes('安全模式')) {
+    throw new Error('security tab missing trust/security mode: ' + securityText.slice(0, 300));
   }
 
   await page.locator('.plugin-center .pc-tab', { hasText: '依赖' }).click();

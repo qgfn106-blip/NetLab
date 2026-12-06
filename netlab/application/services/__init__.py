@@ -1,7 +1,10 @@
 """应用服务集合。"""
 from __future__ import annotations
 
+from typing import Any
+
 from .analysis import AnalysisService
+from .network import NetworkService
 from .project import ProjectService
 from .plugin import PluginService
 from .results import ResultExportService
@@ -11,12 +14,25 @@ from .simulation import SimulationService
 class ApplicationServices:
     """统一应用服务门面：三种界面共享同一用例入口。"""
 
-    def __init__(self) -> None:
+    def __init__(
+        self,
+        network: NetworkService | None = None,
+        *,
+        plugin_manager: Any = None,
+        plugin_center: Any = None,
+    ) -> None:
         self.project = ProjectService()
         self.simulation = SimulationService()
-        self.plugin = PluginService()
+        self.plugin = PluginService(plugin_manager)
+        self.plugin_center = plugin_center
         self.analysis = AnalysisService()
         self.results = ResultExportService()
+        self.network = network or NetworkService()
+
+    def bind_network(self, network: Any) -> "ApplicationServices":
+        """绑定当前应用容器的网络服务；供组装根/HTTP 工厂使用。"""
+        self.network.bind(network)
+        return self
 
     # 任务书中的显式用例名（保持 PascalCase 以对应架构清单）
     def CreateProject(self, *args, **kwargs):
@@ -77,4 +93,5 @@ __all__ = [
     "PluginService",
     "AnalysisService",
     "ResultExportService",
+    "NetworkService",
 ]

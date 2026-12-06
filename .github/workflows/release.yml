@@ -5,6 +5,9 @@ on:
     tags:
       - "v*"
 
+permissions:
+  contents: write
+
 jobs:
   build-and-check:
     runs-on: ubuntu-latest
@@ -48,8 +51,110 @@ jobs:
       - name: SBOM
         run: cyclonedx-py environment -o dist/sbom.json
 
-      - name: Upload artifacts
+      - name: Upload Python artifacts
         uses: actions/upload-artifact@v4
         with:
           name: netlab-dist
           path: dist/*
+
+  build-windows:
+    runs-on: windows-latest
+    needs: build-and-check
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Checkout PlotKit (公开依赖)
+        uses: actions/checkout@v4
+        with:
+          repository: qgfn106-blip/PlotKit
+          ref: 6939e8889ce4b1c64c0ec679658d9cfa99e67f37  # 锁定 PlotKit 0.3.0（审计 P1-03）
+          path: .plotkit-src
+
+      - name: Setup Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: Setup Node
+        uses: actions/setup-node@v4
+        with:
+          node-version: "20"
+          cache: "npm"
+          cache-dependency-path: frontend/package-lock.json
+
+      - name: Install dependencies
+        run: |
+          python -m pip install --upgrade pip
+          pip install -r netlab/requirements.txt pyinstaller
+          pip install ./.plotkit-src
+
+      - name: Build frontend
+        working-directory: frontend
+        run: |
+          npm ci --no-audit --no-fund
+          npm run build
+
+      - name: Build Windows executable
+        run: python -m PyInstaller --clean --noconfirm netlab.spec
+
+      - name: Smoke test executable
+        run: dist\netlab\netlab.exe --selftest
+
+      - name: Build installer
+        shell: pwsh
+        run: |
+          & "C:\Program Files (x86)\Inno Setup 6\ISCC.exe" tools\packaging\netlab.iss
+
+      - name: Package portable zip and checksums
+        shell: pwsh
+        run: |
+          $version = (Get-Content netlab\__init__.py | Select-String '__version__').ToString().Split('=')[1].Trim().Trim('"')
+          $zip = "dist\NetLab-$version-win-x64-portable.zip"
+          Compress-Archive -Path dist\netlab\* -DestinationPath $zip -CompressionLevel Optimal
+          $installer = Get-ChildItem dist\installer\NetLab-Setup-*-win-x64.exe | Select-Object -First 1
+          $lines = @()
+          foreach ($file in @($installer.FullName, (Resolve-Path $zip).Path)) {
+            $hash = (Get-FileHash -Algorithm SHA256 $file).Hash.ToLower()
+            $lines += "$hash  $(Split-Path $file -Leaf)"
+          }
+          $lines | Set-Content -Encoding ascii dist\SHA256SUMS-windows.txt
+          Get-Content dist\SHA256SUMS-windows.txt
+
+      - name: Upload Windows artifacts
+        uses: actions/upload-artifact@v4
+        with:
+          name: netlab-windows-x64
+          path: |
+            dist/installer/*.exe
+            dist/*-portable.zip
+            dist/SHA256SUMS-windows.txt
+          if-no-files-found: error
+
+  publish-release:
+    runs-on: ubuntu-latest
+    needs: [build-and-check, build-windows]
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Download Python artifacts
+        uses: actions/download-artifact@v4
+        with:
+          name: netlab-dist
+          path: release/python
+
+      - name: Download Windows artifacts
+        uses: actions/download-artifact@v4
+        with:
+          name: netlab-windows-x64
+          path: release/windows
+
+      - name: Publish GitHub Release
+        uses: softprops/action-gh-release@v2
+        with:
+          body_path: docs/release/RELEASE_NOTES_v3.20.2.md
+          files: |
+            release/windows/installer/*.exe
+            release/windows/*-portable.zip
+            release/windows/SHA256SUMS-windows.txt
+            release/python/*
+          fail_on_unmatched_files: true

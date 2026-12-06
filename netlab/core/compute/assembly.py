@@ -126,6 +126,13 @@ def create_compute_backend(
     """
     if preferred not in {"auto", "engine", "equation"}:
         raise ValueError(f"未知的 Compute Backend 偏好: {preferred!r}")
+    if plan is not None and hasattr(plan, "order") and hasattr(plan, "nodes"):
+        from ..common.limits import ComputeError
+
+        expected = tuple(getattr(plan, "order", ()))
+        node_ids = tuple(node.id for node in plan.nodes)
+        if len(expected) != len(node_ids) or set(expected) != set(node_ids):
+            raise ComputeError("编译计划与场景节点不一致")
     if preferred != "engine" and _equation_backend_supported(plan):
         try:
             return create_equation_compute_backend(plan, state)
@@ -196,6 +203,18 @@ class EquationComputeBackend:
                 + "; ".join(item.message for item in program.program.errors)
             )
         return program
+
+    @property
+    def execution_plan(self) -> Any:
+        """兼容引擎探测：方程后端直接使用 CompiledModel 执行计划。"""
+        return self._compiled
+
+    @property
+    def node_map(self) -> dict[str, int]:
+        return {
+            node_id: index
+            for index, node_id in enumerate(getattr(self._compiled, "order", ()))
+        }
 
     @property
     def equation_model(self) -> Any:
@@ -274,20 +293,27 @@ class EquationComputeBackend:
 
     def _sync_state_view(self) -> None:
         state = self._state
+        clock = getattr(state, "clock", None)
+        if clock is not None and hasattr(clock, "time"):
+            clock.time = self._time
         nodes = getattr(state, "nodes", None)
         if isinstance(nodes, Mapping):
-            for node_id, value in self._last_values.items():
-                if node_id.startswith("V(") and node_id.endswith(")"):
-                    record = nodes.get(node_id[2:-1])
-                    if record is not None:
-                        record.data["value"] = float(value)
+            for node in getattr(self._compiled, "nodes", ()):
+                value = self._last_values.get(node.name)
+                if value is None:
+                    value = self._last_values.get(f"V({node.id})")
+                record = nodes.get(node.id)
+                if record is not None and value is not None:
+                    record.data["value"] = float(value)
+                    if getattr(self._compiled, "mode", "") == "circuit":
+                        record.data["voltage"] = float(value)
         edges = getattr(state, "edges", None)
         if isinstance(edges, Mapping):
-            for edge_id, value in self._last_values.items():
-                if edge_id.startswith("I(") and edge_id.endswith(")"):
-                    record = edges.get(edge_id[2:-1])
-                    if record is not None:
-                        record.state["value"] = float(value)
+            for edge in getattr(self._compiled, "edges", ()):
+                value = self._last_values.get(f"I({edge.id})")
+                record = edges.get(edge.id)
+                if record is not None and value is not None:
+                    record.state["value"] = float(value)
 
     def initialize(self, compiled: Any = None) -> None:
         if compiled is not None:
@@ -320,10 +346,52 @@ class EquationComputeBackend:
     def diagnostics(self) -> Mapping[str, Any]:
         return dict(self._diagnostics)
 
+    def stats(self) -> dict[str, Any]:
+        """提供与旧引擎同形的非空运行统计，供 Runtime/UI 观测。"""
+        return {
+            "backend": self.name,
+            "mode": getattr(self._compiled, "mode", ""),
+            "time": self._time,
+            "variables": len(self._last_values),
+            "residual": self._last_residual,
+        }
+
+    def probes(self, *, by_id: bool = False) -> dict[str, float]:
+        """按通道键导出节点电压/支路电流，保持旧引擎探针契约。"""
+        values: dict[str, float] = {}
+        for node in getattr(self._compiled, "nodes", ()):
+            ident = node.id if by_id else node.name
+            value = self._last_values.get(node.name)
+            if value is None:
+                value = self._last_values.get(f"V({node.id})")
+            if value is not None:
+                values[f"n:{ident}:voltage"] = float(value)
+        for edge in getattr(self._compiled, "edges", ()):
+            ident = edge.id if by_id else edge.name
+            value = self._last_values.get(f"I({edge.id})")
+            if value is not None:
+                values[f"e:{ident}:current"] = float(value)
+        return values
+
+    def set_time(self, value: float) -> None:
+        self._time = float(value)
+
     def capture_checkpoint(self) -> Mapping[str, Any]:
+        nodes: dict[str, Any] = {}
+        for node_id, record in getattr(self._state, "nodes", {}).items():
+            nodes[str(node_id)] = {
+                "data": dict(getattr(record, "data", {}) or {}),
+                "state": dict(getattr(record, "state", {}) or {}),
+                "inputs": dict(getattr(record, "inputs", {}) or {}),
+            }
+        edges: dict[str, Any] = {}
+        for edge_id, record in getattr(self._state, "edges", {}).items():
+            edges[str(edge_id)] = {"state": dict(getattr(record, "state", {}) or {})}
         return {
             "time": self._time,
             "state": tuple(sorted(self._state_values.items())),
+            "nodes": nodes,
+            "edges": edges,
         }
 
     def restore_checkpoint(self, payload: Mapping[str, Any]) -> None:
@@ -332,7 +400,27 @@ class EquationComputeBackend:
         self._state_values = {
             str(key): float(value) for key, value in dict(raw_state).items()
         }
-        self._solve(None)
+        # 恢复后只做一次“按恢复态评估”的求解：默认 collect=True 会用 DC 解
+        # 覆盖刚恢复的电容/电感状态，导致快照连续仿真失效。
+        self._solve(None, collect=False)
+        # _solve 会按当前解刷新记录视图；这里再以快照为准覆盖节点/边状态，
+        # 保证 capture_checkpoint 与保存时一致（尤其是电容/电感支路电流）。
+        nodes = payload.get("nodes")
+        if isinstance(nodes, Mapping):
+            for node_id, values in nodes.items():
+                record = getattr(self._state, "nodes", {}).get(str(node_id))
+                if record is None or not isinstance(values, Mapping):
+                    continue
+                record.data = dict(values.get("data") or {})
+                record.state = dict(values.get("state") or {})
+                record.inputs = dict(values.get("inputs") or {})
+        edges = payload.get("edges")
+        if isinstance(edges, Mapping):
+            for edge_id, values in edges.items():
+                record = getattr(self._state, "edges", {}).get(str(edge_id))
+                if record is None or not isinstance(values, Mapping):
+                    continue
+                record.state = dict(values.get("state") or {})
 
     def reset(self) -> None:
         self._time = 0.0

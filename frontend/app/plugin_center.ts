@@ -22,6 +22,9 @@ const STATUS_LABELS: Record<string, string> = {
   missing: '缺失',
   warning: '警告',
   ok: '正常',
+  current: '正式',
+  deprecated: '已弃用',
+  unsupported: '不支持',
 };
 
 const TABS: TabDef[] = [
@@ -29,6 +32,7 @@ const TABS: TabDef[] = [
   { id: 'manifest', label: 'Manifest' },
   { id: 'dependencies', label: '依赖' },
   { id: 'permissions', label: '权限' },
+  { id: 'security', label: '安全' },
   { id: 'configuration', label: '配置' },
   { id: 'runtime', label: '运行状态' },
   { id: 'logs', label: '日志' },
@@ -57,8 +61,8 @@ function statusLabel(status: unknown): string {
 
 function statusTone(status: unknown): string {
   const key = String(status || '');
-  if (key === 'loaded' || key === 'ok' || key === 'ready') return 'ok';
-  if (key === 'disabled' || key === 'discovered' || key === 'warning') return 'warn';
+  if (key === 'loaded' || key === 'ok' || key === 'ready' || key === 'current') return 'ok';
+  if (key === 'disabled' || key === 'discovered' || key === 'warning' || key === 'deprecated') return 'warn';
   if (key === 'error' || key === 'invalid' || key === 'incompatible' || key === 'duplicate' || key === 'missing_manifest' || key === 'missing') return 'bad';
   return 'muted';
 }
@@ -489,6 +493,7 @@ function renderTab(tab: string): HTMLElement {
       ['名称', plugin.name],
       ['版本', plugin.version],
       ['插件 API', plugin.plugin_api],
+      ['API 兼容', statusBadge(((plugin.api_compatibility || {}) as AnyRecord).status)],
       ['NetLab 范围', plugin.netlab],
       ['作者', plugin.author],
       ['状态', statusLabel(plugin.status)],
@@ -569,7 +574,7 @@ function renderTab(tab: string): HTMLElement {
     const items = Array.isArray(permissions.items) ? permissions.items : [];
     const warnings = Array.isArray(permissions.warnings) ? permissions.warnings : [];
     const note = div('pc-alert warn');
-    note.append(el('strong', null, '权限边界（manifest 闸门）'), el('p', null, String(permissions.note || '加载前拒绝未授权/未登记权限；OS 级文件/网络/子进程调用仍不经沙箱拦截。')));
+    note.append(el('strong', null, '权限边界（manifest 闸门 + 运行时审计）'), el('p', null, String(permissions.note || '加载前拒绝未授权/未登记权限；运行时审计守卫拦截未授权的文件/网络/子进程/ctypes 调用。')));
     pane.append(note);
     const box = section('权限清单', permissions.summary ? '共 ' + String(permissions.summary.total) + ' 项，已授予 ' + String(permissions.summary.granted) + ' 项' : '');
     box.append(table(['权限', '风险', '是否授予', '说明'], items.map((item: AnyRecord) => [
@@ -582,6 +587,37 @@ function renderTab(tab: string): HTMLElement {
       warnings.forEach((warning: unknown) => list.append(el('li', null, String(warning))));
       warningBox.append(list);
       pane.append(warningBox);
+    }
+    return pane;
+  }
+  if (tab === 'security') {
+    const security = (detailData.security || {}) as AnyRecord;
+    const platform = (detailData.platform_security || {}) as AnyRecord;
+    const caps = ((security.capabilities || platform.capabilities || {}) as AnyRecord);
+    const reasons = Array.isArray(security.reasons) ? security.reasons : [];
+    const verdict = div(security.allowed ? 'pc-alert warn' : 'pc-alert bad');
+    verdict.append(
+      el('strong', null, security.allowed ? '安全策略允许加载' : '安全策略拒绝加载'),
+      el('p', null, security.mode ? '当前安全模式：' + String(security.mode) : '尚未评估安全模式（插件可能未加载）'),
+    );
+    pane.append(verdict);
+    const box = section('信任与隔离能力', '安全模式与平台能力来自后端真实评估');
+    box.append(keyValueGrid([
+      ['信任级别', security.trust || '未声明'],
+      ['安全模式', security.mode || '未评估'],
+      ['文件系统隔离', caps.filesystem_isolation ? '是' : '否（运行时审计守卫）'],
+      ['网络隔离', caps.network_isolation ? '是' : '否（运行时审计守卫）'],
+      ['子进程隔离', caps.process_isolation ? '是' : '否（运行时审计守卫）'],
+      ['资源限制', caps.resource_limits ? '是' : '否'],
+      ['平台', platform.platform || '—'],
+    ]));
+    pane.append(box);
+    if (reasons.length) {
+      const reasonBox = section('策略说明');
+      const list = el('ul', 'pc-list-plain');
+      reasons.forEach((reason: unknown) => list.append(el('li', null, String(reason))));
+      reasonBox.append(list);
+      pane.append(reasonBox);
     }
     return pane;
   }

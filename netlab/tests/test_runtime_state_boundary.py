@@ -98,7 +98,7 @@ def test_runtime_state_mutation_does_not_change_compiled_payload():
             pass
 
     runtime = Runtime(FakeCompiled(), backend=FakeBackend())
-    runtime.scene.nodes["n1"].params["r"] = 42.0
-    runtime.scene.edges["e1"].state["i"] = 5.0
+    runtime.state.nodes["n1"].params["r"] = 42.0
+    runtime.state.edges["e1"].state["i"] = 5.0
     assert payload["nodes"][0]["params"]["r"] == 100.0
     assert payload["edges"][0]["state"]["i"] == 0.1

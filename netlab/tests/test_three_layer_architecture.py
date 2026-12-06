@@ -433,11 +433,11 @@ def test_runtime_copies_block_instances_for_state_isolation(monkeypatch) -> None
     compiled = _signal_model().compile()
     first = compiled.create_runtime(block_instances=shared)
     second = compiled.create_runtime(block_instances=shared)
-    assert first._scene.block_instances["b"] is not shared["b"]
-    assert second._scene.block_instances["b"] is not shared["b"]
-    assert first._scene.block_instances["b"] is not second._scene.block_instances["b"]
-    first._scene.block_instances["b"].state["count"] = 7
-    assert second._scene.block_instances["b"].state["count"] == 0
+    assert first._state.block_instances["b"] is not shared["b"]
+    assert second._state.block_instances["b"] is not shared["b"]
+    assert first._state.block_instances["b"] is not second._state.block_instances["b"]
+    first._state.block_instances["b"].state["count"] = 7
+    assert second._state.block_instances["b"].state["count"] == 0
     assert shared["b"].state["count"] == 0
 
 

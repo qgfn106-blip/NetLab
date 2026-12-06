@@ -305,12 +305,30 @@ def test_permissions_are_declared_and_manifest_gate_enforced(tmp_path: Path) -> 
     detail = center.detail("com.example.perms")
     permissions = detail["permissions"]
     assert permissions["enforced"] is True
-    assert permissions["mode"] == "manifest"
+    assert permissions["mode"] == "manifest+runtime-audit"
     assert "加载前拒绝" in permissions["note"]
+    assert "运行时审计守卫" in permissions["note"]
     names = {item["name"]: item for item in permissions["items"]}
     assert names["filesystem:plugin_data"]["granted"] is True
     assert names["network:outbound"]["granted"] is False
     assert any("unknown" in warning for warning in permissions["warnings"])
+    _cleanup(center)
+
+
+def test_center_reports_security_mode_and_api_compatibility(tmp_path: Path) -> None:
+    root = tmp_path / "plugins"
+    _write_plugin(root, "com.example.sec")
+    center = _make_center(tmp_path)
+    center.load("com.example.sec")
+    detail = center.detail("com.example.sec")
+    assert detail["plugin"]["api_compatibility"]["status"] == "deprecated"
+    assert detail["plugin"]["api_compatibility"]["removal_version"] == "4.0.0"
+    assert detail["security"]["trust"] == "unverified"
+    assert detail["security"]["mode"] == "in-process-guarded"
+    assert detail["platform_security"]["platform"]
+    assert "filesystem_isolation" in detail["platform_security"]["capabilities"]
+    overview = center.overview()
+    assert overview["security"]["platform"] == detail["platform_security"]["platform"]
     _cleanup(center)
 
 
@@ -355,7 +373,7 @@ def test_reload_is_consistent(tmp_path: Path) -> None:
 
 def test_scan_does_not_execute_plugin_code(tmp_path: Path) -> None:
     root = tmp_path / "plugins"
-    marker = tmp_path / "executed.txt"
+    marker = root / "com.example.inert" / "executed.txt"
     _write_plugin(
         root,
         "com.example.inert",

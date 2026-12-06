@@ -1,12 +1,13 @@
 """R40 插件包加载器（plugin_api v1，兼容 v2 声明）。
 
-边界：插件是受信任的进程内 Python 代码，不是沙箱。这里负责 manifest 校验、
-依赖拓扑、入口执行、能力校验、注册表安装/卸载与状态展示；不自动下载插件，
-也不替换内置 signal/circuit/vector 引擎。
+边界：插件加载受 :mod:`netlab.plugins.security` 的信任策略与运行时审计守卫约束。
+这里负责 manifest 校验、安全策略评估、依赖拓扑、入口执行、能力校验、
+注册表安装/卸载与状态展示；不自动下载插件，也不替换内置 signal/circuit/vector 引擎。
 """
 
 from __future__ import annotations
 
+import contextvars
 import importlib.util
 import json
 import logging
@@ -53,6 +54,13 @@ from ..core.model.engine_registry import (
 )
 from .plugin_facade import PluginFacade
 from .permissions import PermissionPolicy
+from .security import (
+    PluginSecurityContext,
+    PluginSecurityError,
+    PluginSecurityPolicy,
+    register_plugin_security,
+    unregister_plugin_security,
+)
 from ..core.common.limits import ValidationError
 from ..core.semver import SEMVER_RE, parse_semver, satisfies
 
@@ -137,6 +145,8 @@ class PluginManifest:
     capabilities: tuple[str, ...] = ()
     permissions: tuple[str, ...] = ()
     dependencies: dict[str, str] = field(default_factory=dict)
+    #: first-party / trusted / unverified / isolated；隔离模式必须有真实 OS 能力。
+    trust: str = "unverified"
 
     @classmethod
     def from_payload(cls, payload: dict[str, Any]) -> "PluginManifest":
@@ -164,6 +174,9 @@ class PluginManifest:
         entry = str(payload.get("entry") or "").strip()
         if ":" not in entry:
             raise ValidationError("entry 必须是 module:function")
+        trust = str(payload.get("trust") or "unverified").strip().lower()
+        if trust not in {"first-party", "trusted", "unverified", "isolated"}:
+            raise ValidationError("trust 必须是 first-party/trusted/unverified/isolated")
         return cls(
             schema="netlab-plugin/1",
             id=plugin_id,
@@ -177,6 +190,7 @@ class PluginManifest:
             capabilities=tuple(map(str, capabilities)),
             permissions=tuple(map(str, payload.get("permissions") or [])),
             dependencies={str(key): str(value) for key, value in deps.items()},
+            trust=trust,
         )
 
     def to_payload(self) -> dict[str, Any]:
@@ -193,6 +207,7 @@ class PluginManifest:
             "capabilities": list(self.capabilities),
             "permissions": list(self.permissions),
             "dependencies": dict(self.dependencies),
+            "trust": self.trust,
         }
 
 
@@ -205,6 +220,8 @@ class PluginRecord:
     registered: dict[str, list[str]] = field(default_factory=dict)
     loaded_at: str = ""
     stale: bool = False
+    security: dict[str, Any] = field(default_factory=dict)
+    security_context: PluginSecurityContext | None = field(default=None, repr=False)
 
     def summary(self) -> dict[str, Any]:
         return {
@@ -215,6 +232,7 @@ class PluginRecord:
             "registered": {key: list(value) for key, value in self.registered.items()},
             "loaded_at": self.loaded_at,
             "stale": self.stale,
+            "security": dict(self.security),
         }
 
 
@@ -265,6 +283,7 @@ class PluginManager:
         host_version: str | None = None,
         engine_registry: EngineRegistry | None = None,
         permission_policy: PermissionPolicy | None = None,
+        security_policy: PluginSecurityPolicy | None = None,
     ):
         self.root = Path(root or os.environ.get("NETLAB_PLUGIN_ROOT") or PLUGIN_ROOT)
         self.data_root = Path(
@@ -274,6 +293,7 @@ class PluginManager:
         #: 项目级容器可注入独立注册表；默认绑定进程级注册表。
         self.engine_registry = engine_registry or default_engine_registry()
         self.permission_policy = permission_policy or PermissionPolicy()
+        self.security_policy = security_policy or PluginSecurityPolicy()
         self._records: dict[str, PluginRecord] = {}
         self._disabled: set[str] = set()
         self._modules: dict[str, ModuleType] = {}
@@ -289,6 +309,11 @@ class PluginManager:
         self.solvers: dict[str, Any] = {}
         self._lock_path = self.root / LOCKFILE_NAME
         self._load_state()
+
+    @property
+    def lock_path(self) -> Path:
+        """插件锁文件路径（插件中心诊断等公开查询使用，避免访问私有字段）。"""
+        return self._lock_path
 
     def capability_catalog(self) -> dict[str, Any]:
         """给前端 catalog 的插件能力摘要（面板/视觉/数据格式 + v2 领域/组件/端口/方程/求解器）。"""
@@ -404,7 +429,12 @@ class PluginManager:
                         if manifest.id != directory.name:
                             raise ValidationError("插件目录名必须等于 manifest id")
                         record = PluginRecord(manifest=manifest, path=directory)
-                        if not version_satisfies(self.host_version, manifest.netlab):
+                        decision = self.security_policy.evaluate(manifest, directory)
+                        record.security = decision.as_dict()
+                        if not decision.allowed:
+                            record.status = "blocked"
+                            record.error = "；".join(decision.reasons) or "插件安全策略拒绝加载"
+                        elif not version_satisfies(self.host_version, manifest.netlab):
                             record.status = "incompatible"
                             record.error = f"需要 netlab {manifest.netlab}，当前 {self.host_version}"
                         elif manifest.id in self._disabled:
@@ -507,12 +537,27 @@ class PluginManager:
         manifest = record.manifest
         # 权限闸门：manifest 声明未授权/未登记权限时拒绝执行插件代码。
         self.permission_policy.validate(manifest.permissions)
+        decision = self.security_policy.evaluate(manifest, record.path)
+        record.security = decision.as_dict()
+        if not decision.allowed:
+            raise PluginSecurityError("；".join(decision.reasons) or "插件安全策略拒绝加载")
         for dep_id, dep_range in manifest.dependencies.items():
             dependency = self._records.get(dep_id)
             if dependency is None or dependency.status != "loaded":
                 raise ValidationError(f"依赖插件未加载：{dep_id}")
             if not version_satisfies(dependency.manifest.version, dep_range):
                 raise ValidationError(f"依赖版本不满足：{dep_id} {dep_range}")
+        plugin_data_dir = self.data_root / manifest.id
+        plugin_data_dir.mkdir(parents=True, exist_ok=True)
+        security_context = PluginSecurityContext(
+            plugin_id=manifest.id,
+            plugin_root=str(record.path),
+            data_root=str(plugin_data_dir),
+            permissions=frozenset(map(str, manifest.permissions)),
+            mode=decision.mode,
+        )
+        record.security_context = security_context
+        register_plugin_security(security_context)
         try:
             module = _import_plugin_module(manifest, record.path)
             api_major = int(str(manifest.plugin_api).split(".", 1)[0] or "1")
@@ -547,8 +592,15 @@ class PluginManager:
 
         record.loaded_at = time.strftime("%Y-%m-%dT%H:%M:%S%z")
 
+    def _release_security(self, record: PluginRecord) -> None:
+        context = getattr(record, "security_context", None)
+        if context is not None:
+            unregister_plugin_security(context)
+            record.security_context = None
+
     def _rollback_record(self, record: PluginRecord, exc: BaseException) -> None:
         """REM-B2-03：撤销该插件已安装的全部能力与模块，置 error（不被 _unload_record 尾状态覆盖）。"""
+        self._release_security(record)
         for capability, kinds in list(record.registered.items()):
             for kind in kinds:
                 try:
@@ -734,6 +786,7 @@ class PluginManager:
 
     def _unload_record(self, record: PluginRecord) -> None:
         plugin_id = record.manifest.id
+        self._release_security(record)
         for capability, kinds in list(record.registered.items()):
             for kind in kinds:
                 if capability == "compute":
@@ -861,6 +914,20 @@ class PluginManager:
     def summaries(self) -> list[dict[str, Any]]:
         return [record.summary() for record in self._records.values()]
 
+    def records(self) -> dict[str, PluginRecord]:
+        """公开只读快照：插件中心等应用服务不得直接访问 _records。"""
+        return dict(self._records)
+
+    def get_record(self, plugin_id: str) -> PluginRecord | None:
+        return self._records.get(plugin_id)
+
+    def load_record(self, plugin_id: str) -> None:
+        """按插件 id 加载单个插件；供插件中心依赖顺序加载使用。"""
+        record = self._records.get(plugin_id)
+        if record is None:
+            raise KeyError(plugin_id)
+        self._load_record(record)
+
     def detail(self, plugin_id: str) -> dict[str, Any]:
         record = self._records.get(plugin_id)
         if record is None:
@@ -894,15 +961,59 @@ _MANAGER: PluginManager | None = None
 _MANAGER_LOCK = threading.Lock()
 
 
+def create_plugin_manager(
+    *,
+    root: str | Path | None = None,
+    data_root: str | Path | None = None,
+    host_version: str | None = None,
+    engine_registry: EngineRegistry | None = None,
+    permission_policy: PermissionPolicy | None = None,
+) -> PluginManager:
+    """创建独立的插件上下文；每个应用容器持有自己的实例。"""
+    return PluginManager(
+        root,
+        data_root=data_root,
+        host_version=host_version,
+        engine_registry=engine_registry,
+        permission_policy=permission_policy,
+    )
+
+
+_CURRENT_PLUGIN_MANAGER: contextvars.ContextVar[PluginManager | None] = (
+    contextvars.ContextVar("netlab_plugin_manager", default=None)
+)
+
+
+def bind_plugin_manager(manager: PluginManager) -> contextvars.Token:
+    """把应用容器的插件管理器绑定到当前请求/任务上下文。"""
+    return _CURRENT_PLUGIN_MANAGER.set(manager)
+
+
+def reset_plugin_manager(token: contextvars.Token) -> None:
+    _CURRENT_PLUGIN_MANAGER.reset(token)
+
+
 def get_plugin_manager(*, engine_registry: EngineRegistry | None = None) -> PluginManager:
+    """兼容入口：按 EngineRegistry 返回作用域内 PluginManager。
+
+    指定 registry 时在 registry 上挂载独立管理器，绝不修改既有管理器的
+    engine_registry（A06）；未指定时优先返回当前应用上下文绑定的管理器，
+    否则返回进程默认管理器供旧 CLI/测试使用。
+    """
+    current = _CURRENT_PLUGIN_MANAGER.get()
+    if current is not None:
+        return current
     global _MANAGER
+    if engine_registry is not None:
+        manager = getattr(engine_registry, "_plugin_manager", None)
+        if manager is None:
+            manager = PluginManager(engine_registry=engine_registry)
+            setattr(engine_registry, "_plugin_manager", manager)
+        return manager
     if _MANAGER is None:
         with _MANAGER_LOCK:
             if _MANAGER is None:
-                _MANAGER = PluginManager(engine_registry=engine_registry)
-    elif engine_registry is not None:
-        # 允许应用容器在插件加载前绑定自己的作用域注册表。
-        _MANAGER.engine_registry = engine_registry
+                _MANAGER = PluginManager()
     return _MANAGER
 
 
@@ -910,6 +1021,9 @@ __all__ = [
     "PluginManager",
     "PluginManifest",
     "PluginRecord",
+    "bind_plugin_manager",
+    "create_plugin_manager",
     "get_plugin_manager",
+    "reset_plugin_manager",
     "version_satisfies",
 ]

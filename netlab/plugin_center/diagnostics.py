@@ -99,7 +99,7 @@ class DiagnosticService:
             "data_root_writable": os.access(self.manager.data_root, os.W_OK)
             if self.manager.data_root.exists()
             else False,
-            "lockfile": str(self.manager._lock_path),
+            "lockfile": str(self.manager.lock_path),
             "log_name": LOG_NAME,
         }
 

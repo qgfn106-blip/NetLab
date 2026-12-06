@@ -1,8 +1,8 @@
 """插件权限目录与 manifest 级权限闸门。
 
-插件入口仍是受信任的进程内 Python 代码；本模块在加载插件前拒绝未授权/未登记的权限声明，
-避免 manifest 悄悄申请高风险能力。它不是文件/网络级强制访问控制，不拦截插件代码直接调用
-open/socket/subprocess；插件可选的重计算辅助代码应交给 plugin_sandbox 的独立进程资源沙箱。
+本模块在加载插件前拒绝未授权/未登记的权限声明，避免 manifest 悄悄申请高风险能力。
+运行时另有 netlab.plugins.security 的审计守卫，拦截未授权的文件/网络/子进程/ctypes 调用；
+资源用量由 plugin_sandbox 的独立进程限制（资源约束，不是 OS 级强制访问控制）。
 """
 
 from __future__ import annotations
@@ -134,6 +134,6 @@ class PermissionPolicy:
                 "requires_review": sum(1 for item in items if not item["granted"]),
             },
             "enforced": True,
-            "mode": "manifest",
-            "note": "加载前拒绝未授权/未登记权限；OS 级文件/网络/子进程调用仍不经沙箱拦截。",
+            "mode": "manifest+runtime-audit",
+            "note": "加载前拒绝未授权/未登记权限；运行时审计守卫拦截未授权的文件/网络/子进程/ctypes 调用；资源用量由独立进程沙箱限制（非 OS 强制访问控制）。",
         }

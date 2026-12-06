@@ -22,6 +22,35 @@ CONTRACTS = ROOT / "docs" / "contracts" / "layers.yaml"
 MUTABLE_RE = re.compile(r"^_[a-z][A-Za-z0-9_]*$|^_[A-Z][A-Za-z0-9_]*$")
 LOCK_CALLS = {"Lock", "RLock", "Event", "Condition", "Semaphore"}
 
+# A8：动态导入白名单。每项都必须有明确用途和退出条件，不允许用字符串模块路径
+# 长期绕过静态依赖规则。新增条目必须在架构评审中登记。
+DYNAMIC_IMPORT_ALLOWLIST: dict[str, dict[str, str]] = {
+    "netlab.core.compute.assembly": {
+        "..model.engine_registry": "Compute 装配缝：按 mode 选择内置引擎；退出条件=EngineRegistry 不再依赖 compiled_model→runtime 链后改静态导入",
+        "..compiler.equations.ir": "Equation 后端装配缝：打破 compiled_model→runtime→assembly→equations 的静态环；退出条件=Equation IR 类型下沉到 contracts 后改静态导入",
+        "..compiler.equations.backend": "同上（数值后端延迟加载）",
+        "..compiler.equations.compiler": "同上（方程编译器延迟加载）",
+    },
+    "netlab.core.model.blocks": {
+        ".scene": "块定义按需解析 Scene，避免 model 包初始化环；退出条件=Scene 协议下沉到 contracts 后改静态导入",
+    },
+    "netlab.core.model.engine_registry": {
+        ".scene_engines": "内置引擎工厂按需加载，避免 model→scene_engines 初始化环；退出条件=引擎实现移入 compute 层后改静态导入",
+    },
+    "netlab.core.model.scene_channels": {
+        ".scene_engines": "通道采样按需加载信号引擎；退出条件=通道采样改走 ComputeBackend 后移除",
+    },
+    "netlab.interfaces.http.app": {
+        "netlab.plotkit_bridge": "可选 PlotKit 运行时就绪探测，未安装时降级；退出条件=PlotKit 变必装依赖后改静态导入",
+    },
+    "netlab.plotkit_bridge": {
+        "plotkit": "第三方绘图库可选导入，未安装时由启动门禁报错；退出条件=plotkit 进入必装依赖后改静态导入",
+    },
+    "netlab.server_analysis.export_bundle": {
+        "*": "导出格式版本探测（__import__(package) 只读 __version__）与 PlotKit 可选导入；退出条件=导出器改用 importlib.metadata.version",
+    },
+}
+
 
 def module_name(path: Path) -> str:
     rel = path.relative_to(ROOT).with_suffix("")
@@ -271,6 +300,36 @@ def check_ts_cycles() -> list[list[str]]:
     return cycles
 
 
+def check_a8_dynamic_imports(mods: dict[str, dict[str, Any]]) -> list[dict[str, str]]:
+    """A8：生产代码中的动态导入必须命中白名单，否则视为绕过依赖规则。"""
+    violations: list[dict[str, str]] = []
+    for name, info in mods.items():
+        if ".tests." in name or name.endswith(".tests"):
+            continue
+        allowed = DYNAMIC_IMPORT_ALLOWLIST.get(name, {})
+        tree = info["tree"]
+        for node in ast.walk(tree):
+            if not isinstance(node, ast.Call):
+                continue
+            func = node.func
+            is_import_module = (
+                isinstance(func, ast.Attribute)
+                and isinstance(func.value, ast.Name)
+                and func.value.id == "importlib"
+                and func.attr == "import_module"
+            )
+            is_dunder_import = isinstance(func, ast.Name) and func.id == "__import__"
+            if not (is_import_module or is_dunder_import):
+                continue
+            target = "<dynamic>"
+            if node.args and isinstance(node.args[0], ast.Constant) and isinstance(node.args[0].value, str):
+                target = node.args[0].value
+            if target in allowed or "*" in allowed:
+                continue
+            violations.append({"module": name, "target": target, "line": str(node.lineno)})
+    return violations
+
+
 def main() -> int:
     parser = argparse.ArgumentParser()
     parser.add_argument("--json", default=str(ROOT / "reports" / "architecture.json"))
@@ -284,6 +343,7 @@ def main() -> int:
     a3 = check_a3(mods, contract)
     a6 = check_a6()
     a7 = check_a7()
+    a8 = check_a8_dynamic_imports(mods)
 
     report = {
         "commit": subprocess.run(
@@ -298,6 +358,7 @@ def main() -> int:
         "a3_unlisted": a3,
         "a6": a6,
         "a7": a7,
+        "a8_dynamic_imports": a8,
     }
     out = Path(args.json)
     out.parent.mkdir(parents=True, exist_ok=True)
@@ -321,6 +382,9 @@ def main() -> int:
     print(f"A7 model 导入隔离: {'FAIL' if a7['loaded'] or a7['exit'] else 'OK'} loaded={a7['loaded']}")
     if a7["stderr"]:
         print(a7["stderr"])
+    print(f"A8 动态导入: {'FAIL' if a8 else 'OK'} ({len(a8)} violations)")
+    for v in a8[:20]:
+        print(f"  {v['module']}:{v['line']} -> {v['target']}")
 
     failed = bool(
         a1
@@ -331,6 +395,7 @@ def main() -> int:
         or a6["exit"]
         or a7["loaded"]
         or a7["exit"]
+        or a8
     )
     return 1 if failed else 0
 

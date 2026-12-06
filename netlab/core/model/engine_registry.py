@@ -272,6 +272,7 @@ def assemble_engine(
             initial_state=scene_initial_state(scene),
             block_instances=block_instances,
             solver_options=getattr(scene, "solver_options", None),
+            backend_preference="engine",
         )
         return EngineAssembly(mode=mode, model=model, compiled=compiled, runtime=runtime)
     specs = registry.specs if registry is not None else ENGINE_SPECS

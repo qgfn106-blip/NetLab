@@ -51,7 +51,7 @@ jobs:
           mkdir -p MyProject
           cp netlab/tests/fixtures/projects/*.netlab MyProject/
 
-      - name: Browser end-to-end (5 flows)
+      - name: Browser end-to-end (10 flows)
         working-directory: frontend
         env:
           PYTHON: python

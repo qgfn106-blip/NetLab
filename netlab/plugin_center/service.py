@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-import functools
+import contextvars
 import shutil
 import time
 from pathlib import Path
@@ -10,12 +10,39 @@ from typing import Any
 
 from ..core.common.limits import ValidationError
 from ..plugins.manager import REQUIRED_PLUGIN_IDS, PluginManager, get_plugin_manager
+from ..plugins.security import security_capabilities
 from .configuration import ConfigurationManager, schema_from_manifest, validate_schema
 from .dependencies import DependencyResolver
 from .diagnostics import DiagnosticService, PluginLogStore
 from .manifest import validate_manifest
 from .permissions import PermissionManager
 from .scanner import PluginScanner
+
+# Plugin SPI 正式策略（3.x 系列）：v2 是正式接口；v1 进入弃用兼容期，
+# 计划在 4.0.0 移除。历史 v0–v7 指 Project Schema，不适用于插件 API。
+_PLUGIN_API_POLICY = (
+    ("2", "current", "正式插件 API", ""),
+    ("1", "deprecated", "兼容接口，计划在 NetLab 4.0.0 移除", "4.0.0"),
+)
+
+
+def plugin_api_compatibility(plugin_api: str) -> dict[str, Any]:
+    raw = str(plugin_api or "").strip()
+    major = raw.split(".", 1)[0]
+    for version, status, message, removal in _PLUGIN_API_POLICY:
+        if major == version:
+            return {
+                "plugin_api": raw,
+                "status": status,
+                "message": message,
+                "removal_version": removal,
+            }
+    return {
+        "plugin_api": raw,
+        "status": "unsupported",
+        "message": "不支持的插件 API 主版本",
+        "removal_version": "",
+    }
 
 
 class PluginCenterService:
@@ -45,7 +72,8 @@ class PluginCenterService:
         self.manager.scan(load=load)
         scanned = self.scanner.scan()
         records = {
-            record.manifest.id: record.summary() for record in self.manager._records.values()
+            plugin_id: record.summary()
+            for plugin_id, record in self.manager.records().items()
         }
         for item in scanned["plugins"]:
             plugin_id = item.get("plugin_id")
@@ -92,6 +120,7 @@ class PluginCenterService:
             "cycles": scan["cycles"],
             "required_issues": self.manager.required_issues(),
             "environment": self.diagnostics.environment(),
+            "security": security_capabilities(),
         }
 
     def _find_scanned(self, plugin_id: str, scan: dict[str, Any] | None = None) -> dict[str, Any] | None:
@@ -105,7 +134,7 @@ class PluginCenterService:
     def detail(self, plugin_id: str) -> dict[str, Any]:
         scan = self.scan(load=False)
         item = self._find_scanned(plugin_id, scan)
-        record = self.manager._records.get(plugin_id)
+        record = self.manager.get_record(plugin_id)
         if item is None and record is None:
             raise KeyError(plugin_id)
         raw_manifest = (item or {}).get("raw") or (
@@ -137,6 +166,9 @@ class PluginCenterService:
                 "description": (record.manifest.description if record else raw_manifest.get("description", "")),
                 "author": (record.manifest.author if record else raw_manifest.get("author", "")),
                 "plugin_api": (record.manifest.plugin_api if record else raw_manifest.get("plugin_api", "")),
+                "api_compatibility": plugin_api_compatibility(
+                    record.manifest.plugin_api if record else raw_manifest.get("plugin_api", "")
+                ),
                 "netlab": (record.manifest.netlab if record else raw_manifest.get("netlab", "")),
             },
             "manifest": raw_manifest,
@@ -149,6 +181,8 @@ class PluginCenterService:
                 ],
             },
             "permissions": permissions,
+            "security": summary.get("security", {}),
+            "platform_security": security_capabilities(),
             "configuration": configuration,
             "runtime": {
                 "status": summary.get("status", (item or {}).get("status", "")),
@@ -186,7 +220,7 @@ class PluginCenterService:
     # ---- 生命周期 -------------------------------------------------------
     def load(self, plugin_id: str) -> dict[str, Any]:
         self.manager.scan(load=False)
-        record = self.manager._records.get(plugin_id)
+        record = self.manager.get_record(plugin_id)
         if record is None:
             raise KeyError(plugin_id)
         if record.status == "loaded":
@@ -196,7 +230,9 @@ class PluginCenterService:
         if record.status in ("incompatible", "error"):
             raise ValidationError(record.error or f"插件状态为 {record.status}，无法加载")
         self._load_with_dependencies(plugin_id, set())
-        record = self.manager._records[plugin_id]
+        record = self.manager.get_record(plugin_id)
+        if record is None:
+            raise KeyError(plugin_id)
         if record.status != "loaded":
             raise ValidationError(record.error or f"插件加载失败（状态 {record.status}）")
         return record.summary()
@@ -205,7 +241,7 @@ class PluginCenterService:
         if plugin_id in visiting:
             raise ValidationError(f"插件依赖存在环：{plugin_id}")
         visiting.add(plugin_id)
-        record = self.manager._records.get(plugin_id)
+        record = self.manager.get_record(plugin_id)
         if record is None:
             raise ValidationError(f"缺少依赖插件：{plugin_id}")
         if record.status == "loaded":
@@ -216,7 +252,7 @@ class PluginCenterService:
         if record.status == "incompatible":
             raise ValidationError(record.error or f"依赖插件不兼容：{plugin_id}")
         for dep_id, dep_range in record.manifest.dependencies.items():
-            dep = self.manager._records.get(dep_id)
+            dep = self.manager.get_record(dep_id)
             if dep is None:
                 raise ValidationError(f"缺少依赖插件：{dep_id}")
             self._load_with_dependencies(dep_id, visiting)
@@ -226,12 +262,12 @@ class PluginCenterService:
 
             if not satisfies(dep.manifest.version, dep_range):
                 raise ValidationError(f"依赖版本不满足：{dep_id} {dep_range}")
-        self.manager._load_record(record)
+        self.manager.load_record(plugin_id)
         visiting.discard(plugin_id)
 
     def unload(self, plugin_id: str) -> dict[str, Any]:
         self.manager.scan(load=False)
-        record = self.manager._records.get(plugin_id)
+        record = self.manager.get_record(plugin_id)
         if record is None:
             raise KeyError(plugin_id)
         dependents = [
@@ -243,7 +279,7 @@ class PluginCenterService:
         loaded_dependents = [
             dep
             for dep in dependents
-            if (self.manager._records.get(dep) is not None and self.manager._records[dep].status == "loaded")
+            if (self.manager.get_record(dep) is not None and self.manager.get_record(dep).status == "loaded")
         ]
         if loaded_dependents:
             raise ValidationError("以下已加载插件依赖该插件：" + "、".join(loaded_dependents))
@@ -251,7 +287,7 @@ class PluginCenterService:
 
     def reload(self, plugin_id: str) -> dict[str, Any]:
         self.manager.scan(load=False)
-        record = self.manager._records.get(plugin_id)
+        record = self.manager.get_record(plugin_id)
         if record is None:
             raise KeyError(plugin_id)
         if record.status == "disabled":
@@ -260,13 +296,13 @@ class PluginCenterService:
 
     def enable(self, plugin_id: str, enabled: bool) -> dict[str, Any]:
         self.manager.scan(load=False)
-        if plugin_id not in self.manager._records:
+        if self.manager.get_record(plugin_id) is None:
             raise KeyError(plugin_id)
         return self.manager.set_enabled(plugin_id, enabled)
 
     def uninstall(self, plugin_id: str, *, cascade: bool = False) -> dict[str, Any]:
         self.manager.scan(load=False)
-        record = self.manager._records.get(plugin_id)
+        record = self.manager.get_record(plugin_id)
         scan = self.scan(load=False)
         item = self._find_scanned(plugin_id, scan)
         if record is None and item is None:
@@ -296,7 +332,7 @@ class PluginCenterService:
 
     # ---- 配置 -----------------------------------------------------------
     def update_config(self, plugin_id: str, values: Any) -> dict[str, Any]:
-        record = self.manager._records.get(plugin_id)
+        record = self.manager.get_record(plugin_id)
         item = self._find_scanned(plugin_id)
         if record is None and item is None:
             raise KeyError(plugin_id)
@@ -320,7 +356,28 @@ class PluginCenterService:
         return self.diagnostics.run(plugin_id, self.scan(load=False))
 
 
-@functools.lru_cache(maxsize=1)
+_CURRENT_PLUGIN_CENTER: contextvars.ContextVar[PluginCenterService | None] = (
+    contextvars.ContextVar("netlab_plugin_center", default=None)
+)
+def bind_plugin_center(service: PluginCenterService) -> contextvars.Token:
+    """把应用容器的插件中心绑定到当前请求/任务上下文。"""
+    return _CURRENT_PLUGIN_CENTER.set(service)
+
+
+def reset_plugin_center(token: contextvars.Token) -> None:
+    _CURRENT_PLUGIN_CENTER.reset(token)
+
+
 def get_plugin_center() -> PluginCenterService:
-    """进程内共享插件中心服务；无模块级可变全局。"""
-    return PluginCenterService()
+    """返回当前上下文的应用级插件中心；无上下文时才回退默认实例。
+
+    插件中心服务持有 PluginManager 生命周期，不能成为跨应用共享执行状态
+    的单例（A06/A07）；每个 AppContainer 在 request 上下文注入自己的实例。
+    """
+    current = _CURRENT_PLUGIN_CENTER.get()
+    if current is None:
+        raise RuntimeError(
+            "插件中心未绑定应用上下文：请通过 AppContainer 创建应用，"
+            "或在调用前 bind_plugin_center(service)"
+        )
+    return current

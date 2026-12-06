@@ -51,7 +51,22 @@ class DependencyResolver:
                 dep = by_id.get(dep_id)
                 version = (dep.get("manifest") or {}).get("version") if dep else None
                 status = dep.get("status") if dep else STATUS_MISSING
-                satisfied = bool(dep and version and satisfies(version, dep_range))
+                version_ok = False
+                if dep is not None and version:
+                    try:
+                        version_ok = satisfies(version, dep_range)
+                    except ValueError:
+                        issues.append(
+                            _issue(
+                                "invalid_version_range",
+                                plugin_id,
+                                f"依赖 {dep_id} 的版本范围非法：{dep_range}",
+                                dependency=dep_id,
+                            )
+                        )
+                # 依赖可满足 = 存在 + 版本满足 + 当前可加载（disabled/加载失败/不兼容均不可用）。
+                availability = status in ("loaded", "discovered")
+                satisfied = bool(dep and version_ok and availability)
                 entries.append(
                     {
                         "plugin_id": dep_id,
@@ -72,12 +87,49 @@ class DependencyResolver:
                             dependency=dep_id,
                         )
                     )
-                elif not satisfied:
+                elif not version_ok:
+                    if version:
+                        issues.append(
+                            _issue(
+                                "version_conflict",
+                                plugin_id,
+                                f"依赖 {dep_id} 要求 {dep_range}，实际 {version}",
+                                dependency=dep_id,
+                            )
+                        )
+                elif status == "disabled":
                     issues.append(
                         _issue(
-                            "version_conflict",
+                            "dependency_disabled",
                             plugin_id,
-                            f"依赖 {dep_id} 要求 {dep_range}，实际 {version}",
+                            f"依赖插件已禁用：{dep_id}",
+                            dependency=dep_id,
+                        )
+                    )
+                elif status == "error":
+                    issues.append(
+                        _issue(
+                            "dependency_load_failed",
+                            plugin_id,
+                            f"依赖插件加载失败：{dep_id}",
+                            dependency=dep_id,
+                        )
+                    )
+                elif status == "incompatible":
+                    issues.append(
+                        _issue(
+                            "dependency_incompatible",
+                            plugin_id,
+                            f"依赖插件与当前版本不兼容：{dep_id}",
+                            dependency=dep_id,
+                        )
+                    )
+                elif not availability:
+                    issues.append(
+                        _issue(
+                            "dependency_unavailable",
+                            plugin_id,
+                            f"依赖插件当前不可用：{dep_id}（{status}）",
                             dependency=dep_id,
                         )
                     )

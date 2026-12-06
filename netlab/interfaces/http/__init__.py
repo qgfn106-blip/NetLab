@@ -1,10 +1,13 @@
-"""HTTP 接口：FastAPI 应用由 server 层装配，接口层只暴露稳定入口。"""
+"""HTTP 接口层：应用工厂统一从这里导出。"""
 from __future__ import annotations
 
-from typing import Any
+from .app import FRONTEND_DIR, STATIC_DIR, create_app, fast_json
+
+__all__ = ["create_app", "get_app", "FRONTEND_DIR", "STATIC_DIR", "fast_json"]
 
 
-def create_app() -> Any:
-    from ...server import get_app
+def get_app():
+    """兼容旧导入：返回进程默认应用（新代码请直接调用 create_app）。"""
+    from ...server import get_app as _get_default_app
 
-    return get_app()
+    return _get_default_app()

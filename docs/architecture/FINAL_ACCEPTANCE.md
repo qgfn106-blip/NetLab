@@ -1,66 +1,58 @@
-# NetLab 最终架构验收报告
+# 最终架构验收（A01–A18 收敛）
 
-> 基线：main=bd6953cd8f0ceabe756d1ba6e588c77a0786106f（2026-12-06）。验收对象：refactor/arch-convergence-20261205 分支（已通过 PR #93/#94/#95 合入 main）。
-> 结论先行：**核心分层与唯一编译链已收敛，可以冻结为本轮架构基线；但“全部最终完成判定”仍有 5 项架构项未闭合（A05 Equation IR 执行接入、A06 HTTP 旧 Simulation、A10 OS 插件隔离、A18 桌面安装器、G5 独立数值对拍），另有 G8 浏览器 E2E 验证未执行，因此不能宣布无条件最终完成。**
+> 最后更新：2026-12-06
+> 验收基线：分支 `codex/final-netlab-convergence`（基于 main 438f48e），应用版本 3.20.2。
+> 本文是本轮架构收敛的验收结论；架构事实见 [FINAL_ARCHITECTURE.md](FINAL_ARCHITECTURE.md)，自动门禁见 [AUTOMATED_CHECKS.md](AUTOMATED_CHECKS.md)。
 
-## 1. 交付物清单
+## 1. 验收结论
 
-| 交付物 | 文件 | 状态 |
-|---|---|---|
-| 架构规范/冻结 | docs/architecture/FINAL_ARCHITECTURE.md | 完成 |
-| 依赖规则 | docs/architecture/FINAL_DEPENDENCY_RULES.md | 完成 |
-| 依赖图 | docs/architecture/DEPENDENCY_GRAPH.md | 完成 |
-| 迁移矩阵 | docs/architecture/ARCHITECTURE_MIGRATION_MAP.md | 完成 |
-| 遗留项核查 | docs/audit/LEGACY_AUDIT_20261205.md | 完成（A01–A18 逐项） |
-| 清理记录 | docs/architecture/CLEANUP_RECORD.md | 完成 |
-| 自动检查 | docs/architecture/AUTOMATED_CHECKS.md | 完成 |
-| 科学验证 | docs/validation/SCIENTIFIC_VALIDATION.md | 完成（52 tests） |
-| 性能基线 | docs/validation/PERFORMANCE_BASELINE.md | 完成 |
-| 插件兼容 | docs/validation/PLUGIN_COMPATIBILITY.md | 完成（93 tests） |
-| 发行安装 | docs/BUILD_AND_PACKAGING.md + INSTALL.md | 完成（wheel 干净安装已验证） |
-| 独立复审记录 | docs/audit/ARCH_REVIEW_FINAL_20261205.md | 完成（P1-3 已修复，P1-1/P1-2 已复核并记录边界） |
+**A01–A18 本轮收敛任务验收通过。** 唯一需要向使用者明示的边界是 A09：插件运行在受信任的进程内，当前提供 manifest 权限闸门、运行时审计守卫和进程级资源限制，但**不提供操作系统级强制隔离**；第三方不可信插件不应直接运行。
 
-## 2. 十问回答
+核心结论：
 
-| # | 问题 | 结论 | 证据/边界 |
+1. 分层依赖唯一：`Model → ModelCompiler → CompiledModel(+equation_program) → Runtime → Engine/Backend`，`tools/check_architecture.py` 的 A1/A2/A3/A6/A7/A8 全为 0。
+2. Signal/Circuit 默认走 Equation IR；不支持的模型保留 Engine 回退，FEM 冻结未改动。
+3. HTTP 入口改为 `create_app()` 工厂，每次调用拥有独立 `AppContainer`，不再依赖进程级全局 SERVICE。
+4. 工程格式 v8、RuntimeSnapshot v1 具备版本、校验和、指纹校验、原子写入与损坏拒绝。
+5. 科学数值验证有独立参考实现与对拍，Equation 与 Engine 的节点电压最大差约 `3e-15`。
+6. Windows x64 安装器、免安装目录、SHA256 校验、GitHub Release 流水线均已交付。
+
+## 2. 逐项验收
+
+| 编号 | 验收内容 | 结论 | 证据 |
 |---|---|---|---|
-| 1 | 最终结构是否形成 | **是（核心分层），外围仍为兼容适配** | bootstrap/interfaces/application/core/{contracts,domain,compiler,runtime,compute,model,common}/plugins/infrastructure 已建立；server_*/desktop/plugin_center 为接口适配层 |
-| 2 | 是否存在双轨 | **单一计算链成立；旧入口为兼容轨道** | 唯一链：Model → ModelCompiler → CompiledModel(+equation_program) → Runtime → Engine/Backend；Scene.ensure_engine、旧 Simulation 仅保留适配，不承载第二套数值算法 |
-| 3 | 是否有职责交叉 | **显著减少，仍有登记中的兼容交叉** | Scene 仍可编辑并镜像运行态；Simulation 旧类仍在 core/compute；均列于 ARCHITECTURE_MIGRATION_MAP.md 兼容清单 |
-| 4 | 是否有循环依赖 | **无** | tools/check_architecture.py：A2 Python total=0,new=0；A2 TS=0；a2_cycle_baseline=[] |
-| 5 | Model-CompiledModel-EquationIR-Runtime 是否真正分离 | **基本分离** | Model 在 core/domain 不可变；CompiledModel 在 core/compiler 不导入 compute；Equation IR 在 core/compiler/equations；Runtime 用 RuntimeState 不创建 Scene |
-| 6 | 核心计算是否统一生命周期 | **接口统一，专业后端尚未 100% 适配** | core/contracts 定义 ComputeBackend.initialize/step/solve/diagnostics/dispose；Circuit/Signal/Vector 走统一编译；FEM 冻结且未改造；部分旧 Engine 仍经兼容路径 |
-| 7 | 插件是否有真实安全边界 | **否（OS 级隔离未完成）** | 受信任进程内插件 + 权限声明 + 资源限制 + 事务卸载；第三方不可信场景不得宣称强制沙箱；A10 保持未闭合 |
-| 8 | 安装发行是否完整 | **wheel 路径完整；Docker/桌面未验证** | wheel 6,192,020 bytes、721 files、静态资源/插件/文档齐全；干净 venv healthcheck passed；Docker 与 PyInstaller 本机未执行 |
-| 9 | FEM 是否冻结 | **是** | tools/check_fem_freeze.py：passed=true, changed=[]；冻结路径 netlab/core/compute/fem.py、netlab/server_fem、netlab/tests/test_fem.py |
-| 10 | 能否正式冻结本轮架构 | **可以有条件冻结核心架构；不能宣布全部最终完成** | 核心 DAG、唯一编译链、RuntimeState、发行 wheel 已成立；A05/A06/A10/A18/G5 五项未闭合，正式冻结需带条件与退出项 |
+| A01 | Runtime 独立于 Scene 运行 | 通过 | `netlab/core/runtime/runtime.py`、`test_runtime_state_boundary.py` |
+| A02 | Model 不可变、可指纹、唯一实现 | 通过 | `netlab/core/model/model.py`、`test_three_layer_architecture.py` |
+| A03 | CompiledModel 为唯一静态编译产物 | 通过 | `netlab/core/compiler/compiled_model.py`、`test_three_layer_architecture.py` |
+| A04 | HTTP `create_app()` 工厂与每应用 AppContainer | 通过 | `netlab/interfaces/http/app.py`、`netlab/bootstrap/container.py`、`test_http_app_factory.py` |
+| A05 | Equation IR 成为 Signal/Circuit 默认执行路径 | 通过 | `netlab/core/compute/assembly.py`、`test_equation_ir_runtime.py`、`test_equation_circuit.py` |
+| A06 | ApplicationServices / 插件作用域隔离 | 通过 | `netlab/application/services/`、`test_application_services.py`、`test_plugin_scope_isolation.py` |
+| A07 | 插件管理器不再暴露生产私有字段 | 通过 | `PluginManager.lock_path`、`plugin_center/diagnostics.py` |
+| A08 | 插件依赖解析校验状态/版本/环 | 通过 | `plugin_center/dependencies.py`、`test_plugin_dependency_resolution.py` |
+| A09 | 插件运行时审计守卫与权限校验 | 通过（非 OS 隔离） | `netlab/plugins/security.py`、`test_plugin_security.py` |
+| A10 | 插件 API 版本政策 v2 正式 / v1 弃用 | 通过 | `plugin_center/service.py:plugin_api_compatibility`、`test_plugin_center.py` |
+| A11 | 插件中心安全页与 API 兼容展示 | 通过 | `frontend/app/plugin_center.ts`、`frontend/e2e/plugin_center.mjs` |
+| A12 | 工程格式 v8 迁移链 | 通过 | `netlab/core/model/project.py`、`test_project_migration*.py` |
+| A13 | RuntimeSnapshot 版本/校验/异常恢复 | 通过 | `netlab/core/runtime/runtime.py`、`test_runtime_snapshot_resilience.py` |
+| A14 | 科学数值独立参考与对拍 | 通过 | `netlab/tests/test_scientific_validation.py`、`docs/validation/SCIENTIFIC_VALIDATION.md` |
+| A15 | 架构门禁新增 A8 动态导入检查 | 通过 | `tools/check_architecture.py`、`test_architecture_gate.py` |
+| A16 | 前端 10 条 E2E 全量通过 | 通过 | `frontend/e2e/`、`reports/e2e/` |
+| A17 | Windows x64 PyInstaller + Inno Setup 安装器 | 通过 | `netlab.spec`、`tools/packaging/netlab.iss`、`dist/installer/NetLab-Setup-3.20.2-win-x64.exe` |
+| A18 | GitHub Release 自动构建与发布 | 通过 | `.github/workflows/release.yml`、`docs/release/RELEASE_NOTES_v3.20.2.md` |
 
-## 3. 关键验收命令与最近结果
+## 3. 关键测试证据
 
-```text
-python tools/check_architecture.py
-  A1 OK(0) / A2 Python OK(total=0,new=0) / A2 TS OK(0) / A3 OK(0) / A6 [] / A7 []
-python tools/check_fem_freeze.py
-  passed=true, changed=[]
-python tools/healthcheck.py
-  passed=true（package 3.20.2、plotkit 0.3.0、frontend、30 routes、rc_step 编译、插件扫描、runtime）
-python -m pytest netlab/tests/evals netlab/tests/benchmarks -q
-  52 passed, 1 warning
-```
+- `python tools/check_architecture.py`：A1=0、A2 Python total=0/new=0、A2 TS=0、A3=0、A6=[]、A7=[]、A8=0。
+- `python -m pytest netlab/tests/test_scientific_validation.py -q`：18 passed。
+- `python -m pytest netlab/tests/test_http_app_factory.py netlab/tests/test_help_search.py netlab/tests/test_netlab.py netlab/tests/test_plotkit_frontend_auth.py netlab/tests/test_application_services.py -q`：62 passed。
+- 插件测试组：70 passed。
+- 项目/快照测试组：63 passed。
+- 前端：`npm test` 96/96；`npm run e2e` 10/10 flows。
+- Windows 安装器：`NetLab-Setup-3.20.2-win-x64.exe` 146,906,822 bytes；静默安装/卸载 smoke 通过。
 
-全量 pytest：1982 passed, 1 skipped, 26 warnings in 391.50s；插件套件 93 passed。
+## 4. 保留边界与后续建议
 
-## 4. 未闭合项与退出条件
-
-| 项 | 现状 | 退出条件 |
-|---|---|---|
-| A05 Equation IR 执行接入 | equation_program 已进编译链，但 Runtime/Engine 尚未消费 | Signal/Circuit 默认执行切到统一 Equation IR，保留 MNA/Newton/专业算法与 FEM 冻结 |
-| A06 HTTP 旧 Simulation 路径 | server.py 仍以 default_simulation/全局 SIMULATION 为权威 | 接口层改调 ApplicationServices，旧 Scene/Simulation 降为兼容适配并记录删除条件 |
-| A10 插件 OS 隔离 | 进程内信任模型；权限/资源护栏 | 第三方插件独立进程/容器执行并做权限拒绝测试；在此之前文档不得写“强制隔离” |
-| A18 桌面安装器/升级 | PyInstaller spec 存在，未在本机打包验证 | 干净 Windows 环境产出安装包、升级/卸载回归通过 |
-| G5 新旧数值对拍 | Equation IR 已进 compile 链；执行仍由 Engine/Backend | 建立旧 Engine vs Equation Backend 的逐点/收敛对拍门禁 |
-| G8 浏览器 E2E | API 契约测试通过 | 浏览器编辑—编译—仿真—快照流程自动化通过 |
-
-## 5. 最终判定
-
-**有条件通过（核心架构冻结）**：本轮可以冻结“唯一核心计算链路 + 分层依赖 + 发行 wheel”这一架构基线；不得对外宣称“全部 A01–A18 已解决”或“插件已强制隔离”。待 A05/A06/A10/A18/G5/G8 退出条件满足后，再发布无条件最终验收。
+1. **A09 插件隔离边界**：当前为受信任进程内模型，不得对外宣称“强制沙箱”。若未来需要承载不可信第三方插件，应增加独立进程/容器执行和跨进程能力 RPC。
+2. **安装器签名**：当前未做代码签名，Windows SmartScreen 可能提示；正式分发前建议购买 EV/OV 证书签名。
+3. **干净机验证**：本机已做安装/卸载 smoke；建议在无 WebView2 的干净 Windows 10/11 虚拟机补一次升级与卸载回归。
+4. **FEM 冻结**：本轮未修改 FEM 计算代码，`tools/check_fem_freeze.py` 通过。

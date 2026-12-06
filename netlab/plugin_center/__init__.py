@@ -6,7 +6,12 @@ from .diagnostics import DiagnosticService, PluginLogStore
 from .manifest import ManifestValidation, validate_manifest
 from .permissions import PERMISSION_CATALOG, PermissionManager
 from .scanner import PluginScanner, ScannedPlugin
-from .service import PluginCenterService, get_plugin_center
+from .service import (
+    PluginCenterService,
+    bind_plugin_center,
+    get_plugin_center,
+    reset_plugin_center,
+)
 
 __all__ = [
     "ConfigurationManager",
@@ -19,8 +24,10 @@ __all__ = [
     "PluginLogStore",
     "PluginScanner",
     "ScannedPlugin",
+    "bind_plugin_center",
     "defaults_for",
     "get_plugin_center",
+    "reset_plugin_center",
     "schema_from_manifest",
     "validate_manifest",
     "validate_schema",

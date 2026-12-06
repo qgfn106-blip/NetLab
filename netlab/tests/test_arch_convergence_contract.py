@@ -67,8 +67,8 @@ def test_equation_program_enters_compile_chain_for_signal_and_circuit() -> None:
 def test_runtime_uses_runtime_state_not_scene() -> None:
     runtime = ModelCompiler().compile(_signal_model()).create_runtime()
     try:
-        assert isinstance(runtime.scene, RuntimeState)
-        assert type(runtime.scene).__name__ != "Scene"
+        assert isinstance(runtime.state, RuntimeState)
+        assert type(runtime.state).__name__ != "Scene"
     finally:
         runtime.dispose()
 
@@ -78,9 +78,9 @@ def test_runtime_instances_do_not_share_runtime_state() -> None:
     first = compiled.create_runtime()
     second = compiled.create_runtime()
     try:
-        node_id = next(iter(first.scene.nodes))
-        first.scene.nodes[node_id].data["value"] = 123.0
-        assert second.scene.nodes[node_id].data.get("value") != 123.0
+        node_id = next(iter(first.state.nodes))
+        first.state.nodes[node_id].data["value"] = 123.0
+        assert second.state.nodes[node_id].data.get("value") != 123.0
     finally:
         first.dispose()
         second.dispose()

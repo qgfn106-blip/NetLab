@@ -47,3 +47,15 @@ python tools/benchmark_core.py --repeat 7 --steps 20000
 
 - 本报告只覆盖核心编译/运行态步进；不含前端渲染、HTTP 序列化、插件加载和 FEM。
 - 任何性能优化不得改变数值结果；优化前后必须跑 `netlab/tests/evals` 与 `netlab/tests/benchmarks` 对拍。
+
+## 6. A14 求解器基准（Equation vs Engine，2026-12-06）
+
+工具：`tools/benchmark_solver.py`；报告：`reports/benchmark_solver.json`。Windows / Python 3.13.9，repeat=10，warmup=20，steps=1000，dt=1e-5。
+
+| 模板 | 节点/边/方程变量 | 编译中位数 | Equation 步进 | Engine 步进 | 峰值内存 Eq/Engine | 快照恢复一致 |
+|---|---:|---:|---:|---:|---:|---|
+| rc_step | 3/3/3 | 2.26 ms | 476.7 µs | 679.4 µs | 55.9 / 15.9 KB | true |
+| rlc_series | 4/4/5 | 4.28 ms | 1365.7 µs | 402.8 µs | 65.4 / 18.0 KB | true |
+| rc_ladder_8 | 10/17/10 | 5.95 ms | 2073.5 µs | 1105.0 µs | 99.4 / 55.4 KB | true |
+
+Equation vs Engine 的节点电压最大差分别为 `1.78e-15`、`2.97e-15`、`4.44e-15`，对应最大残差 `2.78e-17`、`3.33e-16`、`2.78e-17`。rc_step 上 Equation 步进更快；RLC 与梯形网络因每步 Python 方程装配开销约慢 1.9–3.4 倍，属于后续优化项，不影响正确性结论。快照恢复一致在修复 `restore_checkpoint` 后全部为 true。

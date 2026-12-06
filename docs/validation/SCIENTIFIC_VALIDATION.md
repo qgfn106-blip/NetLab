@@ -1,7 +1,7 @@
 # 科学计算正确性验证
 
 > 本文是 NetLab 科学计算验证的唯一当前事实源。其他文档只能引用本文，不得复制结论。
-> 基线：main e4272c703259272baa86d40be618704d8fec9880（2026-12-05）。验证对象：Circuit MNA / Signal-flow / Vector 三条数值链路；FEM 不纳入本轮代码修改，只做冻结检查。
+> 基线：分支 codex/final-netlab-convergence（基于 main 438f48eb749a4677bb89ceb6e49db4f3bf500699，2026-12-06）。验证对象：Circuit MNA / Signal-flow / Vector 三条数值链路；FEM 不纳入本轮代码修改，只做冻结检查。
 
 ## 1. 验证分层
 
@@ -94,3 +94,15 @@ python tools/check_fem_freeze.py
 - Equation IR 进入默认编译链后，Circuit/Signal 的方程产物与既有 MNA/状态空间求解路径对拍通过；旧 Engine 路径在兼容期保留。
 - FEM 未修改，冻结检查通过；不得把 FEM 的“未改”写成“已验证所有工况”。
 - 本报告不宣称覆盖所有元件组合与所有参数区间；新增元件/求解器必须补充对应对拍测试。
+
+## 10. A14 补充验证（2026-12-06）
+
+本轮新增独立参考实现 `netlab/tests/validation_references.py`（解析解 + 纯 NumPy MNA，不导入生产求解器）与 `netlab/tests/test_scientific_validation.py`，覆盖 18 项：
+
+- RC/RL/RLC 串并联、多节点梯形网络、双源多支路、两级 RC、电荷守恒、电感支路方程。
+- Equation 与 Engine 两条链路对同一 RC/RLC 场景逐步对拍；Equation 最大节点电压差 `1.78e-15` / `2.97e-15` / `4.44e-15`，最大残差 `2.78e-17` / `3.33e-16`。
+- 理想运放反相/同相：Equation 对运放场景标记 `unsupported`，由 Engine 执行，输出 `-1.9997787`（理想 `-2`）与 `1.0998788`（理想 `1.1`）。
+- Runtime 快照跨实例恢复：修复恢复后 `_collect_state()` 覆盖电容/电感状态的问题，恢复态与保存态一致。
+
+结果：`python -m pytest netlab/tests/test_scientific_validation.py -q` -> **18 passed**（2026-12-06）。
+边界：本验证不覆盖 FEM；运放/非线性器件仍依赖 Engine 回退，不作为 Equation IR 已覆盖全部器件类型的证据。

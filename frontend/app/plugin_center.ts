@@ -5,30 +5,17 @@ import { jsonRequest } from './net.js';
 import { toast } from './desktop.js';
 import { ui } from './state.js';
 import { button, div, el } from './ui.js';
+import { chip, keyValueGrid, preBlock, section, statusBadge, statusLabel, statusTone, table } from './plugin_center_ui.js';
 
 type AnyRecord = Record<string, any>;
 type TabDef = { id: string; label: string };
-
-const STATUS_LABELS: Record<string, string> = {
-  loaded: '已加载',
-  disabled: '已禁用',
-  discovered: '已发现',
-  ready: '可加载',
-  error: '错误',
-  invalid: 'Manifest 无效',
-  incompatible: '不兼容',
-  duplicate: '重复 id',
-  missing_manifest: '缺少 Manifest',
-  missing: '缺失',
-  warning: '警告',
-  ok: '正常',
-};
 
 const TABS: TabDef[] = [
   { id: 'overview', label: '概览' },
   { id: 'manifest', label: 'Manifest' },
   { id: 'dependencies', label: '依赖' },
   { id: 'permissions', label: '权限' },
+  { id: 'security', label: '安全' },
   { id: 'configuration', label: '配置' },
   { id: 'runtime', label: '运行状态' },
   { id: 'logs', label: '日志' },
@@ -49,23 +36,6 @@ let bannerEl: HTMLElement | null = null;
 let listEl: HTMLElement | null = null;
 let mainEl: HTMLElement | null = null;
 let detailSeq = 0;
-
-function statusLabel(status: unknown): string {
-  const key = String(status || 'unknown');
-  return STATUS_LABELS[key] || key || '未知';
-}
-
-function statusTone(status: unknown): string {
-  const key = String(status || '');
-  if (key === 'loaded' || key === 'ok' || key === 'ready') return 'ok';
-  if (key === 'disabled' || key === 'discovered' || key === 'warning') return 'warn';
-  if (key === 'error' || key === 'invalid' || key === 'incompatible' || key === 'duplicate' || key === 'missing_manifest' || key === 'missing') return 'bad';
-  return 'muted';
-}
-
-function statusBadge(status: unknown): HTMLElement {
-  return el('span', 'pc-badge tone-' + statusTone(status), statusLabel(status));
-}
 
 function errorText(error: unknown): string {
   if (error instanceof Error && error.message) return error.message;
@@ -419,65 +389,6 @@ async function uninstallPlugin(): Promise<void> {
   }
 }
 
-function section(title: string, hint?: string): HTMLElement {
-  const box = div('pc-section');
-  const head = div('pc-section-head');
-  head.append(el('h4', null, title));
-  if (hint) head.append(el('span', 'pc-hint', hint));
-  box.append(head);
-  return box;
-}
-
-function keyValueGrid(rows: Array<[string, unknown]>): HTMLElement {
-  const grid = div('pc-kv');
-  for (const [key, value] of rows) {
-    grid.append(el('span', 'pc-kv-key', key));
-    const cell = el('span', 'pc-kv-value');
-    if (value instanceof HTMLElement) cell.append(value);
-    else cell.textContent = value === undefined || value === null || value === '' ? '—' : String(value);
-    grid.append(cell);
-  }
-  return grid;
-}
-
-function table(headers: string[], rows: Array<Array<string | HTMLElement>>): HTMLElement {
-  const tableEl = el('table', 'pc-table');
-  const thead = el('thead');
-  const headRow = el('tr');
-  for (const header of headers) headRow.append(el('th', null, header));
-  thead.append(headRow);
-  const tbody = el('tbody');
-  if (!rows.length) {
-    const row = el('tr');
-    const cell = el('td', 'pc-table-empty', '暂无数据');
-    cell.colSpan = headers.length;
-    row.append(cell);
-    tbody.append(row);
-  }
-  for (const rowItems of rows) {
-    const row = el('tr');
-    for (const item of rowItems) {
-      const cell = el('td');
-      if (item instanceof HTMLElement) cell.append(item);
-      else cell.textContent = String(item ?? '');
-      row.append(cell);
-    }
-    tbody.append(row);
-  }
-  tableEl.append(thead, tbody);
-  return tableEl;
-}
-
-function preBlock(value: unknown): HTMLElement {
-  const pre = el('pre', 'pc-pre');
-  pre.textContent = typeof value === 'string' ? value : JSON.stringify(value ?? {}, null, 2);
-  return pre;
-}
-
-function chip(text: string): HTMLElement {
-  return el('span', 'pc-chip', text);
-}
-
 function renderTab(tab: string): HTMLElement {
   if (!detailData) return div('pc-empty', '暂无详情');
   const pane = div('pc-pane');
@@ -489,6 +400,7 @@ function renderTab(tab: string): HTMLElement {
       ['名称', plugin.name],
       ['版本', plugin.version],
       ['插件 API', plugin.plugin_api],
+      ['API 兼容', statusBadge(((plugin.api_compatibility || {}) as AnyRecord).status)],
       ['NetLab 范围', plugin.netlab],
       ['作者', plugin.author],
       ['状态', statusLabel(plugin.status)],
@@ -569,7 +481,7 @@ function renderTab(tab: string): HTMLElement {
     const items = Array.isArray(permissions.items) ? permissions.items : [];
     const warnings = Array.isArray(permissions.warnings) ? permissions.warnings : [];
     const note = div('pc-alert warn');
-    note.append(el('strong', null, '权限边界（manifest 闸门）'), el('p', null, String(permissions.note || '加载前拒绝未授权/未登记权限；OS 级文件/网络/子进程调用仍不经沙箱拦截。')));
+    note.append(el('strong', null, '权限边界（manifest 闸门 + 运行时审计）'), el('p', null, String(permissions.note || '加载前拒绝未授权/未登记权限；运行时审计守卫拦截未授权的文件/网络/子进程/ctypes 调用。')));
     pane.append(note);
     const box = section('权限清单', permissions.summary ? '共 ' + String(permissions.summary.total) + ' 项，已授予 ' + String(permissions.summary.granted) + ' 项' : '');
     box.append(table(['权限', '风险', '是否授予', '说明'], items.map((item: AnyRecord) => [
@@ -582,6 +494,37 @@ function renderTab(tab: string): HTMLElement {
       warnings.forEach((warning: unknown) => list.append(el('li', null, String(warning))));
       warningBox.append(list);
       pane.append(warningBox);
+    }
+    return pane;
+  }
+  if (tab === 'security') {
+    const security = (detailData.security || {}) as AnyRecord;
+    const platform = (detailData.platform_security || {}) as AnyRecord;
+    const caps = ((security.capabilities || platform.capabilities || {}) as AnyRecord);
+    const reasons = Array.isArray(security.reasons) ? security.reasons : [];
+    const verdict = div(security.allowed ? 'pc-alert warn' : 'pc-alert bad');
+    verdict.append(
+      el('strong', null, security.allowed ? '安全策略允许加载' : '安全策略拒绝加载'),
+      el('p', null, security.mode ? '当前安全模式：' + String(security.mode) : '尚未评估安全模式（插件可能未加载）'),
+    );
+    pane.append(verdict);
+    const box = section('信任与隔离能力', '安全模式与平台能力来自后端真实评估');
+    box.append(keyValueGrid([
+      ['信任级别', security.trust || '未声明'],
+      ['安全模式', security.mode || '未评估'],
+      ['文件系统隔离', caps.filesystem_isolation ? '是' : '否（运行时审计守卫）'],
+      ['网络隔离', caps.network_isolation ? '是' : '否（运行时审计守卫）'],
+      ['子进程隔离', caps.process_isolation ? '是' : '否（运行时审计守卫）'],
+      ['资源限制', caps.resource_limits ? '是' : '否'],
+      ['平台', platform.platform || '—'],
+    ]));
+    pane.append(box);
+    if (reasons.length) {
+      const reasonBox = section('策略说明');
+      const list = el('ul', 'pc-list-plain');
+      reasons.forEach((reason: unknown) => list.append(el('li', null, String(reason))));
+      reasonBox.append(list);
+      pane.append(reasonBox);
     }
     return pane;
   }

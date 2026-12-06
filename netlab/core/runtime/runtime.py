@@ -25,6 +25,15 @@ SNAPSHOT_VERSION = "runtime-snapshot/1.0"
 SNAPSHOT_FILE_FORMAT = "netlab-runtime-snapshot-file/1"
 
 
+def _json_default(value: Any) -> Any:
+    """把 numpy 标量/数组等常见数值对象降级为 JSON 原生类型。"""
+    if hasattr(value, "tolist"):
+        return value.tolist()
+    if hasattr(value, "item"):
+        return value.item()
+    raise TypeError(f"无法序列化类型 {type(value).__name__}")
+
+
 def _clone_block_instances(block_instances: Mapping[str, Any]) -> dict[str, Any]:
     """复制块实例：优先调用 BlockRuntime.clone，普通值退回 deepcopy。"""
     cloned: dict[str, Any] = {}
@@ -57,7 +66,7 @@ class RuntimeSnapshot:
         target = Path(path)
         target.parent.mkdir(parents=True, exist_ok=True)
         payload = {"format": SNAPSHOT_FILE_FORMAT, "snapshot": self.to_payload()}
-        text = json.dumps(payload, ensure_ascii=False, indent=2, sort_keys=True)
+        text = json.dumps(payload, ensure_ascii=False, indent=2, default=_json_default, sort_keys=True)
         fd, temporary = tempfile.mkstemp(
             prefix=f".{target.name}.", suffix=".tmp", dir=str(target.parent)
         )
@@ -182,6 +191,8 @@ class Runtime:
         initial_state: Mapping[str, Any] | None = None,
         block_instances: Any = None,
         solver_options: Any = None,
+        backend: Any = None,
+        backend_preference: str = "auto",
     ) -> None:
         self._compiled = compiled
         self._disposed = False
@@ -190,16 +201,14 @@ class Runtime:
         self._state_dirty = False
         self._paused = False
 
-        import importlib
-
         from ..runtime.state import RuntimeState
 
         runtime_state = RuntimeState.from_payload(compiled.execution_payload())
         runtime_state.solver_options = solver_options
-        self._scene = runtime_state
+        self._state = runtime_state
         if block_instances is not None:
             # 调用方映射可能同时交给多个 Runtime；逐块克隆确保内部状态隔离。
-            self._scene.block_instances = _clone_block_instances(block_instances)
+            self._state.block_instances = _clone_block_instances(block_instances)
 
         self._component_states: dict[str, NodeRuntime] = {
             node.id: NodeRuntime() for node in compiled.nodes
@@ -207,21 +216,24 @@ class Runtime:
         # 有初始状态（含 EngineAssembly 从活 Scene 提取的快照）时不要首次
         # step 再 reset，否则会清掉调用方预置的输入/状态。
         self._initialized = initial_state is not None
+        # 初始状态必须先写入 RuntimeState，再构造 Engine：电路引擎在构造时
+        # 会从记录 state 中恢复电容电压/电感电流，顺序反了会丢掉初值。
         if initial_state is not None:
             self.import_component_state(initial_state)
 
-        create_engine = importlib.import_module(
-            "..model.engine_registry", __package__
-        ).create_engine
-        # 把编译计划真正交给引擎：执行顺序/变量布局来自 CompiledModel，
-        # 不再让引擎仅凭 Scene 插入顺序重新推导。
-        try:
-            self._engine = create_engine(compiled.mode, self._scene, plan=compiled)
-        except TypeError as exc:
-            # 兼容测试/旧插件替换的两参数 create_engine 工厂；生产入口接受 plan。
-            if "plan" not in str(exc):
-                raise
-            self._engine = create_engine(compiled.mode, self._scene)
+        if backend is None:
+            from ..compute.assembly import create_compute_backend
+
+            # 把编译计划真正交给后端：执行顺序/变量布局来自 CompiledModel，
+            # 不再让引擎仅凭 Scene 插入顺序重新推导。
+            backend = create_compute_backend(
+                compiled.mode,
+                self._state,
+                plan=compiled,
+                preferred=backend_preference,
+            )
+        self._backend = backend
+        self._engine = getattr(backend, "engine", backend)
 
     # ---- 基本属性 ---------------------------------------------------------
     @property
@@ -237,12 +249,22 @@ class Runtime:
         return self._compiled.fingerprint
 
     @property
+    def state(self) -> Any:
+        return self._state
+
+    @property
     def scene(self) -> Any:
-        return self._scene
+        """兼容别名：返回 RuntimeState（不是可变模型 Scene）。"""
+        return self._state
 
     @property
     def engine(self) -> Any:
         return self._engine
+
+    @property
+    def backend(self) -> Any:
+        """当前 Compute Backend（Runtime 的正式执行接口）。"""
+        return self._backend
 
     @property
     def generation(self) -> int:
@@ -251,7 +273,7 @@ class Runtime:
     @property
     def time(self) -> float:
         """当前运行时钟；录制器据此打时间戳，无需访问 Scene。"""
-        return float(self._scene.clock.time)
+        return float(self._state.clock.time)
 
     @property
     def disposed(self) -> bool:
@@ -262,7 +284,7 @@ class Runtime:
         if checkpoint is None and not self._state_dirty:
             return
         if checkpoint is None:
-            checkpoint = self._engine.capture_checkpoint()
+            checkpoint = self._backend.capture_checkpoint()
         nodes = checkpoint.get("nodes", {}) if isinstance(checkpoint, Mapping) else {}
         if isinstance(nodes, Mapping):
             for node_id, values in nodes.items():
@@ -298,7 +320,7 @@ class Runtime:
         nodes = payload.get("nodes") or {}
         if isinstance(nodes, Mapping):
             for node_id, values in nodes.items():
-                record = self._scene.nodes.get(str(node_id))
+                record = self._state.nodes.get(str(node_id))
                 if record is None or not isinstance(values, Mapping):
                     continue
                 data = values.get("data")
@@ -320,7 +342,7 @@ class Runtime:
         edges = payload.get("edges") or {}
         if isinstance(edges, Mapping):
             for edge_id, values in edges.items():
-                record = self._scene.edges.get(str(edge_id))
+                record = self._state.edges.get(str(edge_id))
                 if record is None or not isinstance(values, Mapping):
                     continue
                 state = values.get("state")
@@ -329,14 +351,17 @@ class Runtime:
                     record.state.update(copy.deepcopy(dict(state)))
         time_value = payload.get("time")
         if isinstance(time_value, (int, float)) and not isinstance(time_value, bool):
-            self._scene.clock.time = float(time_value)
+            self._state.clock.time = float(time_value)
+            set_time = getattr(getattr(self, "_backend", None), "set_time", None)
+            if callable(set_time):
+                set_time(float(time_value))
         # 显式导入状态意味着调用方已提供可用初态，后续 step 不应再 reset。
         self._initialized = True
 
     def export_component_state(self) -> dict[str, Any]:
         """导出当前引擎运行态为普通字典（节点 data/state/inputs、边 state、时间）。"""
         self._ensure_alive()
-        checkpoint = self._engine.capture_checkpoint()
+        checkpoint = self._backend.capture_checkpoint()
         self._sync_component_states(checkpoint)
         nodes: dict[str, Any] = {}
         raw_nodes = checkpoint.get("nodes", {}) if isinstance(checkpoint, Mapping) else {}
@@ -344,7 +369,7 @@ class Runtime:
             for node_id, values in raw_nodes.items():
                 if not isinstance(values, Mapping):
                     continue
-                record = self._scene.nodes.get(str(node_id))
+                record = self._state.nodes.get(str(node_id))
                 state_value = values.get("state")
                 if record is not None and (not isinstance(state_value, Mapping) or (not state_value and record.state)):
                     state_value = record.state
@@ -355,7 +380,7 @@ class Runtime:
                 }
         edges: dict[str, Any] = {}
         raw_edges = checkpoint.get("edges", {}) if isinstance(checkpoint, Mapping) else {}
-        for edge_id, record in self._scene.edges.items():
+        for edge_id, record in self._state.edges.items():
             value = raw_edges.get(edge_id) if isinstance(raw_edges, Mapping) else None
             if isinstance(value, Mapping):
                 state_value = value.get("state", value)
@@ -365,20 +390,14 @@ class Runtime:
         return {
             "nodes": nodes,
             "edges": edges,
-            "time": float(self._scene.clock.time),
+            "time": float(self._state.clock.time),
         }
 
     # ---- 生命周期 ---------------------------------------------------------
     def initialize(self) -> "Runtime":
         self._ensure_alive()
         if not self._initialized:
-            initializer = getattr(self._engine, "initialize", None)
-            if callable(initializer):
-                initializer()
-            else:
-                reset = getattr(self._engine, "reset", None)
-                if callable(reset):
-                    reset()
+            self._backend.initialize(self._compiled)
             self._initialized = True
         return self
 
@@ -408,7 +427,7 @@ class Runtime:
         step_kwargs: dict[str, Any] = {}
         if deadline is not None:
             step_kwargs["deadline"] = deadline
-        stats = self._engine.step(step_dt, **step_kwargs)
+        stats = self._backend.step(step_dt, **step_kwargs)
         self._generation += 1
         self._last_stats = copy.deepcopy(stats) if isinstance(stats, dict) else {}
         self._state_dirty = True
@@ -416,7 +435,7 @@ class Runtime:
 
     def reset(self) -> None:
         self._ensure_alive()
-        self._engine.reset()
+        self._backend.reset()
         self._generation = 0
         self._initialized = True
         self._last_stats = {}
@@ -424,24 +443,24 @@ class Runtime:
 
     def zero_time(self) -> None:
         self._ensure_alive()
-        self._engine.zero_time()
+        self._backend.zero_time()
         self._state_dirty = True
 
     def capture_checkpoint(self) -> dict[str, Any]:
         self._ensure_alive()
-        return copy.deepcopy(self._engine.capture_checkpoint())
+        return copy.deepcopy(self._backend.capture_checkpoint())
 
     def snapshot(self) -> RuntimeSnapshot:
         # 延迟导入：避免 netlab.core.model 包导入期拉起 compute 依赖链（A7）。
         from ..model.scene_fingerprint import scene_fingerprint as _scene_fingerprint
 
         self._ensure_alive()
-        checkpoint = self._engine.capture_checkpoint()
+        checkpoint = self._backend.capture_checkpoint()
         self._sync_component_states(checkpoint)
         state = {
             "engine": copy.deepcopy(checkpoint),
             "components": {node_id: runtime.snapshot() for node_id, runtime in self._component_states.items()},
-            "clock": float(self._scene.clock.time),
+            "clock": float(self._state.clock.time),
         }
         return RuntimeSnapshot(
             version=SNAPSHOT_VERSION,
@@ -450,7 +469,7 @@ class Runtime:
             compiled_fingerprint=self._compiled.fingerprint,
             generation=self._generation,
             state=deep_freeze(state),
-            scene_fingerprint=_scene_fingerprint(self._scene),
+            scene_fingerprint=_scene_fingerprint(self._state),
         )
 
     def save_snapshot(self, path: str | Path) -> Path:
@@ -471,7 +490,7 @@ class Runtime:
             model_fingerprint=self._compiled.model_fingerprint,
             compiled_fingerprint=self._compiled.fingerprint,
             mode=self._compiled.mode,
-            scene_fingerprint=_scene_fingerprint(self._scene),
+            scene_fingerprint=_scene_fingerprint(self._state),
         )
         payload = deep_thaw(snapshot.state)
         engine_state: Any = payload
@@ -481,8 +500,8 @@ class Runtime:
             engine_state = payload.get("engine") or {}
             components = payload.get("components")
             clock = payload.get("clock")
-        self._engine.restore_checkpoint(engine_state)
-        checkpoint = self._engine.capture_checkpoint()
+        self._backend.restore_checkpoint(engine_state)
+        checkpoint = self._backend.capture_checkpoint()
         # 先以引擎恢复后的节点状态为基线，再用快照中的组件覆盖，避免旧组件残留。
         self._sync_component_states(checkpoint)
         if isinstance(components, Mapping):
@@ -494,7 +513,7 @@ class Runtime:
                     inputs=values.get("inputs") or {},
                 )
         if isinstance(clock, (int, float)) and not isinstance(clock, bool):
-            self._scene.clock.time = float(clock)
+            self._state.clock.time = float(clock)
         self._generation = int(snapshot.generation)
         self._initialized = True
         self._state_dirty = False
@@ -502,7 +521,7 @@ class Runtime:
     def dispose(self) -> None:
         if self._disposed:
             return
-        dispose = getattr(self._engine, "dispose", None)
+        dispose = getattr(self._backend, "dispose", None)
         if callable(dispose):
             dispose()
         self._disposed = True

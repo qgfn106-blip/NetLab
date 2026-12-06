@@ -138,6 +138,9 @@ python -m netlab.desktop
 
 | 日期 | 更新内容 |
 |---|---|
+| 2026-12-06 | feat: complete A01-A18 architecture convergence and Windows release |
+| 2026-12-06 | refactor(arch): execute supported models through equation IR by default (A05) |
+| 2026-12-06 | refactor(arch): formalize equation IR, compute backend, runtime state boundary (A01-A03) |
 | 2026-12-06 | docs: 全面更新架构、数学与插件文档 |
 | 2026-12-05 | docs(arch): 校正最终验收中的 wheel 记录与合并状态 |
 | 2026-12-05 | refactor(arch): converge NetLab to final layered architecture (#93) |
@@ -155,9 +158,6 @@ python -m netlab.desktop
 | 2026-12-05 | feat: 完成四项收尾并补齐插件资源沙箱与运行态快照 UI |
 | 2026-12-04 | feat: 完成阶段 10-12 Core Model V2、方程编译器与插件 V2 (#86) |
 | 2026-12-04 | feat: complete stage 10-12 core model v2, equation compiler and plugin v2 |
-| 2026-12-03 | feat: complete plugin governance boundaries and runtime persistence (#83) |
-| 2026-12-03 | feat: complete plugin governance boundaries and runtime persistence (#83) |
-| 2026-12-03 | test: add solver shadow report for registry plumbing |
 
 <!-- END LAST 20 UPDATES -->
 

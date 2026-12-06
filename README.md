@@ -138,6 +138,7 @@ python -m netlab.desktop
 
 | 日期 | 更新内容 |
 |---|---|
+| 2026-12-06 | docs(release): correct published Windows asset sizes |
 | 2026-12-06 | fix(release): parse version robustly in portable packaging |
 | 2026-12-06 | fix(ci): split plugin center UI helpers and refresh README changelog |
 | 2026-12-06 | feat: complete A01-A18 architecture convergence and Windows release |
@@ -157,7 +158,6 @@ python -m netlab.desktop
 | 2026-12-05 | chore: 补充 D-5 求解器影子报告 |
 | 2026-12-05 | fix: 锁定 opentelemetry-api 1.46 兼容范围 |
 | 2026-12-05 | test: 补齐插件沙箱跨平台覆盖率 |
-| 2026-12-05 | feat: 完成四项收尾并补齐插件资源沙箱与运行态快照 UI |
 
 <!-- END LAST 20 UPDATES -->
 

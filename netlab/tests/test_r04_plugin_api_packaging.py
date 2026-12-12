@@ -104,7 +104,16 @@ def test_built_wheel_contains_contract_schemas_and_version_module(
     tmp_path: Path,
 ) -> None:
     result = subprocess.run(
-        [sys.executable, "setup.py", "bdist_wheel", "--dist-dir", str(tmp_path)],
+        [
+            sys.executable,
+            "-m",
+            "pip",
+            "wheel",
+            ".",
+            "--no-deps",
+            "--wheel-dir",
+            str(tmp_path),
+        ],
         cwd=str(ROOT),
         capture_output=True,
         text=True,

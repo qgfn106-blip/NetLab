@@ -232,16 +232,24 @@ def _serves(port: int | None, token: str | None = None) -> bool:
 def _write_token_file(token: str) -> Path:
     """把 token 写入仅当前用户可读的临时文件，供 --connection-token-file 使用。"""
     fd, name = tempfile.mkstemp(prefix="netlab-vscode-token-", suffix=".txt")
-    try:
-        os.write(fd, token.encode("ascii"))
-    finally:
-        os.close(fd)
     path = Path(name)
     try:
-        os.chmod(path, 0o600)
-    except OSError:  # pragma: no cover - Windows 上 chmod 可能不生效
-        pass
-    return path
+        try:
+            os.write(fd, token.encode("ascii"))
+        finally:
+            os.close(fd)
+        try:
+            os.chmod(path, 0o600)
+        except OSError:  # pragma: no cover - Windows 上 chmod 可能不生效
+            pass
+        return path
+    except BaseException:
+        # 写入/授权失败时不要留下含明文 token 的临时文件
+        try:
+            path.unlink()
+        except OSError:
+            pass
+        raise
 
 
 def _cleanup_token_file() -> None:
@@ -333,27 +341,38 @@ def start() -> dict[str, Any]:
         except OSError as exc:
             _error = f"写入 VS Code Server 连接 token 失败：{exc}"
             return _snapshot()
-        _install_bundled_extensions(server_dir, node)
-        cmd = [
-            node,
-            str(server_dir / "out" / "server-main.js"),
-            "--host",
-            _HOST,
-            "--port",
-            str(port),
-            "--connection-token-file",
-            str(_token_file),
-            "--server-base-path",
-            _BASE_PATH,
-            "--disable-telemetry",
-            "--accept-server-license-terms",
-            "--disable-workspace-trust",
-            "--default-folder",
-            str(_default_folder()),
-        ]
-
-        _log_path = Path(tempfile.gettempdir()) / "netlab-vscode-server.log"
-        log_handle = open(_log_path, "ab", buffering=0)
+        log_handle = None
+        try:
+            _install_bundled_extensions(server_dir, node)
+            cmd = [
+                node,
+                str(server_dir / "out" / "server-main.js"),
+                "--host",
+                _HOST,
+                "--port",
+                str(port),
+                "--connection-token-file",
+                str(_token_file),
+                "--server-base-path",
+                _BASE_PATH,
+                "--disable-telemetry",
+                "--accept-server-license-terms",
+                "--disable-workspace-trust",
+                "--default-folder",
+                str(_default_folder()),
+            ]
+            _log_path = Path(tempfile.gettempdir()) / "netlab-vscode-server.log"
+            log_handle = open(_log_path, "ab", buffering=0)
+        except Exception as exc:  # pragma: no cover - 依赖本地环境
+            # Popen 之前（装扩展/写日志）的任何失败同样不能留下含 token 的文件
+            _error = f"准备 VS Code Server 启动失败：{exc}"
+            if log_handle is not None:
+                try:
+                    log_handle.close()
+                except Exception:
+                    pass
+            _cleanup_token_file()
+            return _snapshot()
         kwargs: dict[str, Any] = {}
         if os.name == "nt":
             kwargs["creationflags"] = 0x08000000  # CREATE_NO_WINDOW
@@ -368,6 +387,12 @@ def start() -> dict[str, Any]:
             )
         except Exception as exc:  # pragma: no cover - 依赖本地环境
             _error = f"启动 VS Code Server 失败：{exc}"
+            try:
+                log_handle.close()
+            except Exception:
+                pass
+            # 进程没起来，token 文件不再需要，避免明文 token 残留
+            _cleanup_token_file()
             return _snapshot()
 
         _proc, _port = proc, port
@@ -380,12 +405,35 @@ def start() -> dict[str, Any]:
                 )
                 _proc = None
                 _port = None
+                try:
+                    log_handle.close()
+                except Exception:
+                    pass
+                _cleanup_token_file()
                 return _snapshot()
             if _serves(port, _token):
                 return _snapshot()
             time.sleep(0.25)
 
         _error = f"VS Code Server 启动超时（{_START_TIMEOUT:.0f}s），日志见 {_log_path}"
+        # 超时按失败处理：回收子进程并清理含明文 token 的临时文件
+        # （服务器启动时即已读取 token，删除文件不影响已加载的实例）。
+        try:
+            if proc.poll() is None:
+                proc.terminate()
+                proc.wait(timeout=5)
+        except Exception:  # pragma: no cover - 依赖本地环境
+            try:
+                proc.kill()
+            except Exception:
+                pass
+        try:
+            log_handle.close()
+        except Exception:
+            pass
+        _proc = None
+        _port = None
+        _cleanup_token_file()
         return _snapshot()
 
 

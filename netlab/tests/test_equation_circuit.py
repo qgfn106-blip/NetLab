@@ -7,6 +7,7 @@ import math
 
 import pytest
 
+from netlab.core.compute.assembly import create_equation_compute_backend
 from netlab.core.equation import EquationCompiler, EquationSolveError
 from netlab.core.model import Model
 from netlab.core.model.templates import build_template
@@ -59,6 +60,73 @@ def test_singular_system_raises() -> None:
     assert not compiled.has_errors
     with pytest.raises(EquationSolveError, match="奇异|病态"):
         compiled.solve()
+
+
+def test_equation_backend_honors_integration_methods() -> None:
+    """R04-01 回归：Equation 后端必须按编译期 integration 选择积分器。"""
+    exact = 5.0 * (1.0 - math.exp(-1.0))
+    dt = 1.0e-4
+    steps = round(1.0e-3 / dt)
+    errors: dict[str, float] = {}
+    for method in ("backward_euler", "trapezoidal", "gear2"):
+        payload = build_template("rc_step")
+        payload["integration"] = method
+        compiled = Model.from_payload(payload).compile()
+        assert compiled.integration == method
+        backend = create_equation_compute_backend(compiled)
+        backend.initialize(compiled)
+        stats = None
+        for _ in range(steps):
+            stats = backend.step(dt)
+        assert stats is not None
+        value = float(stats["values"]["V(c00000000002)"])
+        errors[method] = abs(value - exact)
+    assert errors["backward_euler"] > 0.05
+    assert errors["trapezoidal"] < 0.01
+    assert errors["gear2"] < 0.01
+
+
+def test_equation_backend_rlc_trapezoidal_matches_analytic() -> None:
+    """R04-01 回归：电感支路也必须按梯形法正确更新历史量。"""
+    from netlab.tests.evals.eval_helpers import rlc_step_analytic
+
+    payload = build_template("rlc_series")
+    for edge in payload["edges"]:
+        if edge.get("name") == "V1":
+            edge["params"] = {
+                "wave": "step",
+                "offset": 0.0,
+                "amplitude": 1.0,
+                "delay": 0.0,
+            }
+    payload["integration"] = "trapezoidal"
+    compiled = Model.from_payload(payload).compile()
+    backend = create_equation_compute_backend(compiled)
+    backend.initialize(compiled)
+    stats = None
+    for _ in range(500):
+        stats = backend.step(2.0e-6)
+    assert stats is not None
+    value = float(stats["values"]["V(c10000000003)"])
+    assert value == pytest.approx(rlc_step_analytic(1.0e-3), abs=1.0e-6)
+
+
+def test_equation_gear2_resets_history_on_dt_change() -> None:
+    """R04 复审：Gear2 变步长必须丢弃旧步长历史，与 legacy 引擎一致。"""
+    payload = build_template("rc_step")
+    payload["integration"] = "gear2"
+    compiled = Model.from_payload(payload).compile()
+    backend = create_equation_compute_backend(compiled)
+    backend.initialize(compiled)
+    for _ in range(3):
+        backend.step(1.0e-4)
+    assert backend._history_dt == pytest.approx(1.0e-4)
+    backend._state_values["v1:d00000000003"] = 1.0
+    backend._state_values["v2:d00000000003"] = 2.0
+    backend._prepare_history(2.0e-4)
+    assert backend._history_dt == pytest.approx(2.0e-4)
+    assert not any(key.startswith("v1:") for key in backend._state_values)
+    assert not any(key.startswith("v2:") for key in backend._state_values)
 
 
 def test_unsupported_circuit_element_is_diagnosed() -> None:

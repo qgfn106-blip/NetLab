@@ -113,7 +113,7 @@ class SolverSpec:
     linear: bool = True
 
 
-PLUGIN_API_VERSION = "2.0"
+from .._version import PLUGIN_API_VERSION_V2 as PLUGIN_API_VERSION
 NATIVE_LIFECYCLE_MIN_MAJOR = 2
 
 

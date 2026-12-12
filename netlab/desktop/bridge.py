@@ -7,6 +7,7 @@
 from __future__ import annotations
 
 import json
+from contextlib import nullcontext
 from pathlib import Path
 from typing import Any
 
@@ -17,6 +18,7 @@ except Exception as exc:  # pragma: no cover
         "桌面模式需要 PySide6：pip install -r requirements-desktop.txt"
     ) from exc
 
+from ..core.model.path_guard import allow_user_path
 from ..core.model.project import (
     PROJECT_SUFFIX,
     atomic_write,
@@ -26,6 +28,7 @@ from ..core.model.project import (
     validate_project,
 )
 from ..core.model.workspace import load_settings
+from .path_trust import is_trusted_path, remember_path
 
 
 def _library_root() -> Path:
@@ -88,7 +91,9 @@ class Bridge(QObject):
                 return ""
             if not path.lower().endswith(PROJECT_SUFFIX):
                 path += PROJECT_SUFFIX
-            atomic_write(path, payload)
+            with allow_user_path(path):
+                atomic_write(path, payload)
+            remember_path(path)
             self._current_path = path
             self._last_directory = str(Path(path).parent)
             self.setDirty(False)
@@ -108,7 +113,11 @@ class Bridge(QObject):
             if not target.lower().endswith(PROJECT_SUFFIX):
                 target += PROJECT_SUFFIX
             payload = _validate_for_file(json.loads(payload_json))
-            atomic_write(target, payload)
+            context = (
+                allow_user_path(target) if is_trusted_path(target) else nullcontext()
+            )
+            with context:
+                atomic_write(target, payload)
             self._current_path = target
             self._last_directory = str(Path(target).parent)
             self.setDirty(False)
@@ -125,6 +134,7 @@ class Bridge(QObject):
             if not path:
                 return ""
             project = load_project_raw(path)
+            remember_path(path)
             self._current_path = path
             self._last_directory = str(Path(path).parent)
             text = project_to_text(project)
@@ -138,7 +148,9 @@ class Bridge(QObject):
     @Slot(str, result=str)
     def openProjectPath(self, path: str) -> str:
         try:
-            project = load_project_raw(path)
+            context = allow_user_path(path) if is_trusted_path(path) else nullcontext()
+            with context:
+                project = load_project_raw(path)
             self._current_path = path
             self._last_directory = str(Path(path).parent)
             text = project_to_text(project)

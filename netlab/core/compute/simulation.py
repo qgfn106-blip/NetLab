@@ -6,6 +6,7 @@
 
 from __future__ import annotations
 
+import copy
 import math
 import threading
 import time
@@ -354,6 +355,10 @@ class Simulation:
             "started_at": None,
             "updated_at": 0.0,
         }
+        # R04-06：预计算全程持有 self.lock，snapshot() 若直接取锁会被整段阻塞，
+        # 导致 /api/state 在预计算期间不可用。这里缓存一份预计算开始前的快照，
+        # 仅在进度状态为 running 时对外提供（避免预计算异常后误用陈旧缓存）。
+        self._snapshot_cache: dict[str, Any] | None = None
 
     # ---- 线程 -------------------------------------------------------------
     def ensure_thread(self) -> None:
@@ -632,6 +637,8 @@ class Simulation:
             before_error = self.error
             before_error_at = self.error_at
             before_frame_times = list(self._frame_times)
+            # R04-06：在场景 reset 之前缓存一份当前快照，供预计算期间 /api/state 使用。
+            pre_snapshot = self._snapshot_payload_locked()
             self.scene.reset()
             self.time = 0.0
             self.steps = 0
@@ -643,6 +650,10 @@ class Simulation:
             self._precompute_cancel.clear()
             cancelled = False
             started_at = time.perf_counter()
+            # R04-06：先发布快照缓存，再把状态切到 running，避免 snapshot() 观察到
+            # running 却仍无缓存、进而回落到取 self.lock 而被阻塞的窗口。
+            with self._progress_lock:
+                self._snapshot_cache = pre_snapshot
             self._progress_update(
                 status="running",
                 running=True,
@@ -1080,13 +1091,28 @@ class Simulation:
             },
         }
 
+    def _snapshot_payload_locked(self) -> dict[str, Any]:
+        """构造一份 /api/state 快照载荷；调用方必须已持有 self.lock。"""
+        return {
+            "scene": self.scene.runtime_state(),
+            "sim": self._info_locked(),
+            "limits": {"max_steps": 1000},
+        }
+
     def snapshot(self) -> dict[str, Any]:
+        # R04-06：预计算执行期间会全程持有 self.lock。若此处无条件取锁，
+        # GET /api/state 会被整段预计算（秒级）阻塞。预计算开始时已缓存进入前
+        # 的快照，这里在「进度状态 == running」时直接返回该缓存（深拷贝，避免
+        # 调用方修改污染缓存），无需碰 self.lock；其余状态维持实时快照语义。
+        # 只在 status == "running" 时命中缓存：预计算若在校验阶段抛错，状态会停在
+        # "starting"，此时不会误用陈旧缓存，仍走实时快照。
+        with self._progress_lock:
+            running = self._precompute_progress.get("status") == "running"
+            cached = self._snapshot_cache if running else None
+        if cached is not None:
+            return copy.deepcopy(cached)
         with self.lock:
-            return {
-                "scene": self.scene.runtime_state(),
-                "sim": self._info_locked(),
-                "limits": {"max_steps": 1000},
-            }
+            return self._snapshot_payload_locked()
 
     def telemetry_quality(self) -> dict[str, Any]:
         """P5：只读遥测质量口径（采样/量化/插值/FIFO），不进入 /api/live。"""

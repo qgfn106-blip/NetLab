@@ -54,6 +54,11 @@ def schema_dir() -> Path:
     override = os.environ.get("NETLAB_CANONICAL_DIR")
     if override:
         return Path(override)
+    # wheel/安装态：build_py 会把 canonical schemas 拷进包内 contracts/schemas。
+    bundled = Path(__file__).resolve().parent / "schemas"
+    if bundled.is_dir():
+        return bundled
+    # 源码树：canonical 契约位于仓库 NetlabHome/docs/canonical/contracts/schemas。
     return Path(__file__).resolve().parents[2] / "docs" / "canonical" / "contracts" / "schemas"
 
 

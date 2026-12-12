@@ -9,6 +9,7 @@ import pytest
 from fastapi.testclient import TestClient
 
 from netlab.core.model.plugins import PluginManager
+from netlab.plugins.security import PluginSecurityPolicy
 from netlab.plugin_center import PluginCenterService
 from netlab.server import app
 import netlab.server_plugin_center as server_plugin_center
@@ -53,7 +54,7 @@ def client(tmp_path: Path):
     root = tmp_path / "plugins"
     root.mkdir(parents=True, exist_ok=True)
     _write_plugin(root)
-    manager = PluginManager(root=root, data_root=tmp_path / "data")
+    manager = PluginManager(root=root, data_root=tmp_path / "data", security_policy=PluginSecurityPolicy(allow_unverified=True))
     service = PluginCenterService(manager=manager)
     original = server_plugin_center.get_plugin_center
     server_plugin_center.get_plugin_center = lambda: service

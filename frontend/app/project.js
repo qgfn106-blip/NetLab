@@ -234,6 +234,15 @@ async function importProjectText(text, path = "") {
     toast("\u5DE5\u7A0B\u6587\u4EF6\u5FC5\u987B\u662F JSON \u5BF9\u8C61", "error", 6e3);
     return false;
   }
+  if (state.project.dirty) {
+    const confirmed = await projectConfirmModal(
+      "\u8F7D\u5165\u5DE5\u7A0B\uFF1F",
+      "\u5F53\u524D\u5DE5\u7A0B\u6709\u672A\u4FDD\u5B58\u7684\u4FEE\u6539\uFF1B\u8F7D\u5165\u540E\u8FD9\u4E9B\u4FEE\u6539\u5C06\u4E22\u5931\u3002",
+      "\u8F7D\u5165",
+      true
+    );
+    if (!confirmed) return false;
+  }
   const extensions = Array.isArray(project.extensions) ? project.extensions : [];
   let trust = false;
   if (extensions.length) {

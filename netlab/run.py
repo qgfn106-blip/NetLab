@@ -50,6 +50,15 @@ def validate_security(host: str, token: str | None, unsafe_no_auth: bool) -> str
     )
 
 
+def enforce_loopback_guard(host: str, token: str | None) -> bool:
+    """默认回环且无令牌时，是否启用 Host/Origin 回环校验（R04-11）。
+
+    仅在“回环地址 + 无访问令牌”这一默认桌面模式启用；带 token 的远程部署，
+    或显式 --unsafe-no-auth 的非回环部署，其鉴权矩阵保持不变。
+    """
+    return token is None and is_loopback_host(host)
+
+
 def setup_console() -> None:
     """让 Windows 控制台按 UTF-8 显示中文启动信息（失败时静默忽略）。"""
     if sys.platform != "win32":
@@ -153,7 +162,12 @@ def main() -> int:
 
     import uvicorn
 
-    from netlab.server import app
+    import netlab.server as server
+
+    app = server.app
+    if enforce_loopback_guard(args.host, token):
+        # 默认回环无 token 模式：打开 Host/Origin 回环校验，防 DNS rebinding。
+        server._session.require_loopback_host = True
 
     try:
         uvicorn.run(app, host=args.host, port=args.port, log_level=args.log_level)

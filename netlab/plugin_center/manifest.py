@@ -2,16 +2,14 @@
 
 from __future__ import annotations
 
-import re
 from dataclasses import dataclass
 from typing import Any
 
 from ..core.common.limits import ValidationError
+from ..plugin_api._version import SUPPORTED_PLUGIN_API_MAJORS, is_supported_plugin_api
 from ..plugins.manager import PluginManifest
 from ..core.semver import is_valid_range
 from .configuration import validate_schema
-
-_PLUGIN_API_RE = re.compile(r"^(1|2)\.\d+$")
 
 
 @dataclass(frozen=True)
@@ -34,8 +32,9 @@ def validate_manifest(
         raise ValidationError(
             f"插件目录名必须等于 manifest.id：目录 {directory_name!r}，id {manifest.id!r}"
         )
-    if not _PLUGIN_API_RE.match(manifest.plugin_api):
-        raise ValidationError("plugin_api 必须是 MAJOR.MINOR，且主版本为 1 或 2")
+    if not is_supported_plugin_api(manifest.plugin_api):
+        supported = "/".join(map(str, SUPPORTED_PLUGIN_API_MAJORS))
+        raise ValidationError(f"plugin_api 必须是 MAJOR.MINOR，且主版本为 {supported}")
     if manifest.netlab:
         if not is_valid_range(manifest.netlab):
             raise ValidationError(f"非法 netlab 版本范围：{manifest.netlab!r}")

@@ -10,6 +10,8 @@ from __future__ import annotations
 import importlib
 from typing import Any, Mapping
 
+from .integration import capacitor_companion, normalize_integration
+
 
 class EngineComputeBackend:
     """把既有 Engine 对象适配为 ComputeBackend 协议。
@@ -178,6 +180,10 @@ class EquationComputeBackend:
         self._last_values: dict[str, float] = {}
         self._last_residual = 0.0
         self._diagnostics: dict[str, Any] = {}
+        self._equation_compiler: Any = None
+        self._equation_context_type: Any = None
+        self._gaussian_backend_type: Any = None
+        self._history_dt: float | None = None
         self._ensure_program()
 
     def _ensure_program(self) -> Any:
@@ -224,29 +230,50 @@ class EquationComputeBackend:
     def time(self) -> float:
         return self._time
 
+    def _prepare_history(self, dt: float | None) -> None:
+        """Gear2 遇到步长变化时丢弃多步历史，回退为启动步（与 legacy 引擎一致）。"""
+        if dt is None or dt <= 0:
+            return
+        if self._integration() != "gear2":
+            self._history_dt = None
+            return
+        if self._history_dt is not None and self._history_dt != dt:
+            for key in tuple(self._state_values):
+                if key.startswith(("v1:", "v2:", "i1:", "i2:")):
+                    del self._state_values[key]
+        self._history_dt = dt
+
     def _context(self, dt: float | None) -> Any:
-        ir_module = importlib.import_module("..compiler.equations.ir", __package__)
-        return ir_module.EquationContext(
+        self._prepare_history(dt)
+        if self._equation_context_type is None:
+            ir_module = importlib.import_module("..compiler.equations.ir", __package__)
+            self._equation_context_type = ir_module.EquationContext
+        return self._equation_context_type(
             time=self._time,
             dt=dt,
             state=tuple(sorted(self._state_values.items())),
+            integration=getattr(self._compiled, "integration", None),
         )
 
     def _seed_transient_state(self) -> None:
+        self._history_dt = None
         for edge in getattr(self._compiled, "edges", ()):
             kind = getattr(edge, "kind", "")
             params = getattr(edge, "params", {}) or {}
             if kind == "capacitor":
                 self._state_values[f"v:{edge.id}"] = float(params.get("v0", 0.0))
             elif kind == "inductor":
+                self._state_values[f"v:{edge.id}"] = 0.0
                 self._state_values[f"i:{edge.id}"] = float(params.get("initial", 0.0))
 
     def _solve(self, dt: float | None = None, *, collect: bool = True) -> dict[str, float]:
-        backend_module = importlib.import_module("..compiler.equations.backend", __package__)
-        compiler_module = importlib.import_module("..compiler.equations.compiler", __package__)
-        GaussianEliminationBackend = backend_module.GaussianEliminationBackend
-        EquationCompiler = compiler_module.EquationCompiler
-        compiled_equation = EquationCompiler().compile(
+        if self._gaussian_backend_type is None:
+            backend_module = importlib.import_module("..compiler.equations.backend", __package__)
+            self._gaussian_backend_type = backend_module.GaussianEliminationBackend
+        if self._equation_compiler is None:
+            compiler_module = importlib.import_module("..compiler.equations.compiler", __package__)
+            self._equation_compiler = compiler_module.EquationCompiler()
+        compiled_equation = self._equation_compiler.compile(
             self._compiled, context=self._context(dt)
         )
         if compiled_equation.program.errors:
@@ -255,7 +282,7 @@ class EquationComputeBackend:
                 + "; ".join(item.message for item in compiled_equation.program.errors)
             )
         solver_config = dict(getattr(compiled_equation, "solver_config", ()) or ())
-        solver = GaussianEliminationBackend(
+        solver = self._gaussian_backend_type(
             singularity_tolerance=float(
                 solver_config.get("singularity_tolerance", 1.0e-12)
             )
@@ -271,25 +298,65 @@ class EquationComputeBackend:
             "variables": len(self._last_values),
         }
         if collect:
-            self._collect_state()
+            self._collect_state(dt)
         self._sync_state_view()
         return dict(self._last_values)
 
     def _node_voltage(self, node_id: str) -> float:
         return float(self._last_values.get(f"V({node_id})", 0.0))
 
-    def _collect_state(self) -> None:
+    def _integration(self) -> str:
+        return normalize_integration(getattr(self._compiled, "integration", None))
+
+    def _history_depth(self, prefix: str, edge_id: str) -> int:
+        return 1 if f"{prefix}1:{edge_id}" in self._state_values else 0
+
+    def _push_history(self, prefix: str, edge_id: str, value: float) -> None:
+        key = f"{prefix}:{edge_id}"
+        one = f"{prefix}1:{edge_id}"
+        two = f"{prefix}2:{edge_id}"
+        if key in self._state_values:
+            if one in self._state_values:
+                self._state_values[two] = self._state_values[one]
+            self._state_values[one] = self._state_values[key]
+        self._state_values[key] = float(value)
+
+    def _collect_state(self, dt: float | None) -> None:
+        if dt is None or dt <= 0.0:
+            return
+        method = self._integration()
         for edge in getattr(self._compiled, "edges", ()):
             kind = getattr(edge, "kind", "")
+            params = getattr(edge, "params", {}) or {}
             if kind == "capacitor":
-                voltage = self._node_voltage(getattr(edge, "source", "")) - self._node_voltage(
-                    getattr(edge, "target", "")
+                capacitance = float(params.get("C", 1.0e-6))
+                voltage = self._node_voltage(
+                    getattr(edge, "source", "")
+                ) - self._node_voltage(getattr(edge, "target", ""))
+                previous_v = self._state_values.get(
+                    f"v:{edge.id}", float(params.get("v0", 0.0))
                 )
-                self._state_values[f"v:{edge.id}"] = voltage
+                conductance, rhs = capacitor_companion(
+                    capacitance,
+                    dt,
+                    method,
+                    self._history_depth("v", edge.id),
+                    previous_v,
+                    self._state_values.get(f"i:{edge.id}"),
+                    self._state_values.get(f"v1:{edge.id}"),
+                )
+                current = conductance * voltage - rhs
+                self._push_history("v", edge.id, voltage)
+                self._push_history("i", edge.id, current)
             elif kind == "inductor":
                 current = self._last_values.get(f"I({edge.id})")
-                if current is not None:
-                    self._state_values[f"i:{edge.id}"] = float(current)
+                if current is None:
+                    continue
+                voltage = self._node_voltage(
+                    getattr(edge, "source", "")
+                ) - self._node_voltage(getattr(edge, "target", ""))
+                self._push_history("v", edge.id, voltage)
+                self._push_history("i", edge.id, float(current))
 
     def _sync_state_view(self) -> None:
         state = self._state
@@ -400,6 +467,7 @@ class EquationComputeBackend:
         self._state_values = {
             str(key): float(value) for key, value in dict(raw_state).items()
         }
+        self._history_dt = None
         # 恢复后只做一次“按恢复态评估”的求解：默认 collect=True 会用 DC 解
         # 覆盖刚恢复的电容/电感状态，导致快照连续仿真失效。
         self._solve(None, collect=False)
@@ -428,6 +496,8 @@ class EquationComputeBackend:
         self._seed_transient_state()
         self._last_values.clear()
         self._last_residual = 0.0
+        self._history_dt = None
+        self._diagnostics.clear()
 
     def zero_time(self) -> None:
         self._time = 0.0

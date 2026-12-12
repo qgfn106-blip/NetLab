@@ -9,6 +9,7 @@ from pathlib import Path
 from typing import Any
 
 from ..core.common.limits import ValidationError
+from ..plugin_api._version import LATEST_PLUGIN_API_VERSION, PLUGIN_API_VERSION_V1
 from ..plugins.manager import REQUIRED_PLUGIN_IDS, PluginManager, get_plugin_manager
 from ..plugins.security import security_capabilities
 from .configuration import ConfigurationManager, schema_from_manifest, validate_schema
@@ -18,11 +19,16 @@ from .manifest import validate_manifest
 from .permissions import PermissionManager
 from .scanner import PluginScanner
 
+
 # Plugin SPI 正式策略（3.x 系列）：v2 是正式接口；v1 进入弃用兼容期，
 # 计划在 4.0.0 移除。历史 v0–v7 指 Project Schema，不适用于插件 API。
+def _api_major(version: str) -> str:
+    return str(version).split(".", 1)[0]
+
+
 _PLUGIN_API_POLICY = (
-    ("2", "current", "正式插件 API", ""),
-    ("1", "deprecated", "兼容接口，计划在 NetLab 4.0.0 移除", "4.0.0"),
+    (_api_major(LATEST_PLUGIN_API_VERSION), "current", "正式插件 API", ""),
+    (_api_major(PLUGIN_API_VERSION_V1), "deprecated", "兼容接口，计划在 NetLab 4.0.0 移除", "4.0.0"),
 )
 
 

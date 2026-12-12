@@ -12,10 +12,12 @@ from __future__ import annotations
 import base64
 import json
 import os
+import re
+from contextlib import nullcontext
 from pathlib import Path
 from typing import Any
 
-from ..core.model.path_guard import ensure_allowed_path
+from ..core.model.path_guard import allow_user_path, ensure_allowed_path
 from ..core.model.project import (
     PROJECT_SUFFIX,
     atomic_write,
@@ -25,6 +27,7 @@ from ..core.model.project import (
     validate_project,
 )
 from ..core.model.workspace import load_settings
+from .path_trust import is_trusted_path, remember_path
 
 _FILE_TYPES = (
     "Netlab 工程 (*.netlab)",
@@ -64,6 +67,177 @@ def _autosave_dir() -> Path:
     return Path(base) / "Netlab" / "NetlabDesktop"
 
 
+_JS_API_WHITELIST = frozenset(
+    {
+        # 文件能力（对应 frontend/desktop-shim.js 暴露的 11 个方法）
+        "save_project",
+        "save_project_to",
+        "save_text",
+        "save_bytes",
+        "open_project",
+        "open_project_path",
+        "current_path",
+        "has_autosave",
+        "recover_autosave",
+        "autosave",
+        "clear_autosave",
+        # 窗口控制（6 个方法）
+        "window_toggle_maximize",
+        "window_rect",
+        "window_move_to",
+        "window_resize",
+        "window_minimize",
+        "window_close",
+    }
+)
+
+# 单个字符串参数容量上限（工程 JSON、base64 导出数据）：64 MiB。
+_MAX_JS_STRING = 64 * 1024 * 1024
+
+
+def _js_str(value: Any, name: str) -> str:
+    if not isinstance(value, str):
+        raise TypeError(f"参数 {name} 必须是字符串")
+    if len(value) > _MAX_JS_STRING:
+        raise ValueError(f"参数 {name} 超出允许长度")
+    return value
+
+
+def _js_int(value: Any, name: str) -> int:
+    if isinstance(value, bool) or not isinstance(value, (int, float)):
+        raise TypeError(f"参数 {name} 必须是数字")
+    return int(value)
+
+
+# 错误/日志脱敏：单条信息上限，以及与连接 token 相关的查询参数。
+_MAX_ERROR_CHARS = 300
+_TOKEN_QUERY_RE = re.compile(r"(?i)([?&]tkn=)[^&\s\"']+")
+
+
+def _redact_text(text: str) -> str:
+    """隐去连接 token，并截断超长内容（可能夹带工程数据），避免写入日志/页面。"""
+    text = _TOKEN_QUERY_RE.sub(r"\1***", text)
+    if len(text) > _MAX_ERROR_CHARS:
+        text = text[:_MAX_ERROR_CHARS] + "…"
+    return text
+
+
+def _js_error(exc: BaseException) -> str:
+    return "__error__" + _redact_text(str(exc))
+
+
+class JsApi:
+    """pywebview 的 js_api 白名单代理。
+
+    pywebview 会把对象上所有公开方法（以及公开的非可调用属性递归展开）暴露给
+    页面脚本；直接把 ``WebviewBridge`` 交出去会连带暴露 attach / command /
+    set_dirty 等仅供应壳内部使用的方法，扩大攻击面。这里只暴露前端
+    ``desktop-shim.js`` 真正调用到的方法，并在委托前校验入参类型与长度；
+    command / attach / set_dirty 不再对网页可见。
+    """
+
+    __slots__ = ("_bridge",)
+
+    def __init__(self, bridge: "WebviewBridge") -> None:
+        self._bridge = bridge
+
+    # ---- 文件能力 ---------------------------------------------------
+    def save_project(self, payload_json: Any, suggested_name: Any = "") -> str:
+        try:
+            name = (
+                ""
+                if suggested_name is None
+                else _js_str(suggested_name, "suggested_name")
+            )
+            return self._bridge.save_project(
+                _js_str(payload_json, "payload_json"), name
+            )
+        except Exception as exc:
+            return _js_error(exc)
+
+    def save_project_to(self, path: Any, payload_json: Any) -> str:
+        try:
+            return self._bridge.save_project_to(
+                _js_str(path, "path"), _js_str(payload_json, "payload_json")
+            )
+        except Exception as exc:
+            return _js_error(exc)
+
+    def save_text(self, default_name: Any, text: Any) -> str:
+        try:
+            return self._bridge.save_text(
+                _js_str(default_name, "default_name"), _js_str(text, "text")
+            )
+        except Exception as exc:
+            return _js_error(exc)
+
+    def save_bytes(self, default_name: Any, data_base64: Any) -> str:
+        try:
+            return self._bridge.save_bytes(
+                _js_str(default_name, "default_name"),
+                _js_str(data_base64, "data_base64"),
+            )
+        except Exception as exc:
+            return _js_error(exc)
+
+    def open_project(self) -> str:
+        return self._bridge.open_project()
+
+    def open_project_path(self, path: Any) -> str:
+        try:
+            return self._bridge.open_project_path(_js_str(path, "path"))
+        except Exception as exc:
+            return _js_error(exc)
+
+    def current_path(self) -> str:
+        return self._bridge.current_path()
+
+    def has_autosave(self) -> bool:
+        return self._bridge.has_autosave()
+
+    def recover_autosave(self) -> str:
+        return self._bridge.recover_autosave()
+
+    def autosave(self, payload_json: Any) -> str:
+        try:
+            return self._bridge.autosave(_js_str(payload_json, "payload_json"))
+        except Exception:
+            return ""
+
+    def clear_autosave(self) -> bool:
+        return self._bridge.clear_autosave()
+
+    # ---- 窗口控制 ---------------------------------------------------
+    def window_minimize(self) -> bool:
+        return self._bridge.window_minimize()
+
+    def window_toggle_maximize(self) -> bool:
+        return self._bridge.window_toggle_maximize()
+
+    def window_close(self) -> bool:
+        return self._bridge.window_close()
+
+    def window_rect(self) -> list[int]:
+        return self._bridge.window_rect()
+
+    def window_resize(self, x: Any, y: Any, width: Any, height: Any) -> bool:
+        try:
+            return self._bridge.window_resize(
+                _js_int(x, "x"),
+                _js_int(y, "y"),
+                _js_int(width, "width"),
+                _js_int(height, "height"),
+            )
+        except Exception:
+            return False
+
+    def window_move_to(self, x: Any, y: Any) -> bool:
+        try:
+            return self._bridge.window_move_to(_js_int(x, "x"), _js_int(y, "y"))
+        except Exception:
+            return False
+
+
 class WebviewBridge:
     """暴露给网页的原生能力。"""
 
@@ -77,6 +251,10 @@ class WebviewBridge:
 
     def attach(self, window: Any) -> None:
         self._window = window
+
+    def js_api(self) -> "JsApi":
+        """返回只暴露白名单方法的 js_api 代理，供 pywebview 使用。"""
+        return JsApi(self)
 
     # ---- 内部 -----------------------------------------------------------
     def _autosave_path(self) -> Path:
@@ -130,13 +308,15 @@ class WebviewBridge:
                 return ""
             if not path.lower().endswith(PROJECT_SUFFIX):
                 path += PROJECT_SUFFIX
-            atomic_write(path, payload)
+            with allow_user_path(path):
+                atomic_write(path, payload)
+            remember_path(path)
             self._current_path = path
             self._last_directory = str(Path(path).parent)
             self._dirty = False
             return path
         except Exception as exc:
-            return f"__error__{exc}"
+            return _js_error(exc)
 
     def save_project_to(self, path: str, payload_json: str) -> str:
         try:
@@ -145,15 +325,18 @@ class WebviewBridge:
                 return ""
             if not target.lower().endswith(PROJECT_SUFFIX):
                 target += PROJECT_SUFFIX
-            ensure_allowed_path(target, purpose="保存路径")
             payload = _validate_for_file(json.loads(payload_json))
-            atomic_write(target, payload)
+            context = (
+                allow_user_path(target) if is_trusted_path(target) else nullcontext()
+            )
+            with context:
+                atomic_write(target, payload)
             self._current_path = target
             self._last_directory = str(Path(target).parent)
             self._dirty = False
             return target
         except Exception as exc:
-            return f"__error__{exc}"
+            return _js_error(exc)
 
     def save_bytes(self, default_name: str, data_base64: str) -> str:
         """把二进制导出（PNG/PDF/ZIP 等）写到用户在原生对话框里选的路径。
@@ -175,12 +358,13 @@ class WebviewBridge:
             target = str(path)
             if suffix and not target.lower().endswith(suffix.lower()):
                 target += suffix
-            ensure_allowed_path(target, purpose="导出路径")
-            atomic_write(target, payload)
+            with allow_user_path(target):
+                atomic_write(target, payload)
+            remember_path(target)
             self._last_directory = str(Path(target).parent)
             return target
         except Exception as exc:
-            return f"__error__{exc}"
+            return _js_error(exc)
 
     def save_text(self, default_name: str, text: str) -> str:
         """把导出文本（SVG/JSON 等）写到用户在原生对话框里选的路径。
@@ -203,35 +387,44 @@ class WebviewBridge:
             target = Path(path)
             if not target.suffix:
                 target = target.with_suffix(suffix)
-            ensure_allowed_path(target, purpose="导出路径")
-            target.write_text(str(text), encoding="utf-8", newline="\n")
+            with allow_user_path(target):
+                target.write_text(str(text), encoding="utf-8", newline="\n")
+            remember_path(target)
             self._last_directory = str(target.parent)
             return str(target)
         except Exception as exc:
-            return f"__error__{exc}"
+            return _js_error(exc)
 
     def open_project(self) -> str:
         try:
             path = self._dialog(save=False)
             if not path:
                 return ""
-            return self.open_project_path(path)
+            with allow_user_path(path):
+                text = self.open_project_path(path)
+            if text:
+                remember_path(path)
+            return text
         except Exception as exc:
-            return f"__error__{exc}"
+            return _js_error(exc)
 
     def open_project_path(self, path: str) -> str:
         try:
             target = Path(str(path or "")).expanduser()
-            ensure_allowed_path(target, purpose="打开路径")
-            if not target.is_file():
-                return ""
-            project = load_project_raw(target)
+            context = (
+                allow_user_path(target) if is_trusted_path(target) else nullcontext()
+            )
+            with context:
+                ensure_allowed_path(target, purpose="打开路径")
+                if not target.is_file():
+                    return ""
+                project = load_project_raw(target)
             self._current_path = str(target)
             self._last_directory = str(target.parent)
             self._dirty = False
             return project_to_text(project)
         except Exception as exc:
-            return f"__error__{exc}"
+            return _js_error(exc)
 
     def current_path(self) -> str:
         return self._current_path
@@ -259,7 +452,7 @@ class WebviewBridge:
                 return ""
             return project_to_text(load_project_raw(path))
         except Exception as exc:
-            return f"__error__{exc}"
+            return _js_error(exc)
 
     def clear_autosave(self) -> bool:
         try:
@@ -267,6 +460,10 @@ class WebviewBridge:
             return True
         except Exception:
             return False
+
+    @property
+    def dirty(self) -> bool:
+        return self._dirty
 
     def set_dirty(self, flag: Any) -> bool:
         self._dirty = bool(flag)

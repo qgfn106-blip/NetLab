@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from typing import Any, Mapping, Sequence
 
 from ..compiled_model import CompiledModel
@@ -11,7 +11,7 @@ from .assembly import AssembledSystem, assemble
 from .backend import GaussianEliminationBackend, SolverResult
 from .ir import EquationContext, EquationDiagnostic, EquationProgram
 from .providers import EquationProvider, default_providers
-from .structural import SparseStructure, StructuralAnalysis, analyze_structure
+from .structural import SparseStructure, analyze_structure
 
 COMPILER_VERSION = "equation-compiler/1.0.0"
 DEFAULT_SOLVER_CONFIG: tuple[tuple[str, Any], ...] = (
@@ -162,7 +162,9 @@ class EquationCompiler:
         context: EquationContext | None = None,
         solver_options: Mapping[str, Any] | None = None,
     ) -> CompiledEquationModel:
-        ctx = context or EquationContext()
+        ctx = context or EquationContext(integration=model.integration)
+        if ctx.integration is None:
+            ctx = replace(ctx, integration=model.integration)
         provider = self._provider_for(model)
         config = dict(DEFAULT_SOLVER_CONFIG)
         if solver_options:
@@ -233,12 +235,15 @@ class EquationCompiler:
         time: float = 0.0,
         dt: float | None = None,
         state: Mapping[str, float] | None = None,
+        integration: str | None = None,
         solver_options: Mapping[str, Any] | None = None,
     ) -> SolverResult:
         pairs = tuple(state.items()) if state is not None else ()
         return self.solve(
             model,
-            context=EquationContext(time=time, dt=dt, state=pairs),
+            context=EquationContext(
+                time=time, dt=dt, state=pairs, integration=integration
+            ),
             solver_options=solver_options,
         )
 

@@ -94,6 +94,9 @@ def _equation_dc(payload):
 
 
 def _equation_transient(payload, dt: float, steps: int):
+    # 本文件的解析解、MNA 参考与 KCL 断言均按后向欧拉编写；显式固定，
+    # 避免默认积分器变化悄悄改变这些对拍测试的语义。
+    payload = {**payload, "integration": payload.get("integration") or "backward_euler"}
     compiled = _compile_equation(payload)
     runtime = compiled.create_runtime(backend_preference="equation")
     runtime.initialize()

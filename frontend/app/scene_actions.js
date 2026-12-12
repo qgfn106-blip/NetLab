@@ -6,6 +6,7 @@ import { trimNumber } from "./fields.js";
 import { modeLabel } from "./model.js";
 import { fmt } from "../app.utils.js";
 import { markProjectDirty, updateProjectPanel, saveProject, openProject, recoverAutosave, AUTOSAVE_ENABLED_KEY, setProjectFileInput, importProjectText } from "./project.js";
+import { readProjectFile } from "./project_file.js";
 import { toast, desktopBridge, callBridge } from "./desktop.js";
 import { requestDraw } from "./canvas_render.js";
 import { normaliseAngleSet } from "./grid_prefs.js";
@@ -267,7 +268,7 @@ function renderScenePanel() {
       toast("\u5DE5\u7A0B\u6587\u4EF6\u8D85\u8FC7 8 MB\uFF0C\u5DF2\u62D2\u7EDD", "error", 6e3);
       return;
     }
-    void file.text().then((text) => importProjectText(text, ""));
+    void readProjectFile(file).then((text) => importProjectText(text, "")).catch((error) => toast(`\u5DE5\u7A0B\u8BFB\u53D6\u5931\u8D25\uFF1A${error.message}`, "error", 6e3));
   });
   projectSection.appendChild(fileInput);
   projectSection.appendChild(div("help", "\u5DE5\u7A0B\u53EA\u4FDD\u5B58\u62D3\u6251\u3001\u53C2\u6570\u3001\u6A21\u5757\u5B9A\u4E49\u4E0E\u754C\u9762\u504F\u597D\uFF0C\u4E0D\u4FDD\u5B58\u8FD0\u884C\u72B6\u6001\u4E0E\u5F55\u5236\u5E27\u3002\u6D4F\u89C8\u5668\u6A21\u5F0F\u901A\u8FC7\u4E0B\u8F7D/\u4E0A\u4F20\u6587\u4EF6\u4FDD\u5B58\u3002"));

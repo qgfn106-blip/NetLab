@@ -42,3 +42,12 @@ def test_a8_allows_registered_assembly_seam() -> None:
         {"netlab.core.compute.assembly": {"tree": ast.parse("import importlib\nimportlib.import_module('..model.engine_registry', __package__)\n")}}
     )
     assert violations == []
+
+
+def test_a3_blocks_module_level_container_singleton() -> None:
+    checker = _checker()
+    violations = checker.check_a3(
+        _mods("from netlab.bootstrap.container import AppContainer\n_CONTAINER = AppContainer()\n"),
+        {"mutable_globals_whitelist": []},
+    )
+    assert violations == [{"module": "netlab.evil", "name": "_CONTAINER", "line": "2"}]

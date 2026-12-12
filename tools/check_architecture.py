@@ -21,6 +21,16 @@ PKG = ROOT / "netlab"
 CONTRACTS = ROOT / "docs" / "contracts" / "layers.yaml"
 MUTABLE_RE = re.compile(r"^_[a-z][A-Za-z0-9_]*$|^_[A-Z][A-Za-z0-9_]*$")
 LOCK_CALLS = {"Lock", "RLock", "Event", "Condition", "Semaphore"}
+SINGLETON_CALL_SUFFIXES = (
+    "Container",
+    "Service",
+    "Manager",
+    "Registry",
+    "Store",
+    "Cache",
+    "Pool",
+    "Client",
+)
 
 # A8：动态导入白名单。每项都必须有明确用途和退出条件，不允许用字符串模块路径
 # 长期绕过静态依赖规则。新增条目必须在架构评审中登记。
@@ -203,10 +213,13 @@ def is_mutable_assignment(node: ast.Assign | ast.AnnAssign) -> bool:
         return True
     if isinstance(value, ast.Call):
         func = value.func
-        if isinstance(func, ast.Attribute) and func.attr in LOCK_CALLS:
-            return True
-        if isinstance(func, ast.Name) and func.id in {"dict", "list", "set"}:
-            return True
+        if isinstance(func, ast.Attribute):
+            if func.attr in LOCK_CALLS or func.attr.endswith(SINGLETON_CALL_SUFFIXES):
+                return True
+        if isinstance(func, ast.Name):
+            is_container = func.id in {"dict", "list", "set"}
+            if is_container or func.id.endswith(SINGLETON_CALL_SUFFIXES):
+                return True
     return False
 
 

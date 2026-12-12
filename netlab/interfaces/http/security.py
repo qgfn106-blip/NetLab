@@ -64,6 +64,8 @@ class DesktopSession:
     token_provider: Callable[[], str | None] | None = None
     bootstrap_provider: Callable[[], str] | None = None
     bootstrap_setter: Callable[[str], None] | None = None
+    # 无 token 的回环默认模式下，仍要求 Host/Origin 指向本机（R04-11）。
+    require_loopback_host: bool = False
 
     def __post_init__(self) -> None:
         self._lock = threading.Lock()
@@ -93,6 +95,28 @@ def install_desktop_token_guard(app: FastAPI, session: DesktopSession) -> None:
     async def desktop_token_guard(request: Request, call_next: Any) -> Any:
         path = request.url.path
         token = session.token()
+        if (
+            not token
+            and session.require_loopback_host
+            and is_guarded_api_path(path)
+        ):
+            # 无 token 的回环默认模式也校验 Host/Origin，防 DNS rebinding（R04-11）。
+            if not is_loopback_host(request.headers.get("host", "")):
+                return JSONResponse(
+                    status_code=403,
+                    content={"detail": "拒绝非本机 Host 访问（防 DNS rebinding）"},
+                )
+            origin = request.headers.get("origin", "")
+            if origin:
+                try:
+                    origin_host = urlsplit(origin).netloc
+                except ValueError:
+                    origin_host = ""
+                if origin_host and not is_loopback_host(origin_host):
+                    return JSONResponse(
+                        status_code=403,
+                        content={"detail": "拒绝非本机 Origin 访问（防 DNS rebinding）"},
+                    )
         if token and path.startswith(DESKTOP_BOOTSTRAP_PREFIX):
             # bootstrap 只在真正的本机页面打开时生效：恶意网页用 DNS rebinding
             # 指向 127.0.0.1 时 Host/Origin 仍是外部域名，必须拒绝且不能消耗 nonce。

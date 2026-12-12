@@ -23,6 +23,8 @@ from ..domain.instances import (
 )
 SNAPSHOT_VERSION = "runtime-snapshot/1.0"
 SNAPSHOT_FILE_FORMAT = "netlab-runtime-snapshot-file/1"
+# 快照文件读取上限（JSON 文本）：防止超大文件在解析前耗尽内存（R04-24）。
+_MAX_SNAPSHOT_FILE_BYTES = 16_000_000
 
 
 def _json_default(value: Any) -> Any:
@@ -63,19 +65,33 @@ class RuntimeSnapshot:
 
     def save(self, path: str | Path) -> Path:
         """原子写入 JSON 快照文件；返回实际路径。"""
-        target = Path(path)
-        target.parent.mkdir(parents=True, exist_ok=True)
-        payload = {"format": SNAPSHOT_FILE_FORMAT, "snapshot": self.to_payload()}
-        text = json.dumps(payload, ensure_ascii=False, indent=2, default=_json_default, sort_keys=True)
-        fd, temporary = tempfile.mkstemp(
-            prefix=f".{target.name}.", suffix=".tmp", dir=str(target.parent)
-        )
+        from ..common.limits import ValidationError
+        from ..model.path_guard import ensure_allowed_path
+
+        target = ensure_allowed_path(path, purpose="快照路径").expanduser().resolve()
+        try:
+            target.parent.mkdir(parents=True, exist_ok=True)
+            payload = {"format": SNAPSHOT_FILE_FORMAT, "snapshot": self.to_payload()}
+            text = json.dumps(
+                payload, ensure_ascii=False, indent=2, default=_json_default, sort_keys=True
+            )
+            fd, temporary = tempfile.mkstemp(
+                prefix=f".{target.name}.", suffix=".tmp", dir=str(target.parent)
+            )
+        except OSError as exc:
+            raise ValidationError(f"无法写入 RuntimeSnapshot 文件：{target}：{exc}") from exc
         try:
             with os.fdopen(fd, "w", encoding="utf-8") as handle:
                 handle.write(text)
                 handle.flush()
                 os.fsync(handle.fileno())
             os.replace(temporary, target)
+        except OSError as exc:
+            try:
+                os.unlink(temporary)
+            except OSError:
+                pass
+            raise ValidationError(f"无法写入 RuntimeSnapshot 文件：{target}：{exc}") from exc
         except BaseException:
             try:
                 os.unlink(temporary)
@@ -87,9 +103,18 @@ class RuntimeSnapshot:
     @classmethod
     def load(cls, path: str | Path) -> "RuntimeSnapshot":
         """读取 JSON 快照文件；格式标记可省略（兼容直接写 payload）。"""
-        from ..common.limits import ValidationError
+        from ..common.limits import LimitError, ValidationError
+        from ..model.path_guard import ensure_allowed_path
 
-        source = Path(path)
+        source = ensure_allowed_path(path, purpose="快照路径").expanduser().resolve()
+        try:
+            size = source.stat().st_size
+        except OSError as exc:
+            raise ValidationError(f"无法读取 RuntimeSnapshot 文件：{source}") from exc
+        if size > _MAX_SNAPSHOT_FILE_BYTES:
+            raise LimitError(
+                f"RuntimeSnapshot 文件过大：{size} 字节（上限 {_MAX_SNAPSHOT_FILE_BYTES} 字节）"
+            )
         try:
             raw = json.loads(source.read_text(encoding="utf-8"))
         except OSError as exc:

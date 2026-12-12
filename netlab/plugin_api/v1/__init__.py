@@ -26,8 +26,8 @@ from typing import Any, Callable, Protocol, runtime_checkable
 # ParamSpec 是平台与插件共享的参数模式。它是稳定门面的一部分。
 from ...core.compute.params import ParamSpec  # noqa: F401
 
-PLUGIN_API_VERSION = "1.0"
-PLUGIN_SCHEMA = "netlab-plugin/1"
+from .._version import PLUGIN_API_VERSION_V1 as PLUGIN_API_VERSION
+from .._version import PLUGIN_SCHEMA
 KIND_PREFIX = "plugin."
 
 

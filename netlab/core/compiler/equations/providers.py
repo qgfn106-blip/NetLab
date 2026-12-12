@@ -1,7 +1,7 @@
 """P3 方程提供者：把 CompiledModel 的组件描述映射为 EquationProgram。
 
 当前最小垂直切片覆盖：
-- circuit：MNA，电阻、电容（后向欧拉）、电压源、电流源、电感；
+- circuit：MNA，电阻、电容、电压源、电流源、电感（后向欧拉/梯形/Gear2）；
 - signal：信号流链，源节点、求和节点、增益节点/边。
 未支持的类型返回可定位诊断，不静默跳过。
 """
@@ -11,10 +11,14 @@ from __future__ import annotations
 from dataclasses import dataclass
 from typing import Any, Protocol
 
+from ...compute.integration import (
+    capacitor_companion,
+    inductor_companion,
+    normalize_integration,
+)
 from ...compute.waveform import waveform_value
 from ..compiled_model import CompiledModel
 from .ir import (
-    Constraint,
     Equation,
     EquationContext,
     EquationDiagnostic,
@@ -113,6 +117,11 @@ def _branch_variable(edge: Any, variable_names: set[str]) -> str | None:
     return name if name in variable_names else None
 
 
+def _history_depth(state: dict[str, float], prefix: str, edge_id: str) -> int:
+    """返回该元件是否已有上一解（0/1），用于启动阶段降阶。"""
+    return 1 if f"{prefix}1:{edge_id}" in state else 0
+
+
 @dataclass(frozen=True)
 class CircuitEquationProvider:
     """电路 MNA 方程提供者。"""
@@ -127,6 +136,16 @@ class CircuitEquationProvider:
     ) -> EquationProgram:
         ctx = context or EquationContext()
         diagnostics: list[EquationDiagnostic] = []
+        state = ctx.state_dict()
+        integration = normalize_integration(ctx.integration or model.integration)
+        if integration not in {"backward_euler", "trapezoidal", "gear2"}:
+            diagnostics.append(
+                EquationDiagnostic(
+                    code="unsupported_integration",
+                    message=f"未知积分方法 {integration!r}，回退到后向欧拉",
+                )
+            )
+            integration = "backward_euler"
         variables = tuple(
             Variable(
                 name=item.name,
@@ -180,14 +199,24 @@ class CircuitEquationProvider:
                 if ctx.dt is None or ctx.dt <= 0.0:
                     # 直流工作点：电容开路，不贡献 KCL。
                     continue
-                conductance = capacitance / ctx.dt
-                previous = float(ctx.state_dict().get(f"v:{edge.id}", _get(edge.params, "v0", 0.0)))
+                previous = float(
+                    state.get(f"v:{edge.id}", _get(edge.params, "v0", 0.0))
+                )
+                conductance, equivalent_current = capacitor_companion(
+                    capacitance,
+                    ctx.dt,
+                    integration,
+                    _history_depth(state, "v", edge.id),
+                    previous,
+                    state.get(f"i:{edge.id}"),
+                    state.get(f"v1:{edge.id}"),
+                )
                 _add_term(equations, edge.source, vs, conductance)
                 _add_term(equations, edge.source, vt, -conductance)
                 _add_term(equations, edge.target, vs, -conductance)
                 _add_term(equations, edge.target, vt, conductance)
-                _add_rhs(rhs, edge.source, conductance * previous)
-                _add_rhs(rhs, edge.target, -conductance * previous)
+                _add_rhs(rhs, edge.source, equivalent_current)
+                _add_rhs(rhs, edge.target, -equivalent_current)
                 continue
 
             if kind == "vsource":
@@ -249,11 +278,18 @@ class CircuitEquationProvider:
                     terms.append(Term(vt, -1.0))
                 if ctx.dt is not None and ctx.dt > 0.0:
                     previous = float(
-                        ctx.state_dict().get(f"i:{edge.id}", _get(edge.params, "initial", 0.0))
+                        state.get(f"i:{edge.id}", _get(edge.params, "initial", 0.0))
                     )
-                    coefficient = inductance / ctx.dt
+                    coefficient, rhs_value = inductor_companion(
+                        inductance,
+                        ctx.dt,
+                        integration,
+                        _history_depth(state, "i", edge.id),
+                        state.get(f"v:{edge.id}"),
+                        previous,
+                        state.get(f"i1:{edge.id}"),
+                    )
                     terms.append(Term(branch, -coefficient))
-                    rhs_value = -coefficient * previous
                 else:
                     rhs_value = 0.0
                 branch_equations.append(
@@ -325,7 +361,6 @@ class SignalEquationProvider:
             )
             for item in model.dof_layout
         )
-        variable_names = {item.name for item in variables}
         by_node = {item.owner_id: item.name for item in model.dof_layout}
         incoming: dict[str, list[Any]] = {}
         for edge in model.edges:

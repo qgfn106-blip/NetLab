@@ -7,6 +7,7 @@ from pathlib import Path
 
 from netlab.core.model.engine_registry import EngineRegistry
 from netlab.plugins.manager import PluginManager
+from netlab.plugins.security import PluginSecurityPolicy
 
 
 def _write_engine_plugin(root: Path, plugin_id: str = "com.example.engine") -> None:
@@ -55,7 +56,12 @@ def _write_broken_plugin(root: Path, plugin_id: str = "com.example.broken") -> N
 
 
 def _manager(root: Path, registry: EngineRegistry | None = None) -> PluginManager:
-    return PluginManager(root=root, data_root=root / "data", engine_registry=registry or EngineRegistry())
+    return PluginManager(
+        root=root,
+        data_root=root / "data",
+        engine_registry=registry or EngineRegistry(),
+        security_policy=PluginSecurityPolicy(allow_unverified=True),
+    )
 
 
 def test_two_managers_isolate_load_disable_unload(tmp_path: Path) -> None:

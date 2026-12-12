@@ -1,7 +1,8 @@
 import { UI_BUILD } from "./constants.js";
 import { $ } from "./dom.js";
 import { activeTab, selectedNode } from "./model.js";
-import { api, plotkitFrameUrl } from "./net.js";
+import { api, jsonRequest, plotkitFrameUrl } from "./net.js";
+import { ENDPOINTS } from "./endpoints.js";
 import { state } from "./state.js";
 import { toast } from "./desktop.js";
 let plotkitDataActions = {
@@ -147,7 +148,20 @@ function mountPrecomputeBar() {
   const sub = document.createElement("div");
   sub.style.cssText = "margin-top:7px;color:var(--text-secondary,#7b7266);font-size:12px;";
   sub.textContent = "\u6B63\u5728\u51C6\u5907\u2026";
-  host.append(head, track, sub);
+  const cancel = document.createElement("button");
+  cancel.type = "button";
+  cancel.textContent = "\u53D6\u6D88\u9884\u8BA1\u7B97";
+  cancel.style.cssText = "margin-top:9px;padding:4px 12px;border:1px solid var(--line-strong,#b9ae98);border-radius:7px;background:transparent;color:var(--text-primary,#080a08);font:inherit;cursor:pointer;";
+  cancel.addEventListener("click", () => {
+    cancel.disabled = true;
+    cancel.textContent = "\u6B63\u5728\u53D6\u6D88\u2026";
+    void jsonRequest(ENDPOINTS.control, "POST", { action: "cancel_precompute" }).catch((error) => {
+      cancel.disabled = false;
+      cancel.textContent = "\u53D6\u6D88\u9884\u8BA1\u7B97";
+      toast(`\u53D6\u6D88\u5931\u8D25\uFF1A${error.message}`, "error", 5e3);
+    });
+  });
+  host.append(head, track, sub, cancel);
   document.body.appendChild(host);
   return { host, title, pct, fill, sub };
 }

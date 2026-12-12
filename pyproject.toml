@@ -39,4 +39,4 @@ where = ["."]
 include = ["netlab*"]
 
 [tool.setuptools.package-data]
-netlab = ["static/**/*", "_bundled/**/*", "docs/**/*"]
+netlab = ["static/**/*", "_bundled/**/*", "docs/**/*", "contracts/schemas/*"]

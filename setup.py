@@ -17,6 +17,11 @@ class BuildPy(_build_py):
                                 ignore=("*.ts", "tests", "e2e", "scripts", "tools", "node_modules", "*.map"))
         self._copy_runtime_tree(ROOT / "extensions", Path(self.build_lib) / "netlab" / "_bundled" / "extensions",
                                 ignore=("__pycache__", "*.pyc"))
+        # R04-19：canonical 契约 schema 属于运行期资源，wheel 必须自带，
+        # 且与 contracts.schema_dir() 的包内路径保持一致。
+        self._copy_runtime_tree(ROOT / "docs" / "canonical" / "contracts" / "schemas",
+                                Path(self.build_lib) / "netlab" / "contracts" / "schemas",
+                                ignore=("__pycache__", "*.pyc"))
 
     @staticmethod
     def _copy_runtime_tree(source: Path, target: Path, *, ignore: tuple[str, ...]) -> None:

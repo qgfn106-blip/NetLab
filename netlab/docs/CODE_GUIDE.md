@@ -1,6 +1,6 @@
 # NetLab 代码地图（CODE_GUIDE）
 
-> 适用仓库：`NetlabHome`；基线：`bd6953c`（2026-12-06）。
+> 适用仓库：`NetlabHome`；基线：`e525e2a`（2026-12-12）。
 > 本文只回答“现在代码在哪里、怎么流动、改哪里”，不把目标架构写成既成事实。设计目标见 [FINAL_ARCHITECTURE.md](../../docs/architecture/FINAL_ARCHITECTURE.md)，迁移对照见 [ARCHITECTURE_MIGRATION_MAP.md](../../docs/architecture/ARCHITECTURE_MIGRATION_MAP.md)。
 > 维护规则：移动/新增模块时同步更新本文第 1、3、4、6 节；不要继续把 `core/model` 的兼容 shim 当成主实现。
 
@@ -8,14 +8,14 @@
 
 ## 0. 读法：先建立三句话
 
-1. **当前生产入口仍是 `netlab/server.py` + `server_*` 路由 + 进程内 `SERVICE`**，不是 `interfaces/http`，也不是纯 `ApplicationServices`。
+1. **生产装配入口是 `netlab/interfaces/http/app.py` 的 `create_app()`**；`netlab/run.py` 启动的 `netlab.server:app` 也由该工厂创建，`server.py` 仅为兼容旧导入路径的过渡层，进程默认 `SERVICE` 不再作为业务权威。
 2. **新内核路径是 `core.domain.Model` → `core.compiler.ModelCompiler` → `CompiledModel` → `core.runtime.Runtime`**；旧 `Scene`/`Simulation` 仍在运行，但属于遗留容器。
 3. **`core/model` 不是新内核目录**：一半是兼容 re-export，另一半是尚未迁走的真实遗留实现；改代码前先查第 6 节。
 
 | 我想…… | 先看 | 再看 |
 | --- | --- | --- |
-| 启动应用 | [`run.py`](../run.py) | [`server.py`](../server.py)、[`bootstrap/`](../bootstrap/) |
-| 找 HTTP 端点 | [`server.py`](../server.py) 的 `include_router` 区 | 对应 [`server_*/`](../server_project/) |
+| 启动应用 | [`run.py`](../run.py) | [`interfaces/http/app.py`](../interfaces/http/app.py)、[`bootstrap/`](../bootstrap/) |
+| 找 HTTP 端点 | [`interfaces/http/app.py`](../interfaces/http/app.py) 的 `create_app()` | 对应 [`server_*/`](../server_project/) |
 | 找用例入口 | [`application/services/__init__.py`](../application/services/__init__.py) | 五个 `*Service` |
 | 找模型/编译 | [`core/domain/model.py`](../core/domain/model.py)、[`core/compiler/`](../core/compiler/) | [`core/compiler/compiled_model.py`](../core/compiler/compiled_model.py) |
 | 找运行/步进 | [`core/runtime/runtime.py`](../core/runtime/runtime.py) | [`core/runtime/state.py`](../core/runtime/state.py) |
@@ -44,12 +44,12 @@
 | --- | --- | --- |
 | [`application/`](../application/) | 应用层用例编排 | `services/__init__.py` 的 `ApplicationServices`；`services/*.py` 五个服务；`commands/`、`queries/`、`dto/`、`ports/` 目前多为骨架。 |
 | [`bootstrap/`](../bootstrap/) | 组合根/启动装配 | `create_application_services()`、`create_http_app()`、`run_desktop()`、`run_cli()`；只做装配，不放业务逻辑。 |
-| [`interfaces/`](../interfaces/) | 入站适配器 | `http/app.py`、`http/dependencies/`、`desktop/`、`cli/`；`http/routers`、`middleware`、`schemas` 基本为空骨架。 |
+| [`interfaces/`](../interfaces/) | 入站适配器 | `http/app.py`、`http/dependencies/`、`desktop/`、`cli/`；`service_scope.py` 提供请求级 `ScopedService/ScopedFem/ScopedWorkspace`；`http/routers`、`middleware`、`schemas` 基本为空骨架。 |
 | [`core/contracts/`](../core/contracts/) | 内核协议/数据类型契约 | 扁平 `model.py`、`compiler.py`、`runtime.py`、`compute.py`、`graph.py`、`solver.py`；不要放实现。 |
 | [`core/domain/`](../core/domain/) | 领域模型 | `model.py`、`blockdefs.py`、`instances.py`、`records.py`、`ports.py`、`topology.py`、`units.py`、`validation.py`。 |
 | [`core/compiler/`](../core/compiler/) | 静态编译 | `compiler.py`、`compiled_model.py`、`providers/`、`equations/`；输入 `Model`，输出 `CompiledModel`。 |
 | [`core/runtime/`](../core/runtime/) | 运行时生命周期 | `runtime.py`、`state.py`；持运行态、步进、暂停/恢复、快照，不做数值公式。 |
-| [`core/compute/`](../core/compute/) | 计算内核/后端 | `simulation.py`（旧容器）、`circuit/`、`analysis*.py`、`digital.py`、`fem.py`、`methods.py`、`statespace.py` 等。 |
+| [`core/compute/`](../core/compute/) | 计算内核/后端 | `simulation.py`（旧容器）、`integration.py`（BE/梯形/Gear2 共享伴随模型）、`circuit/`、`analysis*.py`、`digital.py`、`fem.py`、`methods.py`、`statespace.py` 等。 |
 | [`core/model/`](../core/model/) | 兼容层 + 遗留模型实现 | `compiled_model.py`、`runtime.py`、`plugins.py` 等是 shim；`project.py`、`scene.py`、`networks.py`、`graph.py` 等仍是真的。 |
 | [`core/common/`](../core/common/) | 纯工具 | `canonical.py`、`clock.py`、`fastcopy.py`、`fields.py`、`limits.py`、`profiling.py`。 |
 | [`core/compatibility/`](../core/compatibility/) | 旧 Scene 适配 | `scene_adapter.py` 的 `scene_initial_state(scene)`；临时桥，不是新功能落点。 |

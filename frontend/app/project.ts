@@ -235,6 +235,15 @@ export async function importProjectText(text: string, path: string = '') {
       toast('工程文件必须是 JSON 对象', 'error', 6000);
       return false;
     }
+    if (state.project.dirty) {
+      const confirmed = await projectConfirmModal(
+        '载入工程？',
+        '当前工程有未保存的修改；载入后这些修改将丢失。',
+        '载入',
+        true,
+      );
+      if (!confirmed) return false;
+    }
     const extensions = Array.isArray(project.extensions) ? project.extensions : [];
     let trust = false;
     if (extensions.length) {

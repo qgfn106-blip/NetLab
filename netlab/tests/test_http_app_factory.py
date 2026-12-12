@@ -45,3 +45,38 @@ def test_network_state_is_per_app_instance() -> None:
     assert states_a != states_b
     assert any("A-only" in str(item) for item in (states_a.get("states") or []))
     assert not any("A-only" in str(item) for item in (states_b.get("states") or []))
+
+
+def test_route_service_resolvers_are_per_app_and_not_rebound() -> None:
+    """R04-02: 模块级解析器是进程单例，不会被后创建的 app 覆盖；按容器解析。"""
+    import netlab.server_analysis as server_analysis
+    import netlab.server_blocks as server_blocks
+    import netlab.server_project as server_project
+    from netlab.interfaces.service_scope import bind_container, reset_container
+
+    app_a = create_app()
+    ids_before = (
+        id(server_blocks._service),
+        id(server_analysis._service),
+        id(server_project._service),
+        id(server_project._fem),
+    )
+    app_b = create_app()
+    ids_after = (
+        id(server_blocks._service),
+        id(server_analysis._service),
+        id(server_project._service),
+        id(server_project._fem),
+    )
+    assert ids_after == ids_before, "创建新 app 不得替换模块级解析器单例"
+
+    for app in (app_a, app_b):
+        container = app.state.container
+        token = bind_container(container)
+        try:
+            assert server_blocks._service.resolve() is container.services.network
+            assert server_analysis._service.resolve() is container.services.network
+            assert server_project._service.resolve() is container.services.network
+            assert server_project._fem.resolve() is container.fem
+        finally:
+            reset_container(token)

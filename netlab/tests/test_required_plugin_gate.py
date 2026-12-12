@@ -13,6 +13,7 @@ from netlab.core.model.plugins import (
     REQUIRED_PLUGIN_IDS,
     PluginManager,
 )
+from netlab.plugins.security import PluginSecurityPolicy
 
 PLUGIN_ID = "netlab.plotkit"
 
@@ -46,7 +47,7 @@ def test_plotkit_is_the_required_plugin() -> None:
 
 
 def test_missing_required_plugin_reports_reason(tmp_path: Path) -> None:
-    manager = PluginManager(root=tmp_path / "plugins", data_root=tmp_path / "data")
+    manager = PluginManager(security_policy=PluginSecurityPolicy(allow_unverified=True), root=tmp_path / "plugins", data_root=tmp_path / "data")
     manager.scan(load=True)
 
     issues = manager.required_issues()
@@ -58,7 +59,7 @@ def test_missing_required_plugin_reports_reason(tmp_path: Path) -> None:
 def test_required_plugin_loaded_has_no_issue(tmp_path: Path) -> None:
     root = tmp_path / "plugins"
     _write_plugin(root)
-    manager = PluginManager(root=root, data_root=tmp_path / "data")
+    manager = PluginManager(security_policy=PluginSecurityPolicy(allow_unverified=True), root=root, data_root=tmp_path / "data")
     manager.scan(load=True)
 
     assert manager.required_issues() == []
@@ -68,7 +69,7 @@ def test_required_plugin_loaded_has_no_issue(tmp_path: Path) -> None:
 def test_required_plugin_cannot_be_disabled(tmp_path: Path) -> None:
     root = tmp_path / "plugins"
     _write_plugin(root)
-    manager = PluginManager(root=root, data_root=tmp_path / "data")
+    manager = PluginManager(security_policy=PluginSecurityPolicy(allow_unverified=True), root=root, data_root=tmp_path / "data")
     manager.scan(load=True)
 
     with pytest.raises(ValidationError, match="必需插件"):
@@ -87,7 +88,7 @@ def test_legacy_disabled_record_is_cleared(tmp_path: Path) -> None:
         encoding="utf-8",
     )
 
-    manager = PluginManager(root=root, data_root=tmp_path / "data")
+    manager = PluginManager(security_policy=PluginSecurityPolicy(allow_unverified=True), root=root, data_root=tmp_path / "data")
     assert PLUGIN_ID not in manager._disabled
     manager.scan(load=True)
     assert manager.required_issues() == []
@@ -96,7 +97,7 @@ def test_legacy_disabled_record_is_cleared(tmp_path: Path) -> None:
 def test_failed_required_plugin_reports_status_and_error(tmp_path: Path) -> None:
     root = tmp_path / "plugins"
     _write_plugin(root, entry="missing_module:register")
-    manager = PluginManager(root=root, data_root=tmp_path / "data")
+    manager = PluginManager(security_policy=PluginSecurityPolicy(allow_unverified=True), root=root, data_root=tmp_path / "data")
     manager.scan(load=True)
 
     issues = manager.required_issues()

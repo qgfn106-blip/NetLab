@@ -10,6 +10,7 @@ import pytest
 from netlab.core.common.limits import ValidationError
 from netlab.core.compute.computes import COMPUTE_SPECS
 from netlab.core.model.plugins import PluginManager
+from netlab.plugins.security import PluginSecurityPolicy
 from netlab.plugin_center import PluginCenterService
 
 
@@ -68,7 +69,7 @@ def _write_plugin(
 
 def _make_center(tmp_path: Path) -> PluginCenterService:
     (tmp_path / "plugins").mkdir(parents=True, exist_ok=True)
-    manager = PluginManager(root=tmp_path / "plugins", data_root=tmp_path / "data")
+    manager = PluginManager(root=tmp_path / "plugins", data_root=tmp_path / "data", security_policy=PluginSecurityPolicy(allow_unverified=True))
     return PluginCenterService(manager=manager)
 
 

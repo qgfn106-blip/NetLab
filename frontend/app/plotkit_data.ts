@@ -2,7 +2,8 @@
 import { UI_BUILD } from './constants.js';
 import { $, $$ } from './dom.js';
 import { activeTab, selectedNode } from './model.js';
-import { api, plotkitFrameUrl } from './net.js';
+import { api, jsonRequest, plotkitFrameUrl } from './net.js';
+import { ENDPOINTS } from './endpoints.js';
 import { div, el } from './ui.js';
 import { state, ui } from './state.js';
 import { toast } from './desktop.js';
@@ -179,7 +180,20 @@ export function mountPrecomputeBar() {
     const sub = document.createElement('div');
     sub.style.cssText = 'margin-top:7px;color:var(--text-secondary,#7b7266);font-size:12px;';
     sub.textContent = '正在准备…';
-    host.append(head, track, sub);
+    const cancel = document.createElement('button');
+    cancel.type = 'button';
+    cancel.textContent = '取消预计算';
+    cancel.style.cssText = 'margin-top:9px;padding:4px 12px;border:1px solid var(--line-strong,#b9ae98);border-radius:7px;background:transparent;color:var(--text-primary,#080a08);font:inherit;cursor:pointer;';
+    cancel.addEventListener('click', () => {
+      cancel.disabled = true;
+      cancel.textContent = '正在取消…';
+      void jsonRequest(ENDPOINTS.control, 'POST', { action: 'cancel_precompute' }).catch((error: unknown) => {
+        cancel.disabled = false;
+        cancel.textContent = '取消预计算';
+        toast(`取消失败：${(error as Error).message}`, 'error', 5000);
+      });
+    });
+    host.append(head, track, sub, cancel);
     document.body.appendChild(host);
     return { host, title, pct, fill, sub };
   }

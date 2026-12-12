@@ -10,6 +10,7 @@ import pytest
 from netlab.core.model.engine_registry import EngineRegistry
 from netlab.core.model.plugin_facade import PluginFacade
 from netlab.core.model.plugins import PluginManager
+from netlab.plugins.security import PluginSecurityPolicy
 from netlab.core.model.scene import Scene
 from netlab.plugin_api.v2 import (
     ComponentSpec,
@@ -68,7 +69,7 @@ def test_facade_stages_port_type_for_host(tmp_path: Path) -> None:
 
 def test_manager_loads_mechanical_demo_and_unloads(tmp_path: Path) -> None:
     shutil.copytree(DEMO_PLUGIN, tmp_path / "netlab.mechanical_demo")
-    manager = PluginManager(root=tmp_path, data_root=tmp_path / "data")
+    manager = PluginManager(root=tmp_path, data_root=tmp_path / "data", security_policy=PluginSecurityPolicy(allow_unverified=True))
 
     records = manager.scan(load=True)
 
@@ -119,6 +120,7 @@ def test_mechanical_demo_engine_compiles_and_runs(tmp_path: Path) -> None:
         root=tmp_path,
         data_root=tmp_path / "data",
         engine_registry=registry,
+        security_policy=PluginSecurityPolicy(allow_unverified=True),
     )
     manager.scan(load=True)
 

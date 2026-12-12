@@ -1,0 +1,51 @@
+{
+  "status": "PASS",
+  "template": "rc_step",
+  "dt": 0.0001,
+  "steps": 20,
+  "timing": {
+    "n": 20,
+    "samples": 20,
+    "p50": 1.748700044117868,
+    "p95": 2.650299808010459,
+    "min": 1.1807000264525414,
+    "max": 2.66700005158782,
+    "mean": 1.929045026190579,
+    "stdev": 0.4428076721153102,
+    "unit": "ms"
+  },
+  "compile_timing": {
+    "n": 20,
+    "samples": 20,
+    "p50": 0.8875500643625855,
+    "p95": 1.6545001417398453,
+    "min": 0.4952000454068184,
+    "max": 1.8456000834703445,
+    "mean": 1.041760016232729,
+    "stdev": 0.36640971295735075,
+    "unit": "ms"
+  },
+  "memory": {
+    "tracemalloc_peak_mb": 0.19407367706298828,
+    "rss_before_mb": 0.0,
+    "rss_after_mb": 0.0,
+    "rss_delta_mb": 0.0
+  },
+  "meta": {
+    "generated_at": "2026-12-12T07:28:34",
+    "git_commit": "e525e2a04cc9c705fb90a3f3f7999347ca96d371",
+    "netlab_version": "3.20.1",
+    "python": "3.13.9",
+    "python_implementation": "CPython",
+    "dependencies": {
+      "numpy": "2.3.5",
+      "scipy": "1.16.3"
+    },
+    "cpu_count": 22,
+    "processor": "Intel64 Family 6 Model 170 Stepping 4, GenuineIntel",
+    "machine": "AMD64",
+    "platform": "Windows-11-10.0.26300-SP0",
+    "rss_supported": false,
+    "rss_note": "Windows 无 resource 模块，rss_* 为 0；请使用 tracemalloc_peak_mb"
+  }
+}

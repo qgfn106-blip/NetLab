@@ -33,6 +33,9 @@ def test_project_import_restores_fem_config_when_commit_fails(monkeypatch):
     monkeypatch.setattr("netlab.server_project._fem", fake_fem)
     monkeypatch.setattr("netlab.server_project._service", _FailingService())
     monkeypatch.setattr(
+        "netlab.server_project.precheck_project", lambda project, **kwargs: project
+    )
+    monkeypatch.setattr(
         "netlab.server_project.validate_project", lambda project, **kwargs: project
     )
 

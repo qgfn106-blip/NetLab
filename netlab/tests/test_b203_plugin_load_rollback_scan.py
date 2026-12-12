@@ -12,6 +12,7 @@ import pytest
 
 from netlab.core.model import plugins as P
 from netlab.core.model import engine_registry as ER
+from netlab.plugins.security import PluginSecurityPolicy
 
 _GOOD = '''from netlab.plugin_api.v1 import EngineSpec
 def register(ctx):
@@ -48,7 +49,11 @@ def mode():
 
 
 def _manager(root: Path) -> P.PluginManager:
-    return P.PluginManager(root=root, data_root=root / "data")
+    return P.PluginManager(
+        root=root,
+        data_root=root / "data",
+        security_policy=PluginSecurityPolicy(allow_unverified=True),
+    )
 
 
 def test_1_partial_engine_failure_zero_residue(tmp_path, mode):

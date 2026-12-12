@@ -19,27 +19,38 @@ from ..core.common.limits import ConflictError, ValidationError
 from ..core.model import blocklib, extensions
 from ..core.model.project import (
     compute_checksum,
+    precheck_project,
     project_current_network,
     validate_project,
 )
 from ..core.model.workspace import load_settings
 from ..server_fem import FemConfigUpdateRequest
+from ..interfaces.service_scope import ScopedFem, ScopedService
 
 router = APIRouter(tags=["project"])
 _LOGGER = logging.getLogger(__name__)
 _FEM_CONFIG_FIELDS = tuple(FemConfigUpdateRequest.model_fields)
 
-_service: Any = None
-_fem: Any = None
+_service: Any = ScopedService()
+_fem: Any = ScopedFem()
 _last_project: dict[str, Any] | None = None
 _last_project_library: str | None = None
 
 
 def init(*, service: Any, fem: Any) -> None:
-    """绑定当前服务实例；只在 ``netlab.server`` 启动时调用一次。"""
-    global _service, _fem
-    _service = service
-    _fem = fem
+    """把当前应用的服务/FEM 绑定为解析器默认值（每应用调用一次，不覆盖模块单例）。"""
+    _service.bind_default(service)
+    _fem.bind_default(fem)
+
+
+def _resolved_fem() -> Any:
+    """解析当前应用 FEM；未绑定容器且无默认值时返回 None。"""
+    if isinstance(_fem, ScopedFem):
+        try:
+            return _fem.resolve()
+        except RuntimeError:
+            return None
+    return _fem
 
 
 class ProjectExportRequest(BaseModel):
@@ -103,7 +114,7 @@ def _project_payload(request: ProjectExportRequest | None = None) -> dict[str, A
     blocklib.ensure_blocks(library, block_payloads)
     project = _service.build_project(
         name=request.name,
-        fem=_fem,
+        fem=_resolved_fem(),
         ui=request.ui,
         extensions=extension_items,
         plugins=request.plugins,
@@ -119,9 +130,10 @@ def _project_payload(request: ProjectExportRequest | None = None) -> dict[str, A
 
 def _snapshot_fem_config() -> dict[str, Any] | None:
     """取 FEM 可回填的配置快照；FEM 不在事务内，失败时要手动恢复。"""
-    if _fem is None:
+    fem = _resolved_fem()
+    if fem is None:
         return None
-    state = _fem.snapshot(include_mesh=False)
+    state = fem.snapshot(include_mesh=False)
     if not isinstance(state, dict):
         return None
     config = state.get("config")
@@ -131,9 +143,10 @@ def _snapshot_fem_config() -> dict[str, Any] | None:
 
 
 def _restore_fem_config(snapshot: dict[str, Any] | None) -> None:
-    if not snapshot or _fem is None:
+    fem = _resolved_fem()
+    if not snapshot or fem is None:
         return
-    _fem.apply_config(dict(snapshot))
+    fem.apply_config(dict(snapshot))
 
 
 def apply_project(
@@ -153,17 +166,22 @@ def apply_project(
         )
     library = library or str(_library_path())
     registry = engine_registry if engine_registry is not None else _engine_registry()
-    # parse → activate → validate → commit：扩展激活与后续校验/装载共享同一事务，
-    # 任一阶段失败都会恢复扩展注册表，避免失败导入留下全局注册副作用。
+    # parse → validate → activate → commit：先完成工程校验，只有校验通过的工程
+    # 才会触发扩展副作用；激活与后续装载共享同一事务，任一阶段失败都会恢复
+    # 扩展注册表，避免失败导入留下全局注册副作用。
     stage = "parse"
     fem_before: dict[str, Any] | None = None
     with extensions.registry_transaction():
         try:
-            stage = "activate"
-            if extension_items:
-                extensions.activate_project_extensions(extension_items)
             stage = "validate"
             degraded = None
+            # 先做不触发扩展的轻量校验（大小/迁移/checksum），再激活扩展并完整校验。
+            # 这样校验和损坏的工程不会执行扩展代码，而合法扩展节点也能通过校验。
+            precheck_project(project, require_checksum=True)
+            if extension_items:
+                stage = "activate"
+                extensions.activate_project_extensions(extension_items)
+                stage = "validate"
             try:
                 project = validate_project(
                     project, library=library, engine_registry=registry
@@ -188,7 +206,9 @@ def apply_project(
             fem_payload = project.get("fem") or {}
             if fem_payload:
                 fem_before = _snapshot_fem_config()
-                _fem.apply_config(fem_payload)
+                fem = _resolved_fem()
+                if fem is not None:
+                    fem.apply_config(fem_payload)
             stage = "commit"
             _service.load_project(
                 project, library=library, allow_degraded=bool(degraded)
@@ -201,13 +221,14 @@ def apply_project(
                 len(extension_items),
                 bool(degraded),
             )
+            fem = _resolved_fem()
             return {
                 "scene": _service.scene.runtime_state(),
                 "sim": _service.info(),
                 "networks": _service.list_networks(),
                 "current": _service.current_id,
                 "degraded": _service.degraded,
-                "fem": _fem.snapshot(include_mesh=False),
+                "fem": fem.snapshot(include_mesh=False) if fem is not None else None,
                 "ui": project.get("ui") or {},
                 "blocks": project.get("blocks") or [],
                 "extensions": project.get("extensions") or [],

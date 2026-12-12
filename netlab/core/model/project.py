@@ -38,6 +38,9 @@ PROJECT_FORMAT = "netlab-project"
 PROJECT_VERSION = 8
 APP_VERSION = "2.1.0"
 MAX_PROJECT_BYTES = 8_000_000
+# 磁盘文件（压缩容器或旧纯文本）读取上限：为魔数/压缩开销留余量，
+# 防止解压前的 read_bytes 阶段被超大文件拖垮内存（R04-24）。
+MAX_PROJECT_FILE_BYTES = MAX_PROJECT_BYTES + 1_000_000
 PROJECT_SUFFIX = ".netlab"
 # 压缩容器魔数头：``1f 4e 4c 41 42 01``。写盘 = 魔数 + zlib.compress(json bytes)；
 # 读盘先探魔数 → 解压 → utf-8 → json.loads；无魔数按纯文本 JSON 解析（兼容全部存量）。
@@ -84,6 +87,37 @@ def verify_checksum(payload: dict[str, Any]) -> bool:
     if not isinstance(checksum, str):
         return False
     return checksum in (compute_checksum(payload), _legacy_checksum(payload))
+
+
+def _assert_project_checksum_present(payload: dict[str, Any]) -> None:
+    """现代工程（format=netlab-project）必须携带 checksum（R04-08）。
+
+    缺失 checksum 视为不可信：旧版 ``verify_checksum`` 对“无 checksum”直接放行，
+    攻击者可删除该字段绕过校验。旧场景 JSON 无 format 字段，走显式 legacy 迁移
+    入口，不受此限制。
+    """
+    if str(payload.get("format") or "") == PROJECT_FORMAT and not payload.get(
+        "checksum"
+    ):
+        raise ValidationError(
+            "工程文件缺少校验和（checksum），可能已被篡改或损坏，拒绝载入"
+        )
+
+
+def _read_project_bytes(target: Path) -> bytes:
+    """有界读取工程文件字节，防止超大文件在解压前耗尽内存（R04-24）。"""
+    try:
+        size = target.stat().st_size
+    except OSError as exc:
+        raise ValidationError(f"无法读取工程文件：{target}：{exc}") from exc
+    if size > MAX_PROJECT_FILE_BYTES:
+        raise LimitError(
+            f"工程文件过大：{size} 字节（上限 {MAX_PROJECT_FILE_BYTES} 字节）"
+        )
+    try:
+        return target.read_bytes()
+    except OSError as exc:
+        raise ValidationError(f"无法读取工程文件：{target}：{exc}") from exc
 
 
 def _network_id() -> str:
@@ -798,6 +832,34 @@ def _scene_port_map(project: dict[str, Any]) -> dict[str, dict[str, list[str]]]:
     }
 
 
+def precheck_project(
+    payload: dict[str, Any], *, require_checksum: bool = False
+) -> dict[str, Any]:
+    """轻量校验工程的大小、格式迁移、checksum 与 blocks 外层结构。
+
+    不解析场景/库、不执行扩展代码，因此可在激活扩展之前安全调用（R04-08/R04-09）。
+    返回迁移后的副本；`require_checksum=True` 时现代工程缺少 checksum 一律拒绝
+    （导入/打开等不可信入口使用；内部已迁移对象可省略）。
+    """
+    if not isinstance(payload, dict):
+        raise ValidationError("工程文件必须是 JSON 对象")
+    if len(json.dumps(payload, ensure_ascii=False)) > MAX_PROJECT_BYTES:
+        raise LimitError(f"工程文件不能超过 {MAX_PROJECT_BYTES // 1_000_000} MB")
+    if require_checksum:
+        _assert_project_checksum_present(payload)
+    project = migrate_project(payload)
+    if not verify_checksum(project):
+        # 旧版本（v1 / 场景 JSON）的校验和是对迁移前内容算的：迁移后重算，
+        # 只要能证明原件未被篡改，就接受并在内存里自洽，不静默丢校验。
+        if verify_checksum(payload):
+            project["checksum"] = compute_checksum(project)
+        else:
+            raise ValidationError("工程文件校验和不匹配，可能已损坏或被修改")
+    if not isinstance(project.get("blocks") or [], list):
+        raise ValidationError("工程的 blocks 必须是数组")
+    return project
+
+
 def validate_project(
     payload: dict[str, Any],
     library: str | None = None,
@@ -810,19 +872,8 @@ def validate_project(
     v3 工程里的 ``blocks`` 是引用（id+version）；给了 ``library`` 才会去库里解析，
     缺失/损坏时直接拒绝并列出清单（D6/D7 的「失败即停」，不做静默替换）。
     """
-    if len(json.dumps(payload, ensure_ascii=False)) > MAX_PROJECT_BYTES:
-        raise LimitError(f"工程文件不能超过 {MAX_PROJECT_BYTES // 1_000_000} MB")
-    project = migrate_project(payload)
-    if not verify_checksum(project):
-        # 旧版本（v1 / 场景 JSON）的校验和是对迁移前内容算的：迁移后重算，
-        # 只要能证明原件未被篡改，就接受并在内存里自洽，不静默丢校验。
-        if verify_checksum(payload):
-            project["checksum"] = compute_checksum(project)
-        else:
-            raise ValidationError("工程文件校验和不匹配，可能已损坏或被修改")
+    project = precheck_project(payload)
     raw_blocks = project.get("blocks") or []
-    if not isinstance(raw_blocks, list):
-        raise ValidationError("工程的 blocks 必须是数组")
     if any(_is_block_ref(item) for item in raw_blocks):
         from . import blocklib
 
@@ -1044,13 +1095,20 @@ def atomic_write(
 ) -> Path:
     """原子写入文件，并把旧文件备份为 ``<name>.bak``。
 
-    * ``dict``（工程）→ 写**压缩容器**（魔数 + zlib），MAX 按未压缩 body 判定；
+    * ``dict``（工程）→ 先盖上 checksum 再写**压缩容器**（魔数 + zlib），MAX 按未压缩 body 判定；
     * ``str`` / ``bytes``（设置、模块库 .block、CSV 导出等通用文件）→ 原样写入。
+
+    统一路径边界与异常处理（R04-24）：目标先过 ``ensure_allowed_path`` 并 resolve；
+    同目录 mkstemp → fsync → 备份 → os.replace；任何异常都清理临时文件，不留下
+    半截目标；备份前若发现预置的 ``.bak`` 是指向外部的符号链接，先删除该链接。
     """
     target = ensure_allowed_path(path, purpose="写入路径").expanduser().resolve()
-    target.parent.mkdir(parents=True, exist_ok=True)
     if isinstance(payload, dict):
-        body = project_to_text(payload).encode("utf-8")
+        body_payload = dict(payload)
+        if str(body_payload.get("format") or "") == PROJECT_FORMAT:
+            # 写盘前重算并盖上 checksum，杜绝“无校验和工程”落盘（R04-08）。
+            body_payload["checksum"] = compute_checksum(body_payload)
+        body = project_to_text(body_payload).encode("utf-8")
         if len(body) > MAX_PROJECT_BYTES:
             raise LimitError(f"工程文件不能超过 {MAX_PROJECT_BYTES // 1_000_000} MB")
         data = PROJECT_MAGIC + zlib.compress(body, 9)
@@ -1060,9 +1118,13 @@ def atomic_write(
         data = bytes(payload)
     if not isinstance(payload, dict) and len(data) > MAX_PROJECT_BYTES:
         raise LimitError(f"工程文件不能超过 {MAX_PROJECT_BYTES // 1_000_000} MB")
-    fd, temp_name = tempfile.mkstemp(
-        prefix=f".{target.name}.", suffix=".tmp", dir=str(target.parent)
-    )
+    try:
+        target.parent.mkdir(parents=True, exist_ok=True)
+        fd, temp_name = tempfile.mkstemp(
+            prefix=f".{target.name}.", suffix=".tmp", dir=str(target.parent)
+        )
+    except OSError as exc:
+        raise ValidationError(f"无法写入工程文件：{target}：{exc}") from exc
     temp_path = Path(temp_name)
     try:
         with os.fdopen(fd, "wb") as handle:
@@ -1071,12 +1133,22 @@ def atomic_write(
             os.fsync(handle.fileno())
         if target.exists():
             backup = target.with_suffix(target.suffix + ".bak")
+            # 预置的 .bak 若是指向白名单外的符号链接，copy2 会顺着写出，
+            # 先删掉链接本身，避免越过路径边界。
+            if backup.is_symlink():
+                backup.unlink()
             shutil.copy2(target, backup)
         os.replace(temp_path, target)
-    except Exception:
+    except OSError as exc:
         try:
             temp_path.unlink(missing_ok=True)
-        except Exception:
+        except OSError:
+            pass
+        raise ValidationError(f"无法写入工程文件：{target}：{exc}") from exc
+    except BaseException:
+        try:
+            temp_path.unlink(missing_ok=True)
+        except OSError:
             pass
         raise
     return target
@@ -1091,7 +1163,8 @@ def load_project(
     target = ensure_allowed_path(path, purpose="工程路径").expanduser().resolve()
     if not target.is_file():
         raise ValidationError(f"工程文件不存在：{target}")
-    payload = decode_project_bytes(target.read_bytes())
+    payload = decode_project_bytes(_read_project_bytes(target))
+    _assert_project_checksum_present(payload)
     return validate_project(payload, library=library, engine_registry=engine_registry)
 
 
@@ -1104,7 +1177,8 @@ def load_project_raw(path: str | os.PathLike[str]) -> dict[str, Any]:
     target = ensure_allowed_path(path, purpose="工程路径").expanduser().resolve()
     if not target.is_file():
         raise ValidationError(f"工程文件不存在：{target}")
-    payload = decode_project_bytes(target.read_bytes())
+    payload = decode_project_bytes(_read_project_bytes(target))
+    _assert_project_checksum_present(payload)
     project = migrate_project(payload)
     if not verify_checksum(project):
         # 旧版本（v1 / 场景 JSON）的校验和是对迁移前内容算的：迁移后重算，

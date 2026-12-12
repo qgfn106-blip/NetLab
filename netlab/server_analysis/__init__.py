@@ -8,10 +8,11 @@ from pydantic import BaseModel, ConfigDict, Field
 
 from ..core.common.limits import ValidationError
 from ..core.compute import analysis
+from ..interfaces.service_scope import ScopedService, ScopedWorkspace
 
 router = APIRouter(tags=["analysis"])
-_service: Any = None
-_current_workspace: Callable[[], Path | None] = lambda: None
+_service: Any = ScopedService()
+_current_workspace: Any = ScopedWorkspace()
 
 
 class AnalysisExportRequest(BaseModel):
@@ -348,10 +349,12 @@ def analysis_export(request: AnalysisExportRequest) -> dict[str, Any]:
 def build_router(
     *, service: Any, current_workspace: Callable[[], Path | None]
 ) -> APIRouter:
-    global _service, _current_workspace
-    _service = service
-    _current_workspace = current_workspace
+    """绑定默认解析器并返回独立路由副本，避免多应用互相覆盖模块级服务。"""
+    _service.bind_default(service)
+    _current_workspace.bind_default(current_workspace)
     from .workbench import router as workbench_router
 
-    router.include_router(workbench_router)
-    return router
+    scoped = APIRouter(tags=["analysis"])
+    scoped.include_router(router)
+    scoped.include_router(workbench_router)
+    return scoped

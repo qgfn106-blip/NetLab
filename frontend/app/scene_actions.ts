@@ -6,6 +6,7 @@ import { trimNumber } from './fields.js';
 import { modeLabel } from './model.js';
 import { fmt } from '../app.utils.js';
 import { markProjectDirty, updateProjectPanel, saveProject, openProject, recoverAutosave, AUTOSAVE_ENABLED_KEY, setProjectFileInput, importProjectText } from './project.js';
+import { readProjectFile } from './project_file.js';
 import { toast, desktopBridge, callBridge } from './desktop.js';
 import { requestDraw } from './canvas_render.js';
 import { normaliseAngleSet } from './grid_prefs.js';
@@ -285,7 +286,9 @@ export function initSceneActions(d: ScenePanelDeps): void { deps = d; }
         toast('工程文件超过 8 MB，已拒绝', 'error', 6000);
         return;
       }
-      void file.text().then((text: string) => importProjectText(text, ''));
+      void readProjectFile(file)
+        .then((text: string) => importProjectText(text, ''))
+        .catch((error: unknown) => toast(`工程读取失败：${(error as Error).message}`, 'error', 6000));
     });
     projectSection.appendChild(fileInput);
     projectSection.appendChild(div('help', '工程只保存拓扑、参数、模块定义与界面偏好，不保存运行状态与录制帧。浏览器模式通过下载/上传文件保存。'));

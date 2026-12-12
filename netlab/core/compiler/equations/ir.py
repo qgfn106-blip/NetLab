@@ -202,11 +202,12 @@ class EquationProgram:
 
 @dataclass(frozen=True)
 class EquationContext:
-    """编译期上下文：时间、步长与历史状态。"""
+    """编译期上下文：时间、步长、积分方法与历史状态。"""
 
     time: float = 0.0
     dt: float | None = None
     state: tuple[tuple[str, float], ...] = ()
+    integration: str | None = None
 
     def __post_init__(self) -> None:
         object.__setattr__(self, "time", float(self.time))
@@ -217,13 +218,21 @@ class EquationContext:
             "state",
             tuple((str(key), float(value)) for key, value in self.state),
         )
+        if self.integration is not None:
+            normalized = str(self.integration).strip().lower() or None
+            object.__setattr__(self, "integration", normalized)
 
     def state_dict(self) -> dict[str, float]:
         return dict(self.state)
 
     def fingerprint(self) -> str:
         return stable_fingerprint(
-            {"time": self.time, "dt": self.dt, "state": list(self.state)}
+            {
+                "time": self.time,
+                "dt": self.dt,
+                "state": list(self.state),
+                "integration": self.integration,
+            }
         )
 
 

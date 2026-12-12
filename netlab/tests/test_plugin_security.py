@@ -6,12 +6,12 @@ import json
 from pathlib import Path
 from types import SimpleNamespace
 
-import pytest
-
 from netlab.plugins.manager import PluginManager
 from netlab.plugins.security import (
     PluginSecurityPolicy,
+    PluginTrustRecord,
     PluginTrustStore,
+    _manifest_digest,
     security_capabilities,
 )
 
@@ -22,6 +22,7 @@ def _manifest(plugin_id: str = "com.example.guard", *, trust: str = "unverified"
         version="1.0.0",
         permissions=list(permissions or ["recorder", "analysis"]),
         capabilities=["compute"],
+        dependencies={},
         trust=trust,
     )
 
@@ -94,14 +95,68 @@ def test_trusted_plugin_requires_persistent_grant(tmp_path: Path) -> None:
     store = PluginTrustStore(tmp_path / "trust.json")
     policy = PluginSecurityPolicy(allow_unverified=False, trust_store=store)
     manifest = _manifest(trust="trusted")
-    denied = policy.evaluate(manifest, tmp_path / "com.example.guard")
+    plugin_dir = tmp_path / "com.example.guard"
+    plugin_dir.mkdir()
+    (plugin_dir / "plugin.py").write_text("VALUE = 1\n", encoding="utf-8")
+    denied = policy.evaluate(manifest, plugin_dir)
     assert denied.allowed is False
-    store.grant(manifest, granted_by="pytest")
-    allowed = policy.evaluate(manifest, tmp_path / "com.example.guard")
+    store.grant(manifest, plugin_root=plugin_dir, granted_by="pytest")
+    allowed = policy.evaluate(manifest, plugin_dir)
     assert allowed.allowed is True
     assert allowed.trust == "trusted"
     reloaded = PluginTrustStore(tmp_path / "trust.json")
-    assert reloaded.is_granted(manifest)
+    assert reloaded.is_granted(manifest, plugin_dir)
+
+
+def test_tampered_plugin_code_invalidates_grant(tmp_path: Path) -> None:
+    store = PluginTrustStore(tmp_path / "trust.json")
+    policy = PluginSecurityPolicy(allow_unverified=False, trust_store=store)
+    manifest = _manifest(trust="trusted")
+    plugin_dir = tmp_path / "com.example.guard"
+    plugin_dir.mkdir()
+    code = plugin_dir / "plugin.py"
+    code.write_text("VALUE = 1\n", encoding="utf-8")
+    store.grant(manifest, plugin_root=plugin_dir, granted_by="pytest")
+    assert policy.evaluate(manifest, plugin_dir).allowed is True
+    code.write_text("VALUE = 2\n", encoding="utf-8")
+    assert store.is_granted(manifest, plugin_dir) is False
+    denied = policy.evaluate(manifest, plugin_dir)
+    assert denied.allowed is False
+    assert "授权" in "".join(denied.reasons)
+
+
+def test_dependency_change_invalidates_grant(tmp_path: Path) -> None:
+    store = PluginTrustStore(tmp_path / "trust.json")
+    manifest = _manifest(trust="trusted")
+    plugin_dir = tmp_path / "com.example.guard"
+    plugin_dir.mkdir()
+    (plugin_dir / "plugin.py").write_text("VALUE = 1\n", encoding="utf-8")
+    store.grant(manifest, plugin_root=plugin_dir, granted_by="pytest")
+    changed = _manifest(trust="trusted")
+    changed.dependencies = {"netlab.extra": ">=1.0"}
+    assert store.is_granted(changed, plugin_dir) is False
+
+
+def test_legacy_manifest_only_grant_is_migrated(tmp_path: Path) -> None:
+    manifest = _manifest(trust="trusted")
+    plugin_dir = tmp_path / "com.example.guard"
+    plugin_dir.mkdir()
+    (plugin_dir / "plugin.py").write_text("VALUE = 1\n", encoding="utf-8")
+    legacy = PluginTrustStore(tmp_path / "legacy.json")
+    legacy._records[manifest.id] = PluginTrustRecord(
+        plugin_id=manifest.id,
+        version=manifest.version,
+        digest=_manifest_digest(manifest),
+        granted_by="pytest",
+        granted_at="2020-01-01T00:00:00+00:00",
+        permissions=tuple(manifest.permissions),
+        digest_version="manifest-1",
+    )
+    assert legacy.is_granted(manifest, plugin_dir) is True
+    record = legacy.get(manifest.id)
+    assert record is not None
+    assert record.digest_version == "plugin-content-1"
+    assert record.digest != _manifest_digest(manifest)
 
 
 def test_unverified_plugin_rejected_by_production_policy(tmp_path: Path) -> None:
@@ -109,6 +164,11 @@ def test_unverified_plugin_rejected_by_production_policy(tmp_path: Path) -> None
     decision = policy.evaluate(_manifest(), tmp_path / "com.example.guard")
     assert decision.allowed is False
     assert "未声明 trust" in "".join(decision.reasons)
+
+
+def test_policy_defaults_to_denying_unverified(tmp_path: Path) -> None:
+    decision = PluginSecurityPolicy().evaluate(_manifest(), tmp_path / "com.example.guard")
+    assert decision.allowed is False
 
 
 def test_manager_blocks_isolated_plugin_scan(tmp_path: Path) -> None:
@@ -127,7 +187,9 @@ def test_runtime_guard_blocks_unauthorized_operations(tmp_path: Path) -> None:
     data.mkdir(parents=True)
     _write_plugin(root, "com.example.guard")
     (root / "outside.txt").write_text("secret", encoding="utf-8")
-    manager = PluginManager(root=root, data_root=data)
+    manager = PluginManager(
+        root=root, data_root=data, security_policy=PluginSecurityPolicy(allow_unverified=True)
+    )
     manager.scan(load=True)
     record = manager._records["com.example.guard"]
     assert record.status == "loaded", record.error
@@ -146,7 +208,9 @@ def test_data_dir_write_is_allowed(tmp_path: Path) -> None:
     root = tmp_path / "plugins"
     data = tmp_path / "data"
     _write_plugin(root, "com.example.guard")
-    manager = PluginManager(root=root, data_root=data)
+    manager = PluginManager(
+        root=root, data_root=data, security_policy=PluginSecurityPolicy(allow_unverified=True)
+    )
     manager.scan(load=True)
     assert (data / "com.example.guard" / "guard.json").is_file()
     manager.unload_all()

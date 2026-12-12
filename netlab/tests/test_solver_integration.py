@@ -74,6 +74,20 @@ def test_integration_methods_include_gear2():
     assert scene.runtime_state()["integration"] == "gear2"
 
 
+def test_reset_restores_startup_step_semantics():
+    """R04-02 回归：reset 后的首步必须与全新求解器一致。"""
+    dt = 1.0e-4
+    scene = _rc_discharge()
+    _run(scene, 1, dt, "trapezoidal")
+    scene.reset()
+    scene.ensure_engine().step(dt)
+    after_reset = _node_voltage(scene, "n1")
+
+    fresh = _rc_discharge()
+    _run(fresh, 1, dt, "trapezoidal")
+    assert after_reset == pytest.approx(_node_voltage(fresh, "n1"), abs=1.0e-12)
+
+
 def test_gear2_more_accurate_than_backward_euler():
     dt = 1.0e-4
     steps = 10

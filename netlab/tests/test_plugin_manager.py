@@ -10,6 +10,7 @@ import pytest
 from netlab.core.compute.computes import COMPUTE_SPECS
 from netlab.core.model.engine_registry import ENGINE_SPECS, EngineRegistry
 from netlab.core.model.plugins import PluginManager, version_satisfies
+from netlab.plugins.security import PluginSecurityPolicy
 from netlab.plugin_api.v1 import PluginContext
 
 
@@ -51,7 +52,7 @@ def test_plugin_context_data_path_stays_inside_data_dir(tmp_path: Path) -> None:
 
 def test_plugin_scan_loads_and_disable_unloads(tmp_path: Path) -> None:
     _write_plugin(tmp_path)
-    manager = PluginManager(root=tmp_path, data_root=tmp_path / "data")
+    manager = PluginManager(root=tmp_path, data_root=tmp_path / "data", security_policy=PluginSecurityPolicy(allow_unverified=True))
     records = manager.scan(load=True)
     assert len(records) == 1
     assert records[0]["status"] == "loaded", records[0]
@@ -70,7 +71,7 @@ def test_plugin_rejects_invalid_manifest(tmp_path: Path) -> None:
     directory = tmp_path / "bad"
     directory.mkdir()
     (directory / "plugin.json").write_text("{", encoding="utf-8")
-    manager = PluginManager(root=tmp_path, data_root=tmp_path / "data")
+    manager = PluginManager(root=tmp_path, data_root=tmp_path / "data", security_policy=PluginSecurityPolicy(allow_unverified=True))
     records = manager.scan(load=True)
     assert records and records[0]["status"] == "error"
 
@@ -89,7 +90,7 @@ def test_plugin_manifest_permission_gate_rejects_ungranted(tmp_path: Path) -> No
     payload = json.loads(manifest_path.read_text(encoding="utf-8"))
     payload["permissions"] = ["network:outbound"]
     manifest_path.write_text(json.dumps(payload), encoding="utf-8")
-    manager = PluginManager(root=tmp_path, data_root=tmp_path / "data")
+    manager = PluginManager(root=tmp_path, data_root=tmp_path / "data", security_policy=PluginSecurityPolicy(allow_unverified=True))
     records = manager.scan(load=True)
     assert records and records[0]["status"] == "error"
     assert "插件权限声明被拒绝" in records[0]["error"]
@@ -125,7 +126,10 @@ def test_plugin_manager_uses_injected_engine_registry(tmp_path: Path) -> None:
     _write_engine_plugin(tmp_path)
     registry = EngineRegistry()
     manager = PluginManager(
-        root=tmp_path, data_root=tmp_path / "data", engine_registry=registry
+        root=tmp_path,
+        data_root=tmp_path / "data",
+        engine_registry=registry,
+        security_policy=PluginSecurityPolicy(allow_unverified=True),
     )
     records = manager.scan(load=True)
     assert records and records[0]["status"] == "loaded", records
@@ -144,7 +148,7 @@ def test_plugin_context_enforces_manifest_capabilities(tmp_path: Path) -> None:
         "    ctx.register_visual(None)\n",
         encoding="utf-8",
     )
-    manager = PluginManager(root=tmp_path, data_root=tmp_path / "data")
+    manager = PluginManager(root=tmp_path, data_root=tmp_path / "data", security_policy=PluginSecurityPolicy(allow_unverified=True))
     records = manager.scan(load=True)
     assert len(records) == 1
     assert records[0]["status"] == "error"

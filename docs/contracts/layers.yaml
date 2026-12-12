@@ -76,8 +76,16 @@ forbidden_edges:
 # 未列出的模块级可变全局一律失败；新增条目需在本文件登记。
 mutable_globals_whitelist:
   - module: netlab.server
-    names: [_DESKTOP_BOOTSTRAP_LOCK]
-    reason: 桌面会话 bootstrap 一次性交换的串行锁
+    names: [_DESKTOP_BOOTSTRAP_LOCK, _CONTAINER]
+    reason: 桌面会话 bootstrap 串行锁与兼容层进程默认 AppContainer（待 server.py 去模块级 SERVICE 化）
+    remove_by: "2026-12-31"
+  - module: netlab.desktop.path_trust
+    names: [_LOCK]
+    reason: 桌面最近路径信任文件的进程级读写锁，保护 JSON 原子更新
+    remove_by: "2027-01-31"
+  - module: netlab.server_analysis.workbench
+    names: [_sessions]
+    reason: 分析工作台会话存储的模块级单例，待迁移到 AppState 注入
     remove_by: "2026-12-31"
   - module: netlab.plotkit_bridge
     names: [_LOCK, _STATE, _ACTIVE, _FORCED, _REGISTERED, _LAST_ERROR]

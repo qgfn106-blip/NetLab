@@ -45,3 +45,10 @@ def _clean_plotkit_bridge_state():
     bridge._FORCED["keys"] = None
     bridge._FORCED["theme"] = None
     yield
+
+
+def pytest_configure(config):
+    """注册性能测试用的串行/资源标记（R04-14），避免 strict-markers 报错。"""
+    config.addinivalue_line("markers", "serial: 需串行执行，墙钟阈值对并发负载敏感")
+    config.addinivalue_line("markers", "resource_intensive: 资源密集型，避免与其它负载并发")
+    config.addinivalue_line("markers", "xdist_group(name): 在 pytest-xdist 下固定到指定 worker 组")

@@ -95,7 +95,7 @@ Archify 工作流：`archify finalize <type> <candidate.json> <output.html>` 生
 
 - 信号流：`y_e = g_e(u_s, u_t; θ_e)`，节点 `u_v = f_v({y_e}_{e→v}; θ_v)`。
 - 电路：`A(x)x = b(x)`，`A = Σ_e stamp_e(x)`；Newton 求解 `J Δx = -F(x)`，`J = ∂F/∂x`。
-- 瞬态积分：后向欧拉 `x_{n+1}=x_n+Δt f(x_{n+1})`；梯形 `x_{n+1}=x_n+Δt/2[f(x_n)+f(x_{n+1})]`；Gear2/BDF2 使用二阶历史。
+- 瞬态积分：后向欧拉 `x_{n+1}=x_n+Δt f(x_{n+1})`；梯形 `x_{n+1}=x_n+Δt/2[f(x_n)+f(x_{n+1})]`；Gear2/BDF2 使用二阶历史。Equation provider/backend 的共享伴随模型实现在 `core/compute/integration.py`，未显式指定时默认 trapezoidal；科学对拍测试会显式传 `backward_euler` 以保持既有参考语义。
 
 ### 6.3 频响与描述符
 

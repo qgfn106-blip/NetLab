@@ -25,6 +25,10 @@ ENGINE_OWNERS: dict[str, str] = {}
 # 并由 `test_builtin_modes_matches_scene_types` 锁死二者不漂移。
 BUILTIN_MODES: tuple[str, ...] = ("signal", "circuit", "vector")
 
+# 生产 Scene 需要 AC 扫描、工作点与完整 Engine 能力；Equation 后端当前只覆盖
+# 瞬态/直流求解，因此内建模式显式保留 Engine。显式 Runtime 仍可选择 Equation。
+BUILTIN_BACKEND_PREFERENCE = "engine"
+
 
 def is_builtin_mode(mode: str) -> bool:
     return mode in BUILTIN_MODES
@@ -272,7 +276,7 @@ def assemble_engine(
             initial_state=scene_initial_state(scene),
             block_instances=block_instances,
             solver_options=getattr(scene, "solver_options", None),
-            backend_preference="engine",
+            backend_preference=BUILTIN_BACKEND_PREFERENCE,
         )
         return EngineAssembly(mode=mode, model=model, compiled=compiled, runtime=runtime)
     specs = registry.specs if registry is not None else ENGINE_SPECS

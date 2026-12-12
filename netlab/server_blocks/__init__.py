@@ -23,20 +23,21 @@ from ..core.model.blocks import (
     instantiate_block,
 )
 from ..core.model.workspace import load_settings, scan_block_references
+from ..interfaces.service_scope import ScopedService, ScopedWorkspace
 
 
 router = APIRouter(tags=["blocks"])
+_service: Any = ScopedService()
+_current_workspace: Any = ScopedWorkspace()
 
 
 def build_router(*, service: Any, current_workspace: Any) -> APIRouter:
-    global _service, _current_workspace
-    _service = service
-    _current_workspace = current_workspace
-    return router
-
-
-_service: Any = None
-_current_workspace: Any = None
+    """绑定默认解析器并返回独立路由副本，避免多应用互相覆盖模块级服务。"""
+    _service.bind_default(service)
+    _current_workspace.bind_default(current_workspace)
+    scoped = APIRouter(tags=["blocks"])
+    scoped.include_router(router)
+    return scoped
 
 
 class BlockImportRequest(BaseModel):

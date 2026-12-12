@@ -338,7 +338,7 @@ def main(argv: list[str] | None = None) -> int:
         window = webview.create_window(
             "Netlab · 拓扑网络仿真台",
             url,
-            js_api=bridge,
+            js_api=bridge.js_api(),
             width=int(saved.get("width") or args.width),
             height=int(saved.get("height") or args.height),
             x=int(saved["x"]) if isinstance(saved.get("x"), (int, float)) else None,

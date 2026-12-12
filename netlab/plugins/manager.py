@@ -21,6 +21,7 @@ from types import ModuleType
 from typing import Any
 
 from .. import __version__ as HOST_VERSION
+from ..plugin_api._version import parse_plugin_api
 from ..plugin_api.v1 import (
     AnalysisSpec,
     ComputeSpec as V1ComputeSpec,
@@ -159,9 +160,12 @@ class PluginManifest:
             raise ValidationError("插件 id 必须是反向域名风格，例如 com.example.power")
         version = str(payload.get("version") or "").strip()
         _parse_semver(version)
+        from ..plugin_api._version import SUPPORTED_PLUGIN_API_MAJORS, is_supported_plugin_api
+
         api = str(payload.get("plugin_api") or "").strip()
-        if not (api.startswith("1.") or api.startswith("2.")):
-            raise ValidationError("plugin_api 主版本必须为 1 或 2")
+        if not is_supported_plugin_api(api):
+            supported = " 或 ".join(map(str, SUPPORTED_PLUGIN_API_MAJORS))
+            raise ValidationError(f"plugin_api 主版本必须为 {supported}")
         capabilities = payload.get("capabilities") or []
         if not isinstance(capabilities, list) or not capabilities:
             raise ValidationError("capabilities 必须是非空数组")
@@ -728,7 +732,8 @@ class PluginManager:
             )
             register_analysis(spec, plugin_id=plugin_id)
         elif capability in ("domain", "component", "port_type", "equation_provider", "solver"):
-            api_major = int(str(record.manifest.plugin_api).split(".", 1)[0] or "1")
+            parsed_api = parse_plugin_api(record.manifest.plugin_api)
+            api_major = parsed_api[0] if parsed_api else 1
             if api_major < 2:
                 raise ValidationError(f"能力 {capability} 需要 plugin_api 2.0")
             expected = {

@@ -1365,6 +1365,11 @@ class CircuitSolver:
         self.last_scaled = False
         self.last_row_scale = None
         self.last_col_scale = None
+        self.last_status = "idle"
+        self.last_dt = 0.0
+        self.last_failure = None
+        self._worst_residual_index = None
+        self._startup_pending = True
 
 
 def integration_methods() -> list[dict[str, str]]:

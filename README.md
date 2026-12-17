@@ -138,6 +138,7 @@ python -m netlab.desktop
 
 | 日期 | 更新内容 |
 |---|---|
+| 2026-12-17 | feat(solver): 完成求解器架构 Phase 3 统一求解链路 |
 | 2026-12-12 | test(packaging): 使用 PEP 517 构建 wheel |
 | 2026-12-12 | test(solver): 补充 D-5 影子报告 |
 | 2026-12-12 | docs: 更新 README 最近更新条目 |
@@ -157,7 +158,6 @@ python -m netlab.desktop
 | 2026-12-05 | feat: 合并分析工作台 rad/s 与图表外观改进 |
 | 2026-12-05 | docs: 刷新规划基线与当前能力说明 (#89) |
 | 2026-12-05 | docs: 刷新规划基线与当前能力说明 |
-| 2026-12-05 | feat: 完成四项收尾并补齐插件资源沙箱与运行态快照 UI (#87) |
 
 <!-- END LAST 20 UPDATES -->
 

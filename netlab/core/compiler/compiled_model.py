@@ -148,6 +148,13 @@ class CompiledModel:
         from ..runtime.runtime import Runtime
 
         if self.has_errors:
+            detail = "；".join(
+                str(getattr(item, "message", item)) for item in self.equation_errors
+            )
+            if detail:
+                raise ComputeError(
+                    f"CompiledModel 存在编译错误，拒绝创建 Runtime：{detail}"
+                )
             raise ValidationError("CompiledModel 存在编译错误，拒绝创建 Runtime")
         return Runtime(
             self,

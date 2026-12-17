@@ -16,6 +16,7 @@ import pytest
 from netlab.core.model import Model
 from netlab.core.model.templates import build_template
 from netlab.tests.validation_references import (
+    diode_rectifier_small_signal_transfer,
     equation_residual,
     nodal_ac,
     nodal_dc,
@@ -481,6 +482,60 @@ def test_engine_ac_sweep_rlc_matches_analytic() -> None:
         assert got == pytest.approx(want, rel=1.0e-9, abs=1.0e-12)
 
 
+def test_equation_ac_sweep_rc_matches_analytic() -> None:
+    payload = build_template("rc_step")
+    compiled = _compile_equation(payload)
+    runtime = compiled.create_runtime(backend_preference="equation")
+    runtime.initialize()
+    frequencies = [10.0, 50.0, 159.154943, 1000.0]
+    sweep = runtime.ac_sweep(frequencies=frequencies, input_source="V1", probes=["mid"])
+    assert set(sweep) == {"frequencies", "input", "probes", "operating_point"}
+    assert set(sweep["operating_point"]) == {"iterations", "node_voltages"}
+    assert "mid" in sweep["operating_point"]["node_voltages"]
+    response = sweep["probes"]["mid"]
+    for position, frequency in enumerate(frequencies):
+        got = complex(float(response["real"][position]), float(response["imag"][position]))
+        want = rc_lowpass_transfer(frequency, 1000.0, 1.0e-6)
+        assert got == pytest.approx(want, rel=1.0e-9, abs=1.0e-12)
+
+
+def test_equation_ac_sweep_rlc_matches_analytic() -> None:
+    payload = build_template("rlc_series")
+    compiled = _compile_equation(payload)
+    runtime = compiled.create_runtime(backend_preference="equation")
+    runtime.initialize()
+    frequencies = [10.0, 50.0, 159.154943, 1000.0, 5000.0]
+    sweep = runtime.ac_sweep(frequencies=frequencies, input_source="V1", probes=["out"])
+    response = sweep["probes"]["out"]
+    for position, frequency in enumerate(frequencies):
+        got = complex(float(response["real"][position]), float(response["imag"][position]))
+        want = rlc_series_transfer(frequency, 10.0, 0.01, 100.0e-6)
+        assert got == pytest.approx(want, rel=1.0e-9, abs=1.0e-12)
+
+
+def test_equation_operating_point_matches_dc_and_is_non_mutating() -> None:
+    payload = build_template("rc_step")
+    compiled = _compile_equation(payload)
+    runtime = compiled.create_runtime(backend_preference="equation")
+    runtime.initialize()
+    before = runtime.capture_checkpoint()
+    operating_point = runtime.operating_point()
+    assert set(operating_point) == {
+        "time",
+        "node_voltages",
+        "elements",
+        "iterations",
+        "matrix_size",
+        "residual",
+        "strategies",
+        "sparse",
+    }
+    assert operating_point["node_voltages"] == pytest.approx(
+        {"src": 5.0, "mid": 5.0, "gnd": 0.0}, rel=1.0e-9, abs=1.0e-12
+    )
+    assert runtime.capture_checkpoint() == before
+
+
 def test_ideal_opamp_inverting_dc() -> None:
     payload = build_template("opamp_inverting")
     for edge in payload["edges"]:
@@ -489,7 +544,7 @@ def test_ideal_opamp_inverting_dc() -> None:
             edge["params"]["offset"] = 0.2
             edge["params"]["amplitude"] = 0.0
     compiled = _compile(payload)
-    assert compiled.equation_status == "unsupported"
+    assert compiled.equation_status == "compiled"
 
     runtime = compiled.create_runtime(backend_preference="engine")
     runtime.initialize()
@@ -524,7 +579,7 @@ def test_ideal_opamp_non_inverting_dc() -> None:
         _edge("rl", "RL", "out", "gnd", "resistor", params={"R": 10_000.0}),
     ]
     compiled = _compile(_circuit_payload(nodes, edges))
-    assert compiled.equation_status == "unsupported"
+    assert compiled.equation_status == "compiled"
     runtime = compiled.create_runtime(backend_preference="engine")
     runtime.initialize()
     node_voltages = runtime.operating_point()["node_voltages"]
@@ -577,3 +632,25 @@ def test_engine_snapshot_saves_numpy_checkpoint(tmp_path) -> None:
     restored.initialize()
     restored.restore_from_file(snapshot_path)
     restored.step(1.0e-4)
+
+
+def test_equation_ac_sweep_diode_rectifier_matches_small_signal_reference() -> None:
+    """非线性二极管整流电路：AC 在工作点线性化，与独立小信号解析参考对拍。"""
+    payload = build_template("diode_rectifier")
+    for edge in payload["edges"]:
+        if edge["name"] == "V1":
+            edge["params"] = {"wave": "dc", "offset": 5.0}
+    compiled = _compile_equation(payload)
+    runtime = compiled.create_runtime(backend_preference="equation")
+    runtime.initialize()
+    frequencies = [1.0e-3, 10.0, 1000.0]
+    sweep = runtime.ac_sweep(frequencies=frequencies, input_source="V1", probes=["out"])
+    response = sweep["probes"]["out"]
+    for position, frequency in enumerate(frequencies):
+        got = complex(float(response["real"][position]), float(response["imag"][position]))
+        want = diode_rectifier_small_signal_transfer(frequency)
+        assert got == pytest.approx(want, rel=1.0e-4, abs=1.0e-6)
+    # 高频时输出电容将信号旁路到地，幅值应显著下降且相位滞后。
+    assert float(response["magnitude"][0]) > 0.99
+    assert float(response["magnitude"][-1]) < 0.5
+    assert float(response["phase_deg"][-1]) < -45.0

@@ -19,6 +19,12 @@ class BaseCompilerProvider:
         return None
 
     def build_variables(
-        self, mode: str, nodes: Sequence[Any], edges: Sequence[Any], *, order: Sequence[str] | None = None
+        self,
+        mode: str,
+        nodes: Sequence[Any],
+        edges: Sequence[Any],
+        *,
+        order: Sequence[str] | None = None,
+        blocks: Sequence[Any] | None = None,
     ) -> tuple[VariableSpec, ...]:
         return tuple()

@@ -9,6 +9,7 @@
 from __future__ import annotations
 
 from dataclasses import dataclass
+from types import SimpleNamespace
 from typing import Any, Protocol
 
 from ...compute.integration import (
@@ -17,12 +18,16 @@ from ...compute.integration import (
     normalize_integration,
 )
 from ...compute.waveform import waveform_value
+from ...domain.circuit_lowering import lower_circuit_model
 from ..compiled_model import CompiledModel
+from .contributors import ContributionContext, NodeCurrent, get_contributor
+from .expr import Const, VarRef, add as _add_expr
 from .ir import (
     Equation,
     EquationContext,
     EquationDiagnostic,
     EquationProgram,
+    ResidualEquation,
     Term,
     Variable,
 )
@@ -47,6 +52,21 @@ def _get(mapping: Any, key: str, default: Any = None) -> Any:
         return mapping.get(key, default)
     except AttributeError:
         return default
+
+
+def _contributor_edge(edge: Any) -> Any:
+    """把 Provider 的边描述桥接成 contributor 约定的 a/b 命名。"""
+    return SimpleNamespace(
+        id=edge.id,
+        kind=edge.kind,
+        params=edge.params,
+        a=edge.source,
+        b=edge.target,
+        control_a=getattr(edge, "control_a", None),
+        control_b=getattr(edge, "control_b", None),
+        vp=getattr(edge, "vp", None),
+        vn=getattr(edge, "vn", None),
+    )
 
 
 def _float_param(
@@ -122,6 +142,143 @@ def _history_depth(state: dict[str, float], prefix: str, edge_id: str) -> int:
     return 1 if f"{prefix}1:{edge_id}" in state else 0
 
 
+def _build_dae_program(
+    model: CompiledModel,
+    ctx: EquationContext,
+    lowered_nodes: tuple[Any, ...],
+    lowered_edges: tuple[Any, ...],
+    variables: tuple[Variable, ...],
+    diagnostics: list[EquationDiagnostic],
+    integration: str,
+) -> EquationProgram:
+    """构造 residual-only 的 DAE 方程程序：时间离散系数由运行期注入。"""
+    state = ctx.state_dict()
+    variable_names = {item.name for item in variables}
+    ground_nodes = tuple(
+        node for node in lowered_nodes if getattr(node, "kind", "") == "ground"
+    )
+    ground_variables: list[Variable] = []
+    for node in ground_nodes:
+        name = f"V({node.id})"
+        if name not in variable_names:
+            ground_variables.append(
+                Variable(
+                    name=name,
+                    kind="voltage",
+                    unit="V",
+                    owner=node.id,
+                    description="ground",
+                )
+            )
+            variable_names.add(name)
+    variables = variables + tuple(ground_variables)
+    extension_variables: list[Variable] = []
+    residuals: list[ResidualEquation] = []
+    node_currents: dict[str, list[Any]] = {}
+    initial_values: list[tuple[str, float]] = []
+
+    for edge in lowered_edges:
+        if not getattr(edge, "enabled", True):
+            continue
+        contributor = get_contributor(str(edge.kind).lower())
+        if contributor is None:
+            diagnostics.append(
+                EquationDiagnostic(
+                    code="unsupported_edge_kind",
+                    message=f"电路方程切片暂不支持元件类型 {edge.kind!r}（{edge.id}）",
+                    component=edge.id,
+                    parameter="kind",
+                )
+            )
+            continue
+        contributor_edge = _contributor_edge(edge)
+        contribution_context = ContributionContext(
+            dt=ctx.dt,
+            time=ctx.time,
+            integration=integration,
+            state=state,
+            input_source=getattr(ctx, "input_source", None),
+        )
+        for variable in contributor.declare_variables(
+            contributor_edge, contribution_context
+        ):
+            if variable.name not in variable_names:
+                extension_variables.append(variable)
+                variable_names.add(variable.name)
+        for contribution in contributor.contribute_residuals(
+            contributor_edge, contribution_context
+        ):
+            if isinstance(contribution, NodeCurrent):
+                node_currents.setdefault(contribution.node, []).append(
+                    contribution.expr
+                )
+            else:
+                residuals.append(contribution)
+        for condition in contributor.initial_conditions(
+            contributor_edge, contribution_context
+        ):
+            initial_values.append((condition.name, float(condition.value)))
+
+    ground_ids = {
+        node.id for node in lowered_nodes if getattr(node, "kind", "") == "ground"
+    }
+    for node in lowered_nodes:
+        if node.id in ground_ids:
+            continue
+        expressions = node_currents.pop(node.id, [])
+        combined = Const(0.0)
+        for expression in expressions:
+            combined = _add_expr(combined, expression)
+        residuals.append(
+            ResidualEquation(
+                name=f"KCL({node.id})",
+                expr=combined,
+                kind="algebraic",
+                component=node.id,
+            )
+        )
+    for node_id in sorted(node_currents):
+        if node_id in ground_ids:
+            continue
+        combined = Const(0.0)
+        for expression in node_currents[node_id]:
+            combined = _add_expr(combined, expression)
+        residuals.append(
+            ResidualEquation(
+                name=f"KCL({node_id})",
+                expr=combined,
+                kind="algebraic",
+                component=node_id,
+            )
+        )
+    for node in ground_nodes:
+        residuals.append(
+            ResidualEquation(
+                name=f"GND({node.id})",
+                expr=VarRef(f"V({node.id})"),
+                kind="algebraic",
+                component=node.id,
+            )
+        )
+
+    return EquationProgram(
+        mode=model.mode,
+        variables=variables + tuple(extension_variables),
+        equations=(),
+        residuals=tuple(residuals),
+        initial_values=tuple(initial_values),
+        constraints=(),
+        diagnostics=tuple(diagnostics),
+        metadata=(
+            ("provider", "circuit-mna"),
+            ("dae", True),
+            ("integration", integration),
+            ("node_count", len(model.nodes)),
+            ("edge_count", len(model.edges)),
+        ),
+    )
+
+
 @dataclass(frozen=True)
 class CircuitEquationProvider:
     """电路 MNA 方程提供者。"""
@@ -136,6 +293,39 @@ class CircuitEquationProvider:
     ) -> EquationProgram:
         ctx = context or EquationContext()
         diagnostics: list[EquationDiagnostic] = []
+        lowered = lower_circuit_model(model.nodes, model.edges, getattr(model, "blocks", ()))
+        for item in lowered.diagnostics:
+            diagnostics.append(
+                EquationDiagnostic(
+                    code=item.code,
+                    message=item.message,
+                    severity=item.severity,
+                    component=item.component,
+                    port=item.port,
+                )
+            )
+        lowered_nodes = tuple(
+            SimpleNamespace(
+                id=node.id,
+                name=node.name,
+                kind="ground" if node.ground else "node",
+            )
+            for node in lowered.nodes
+        )
+        lowered_edges = tuple(
+            SimpleNamespace(
+                id=element.id,
+                name=element.name,
+                kind=element.kind,
+                source=element.a,
+                target=element.b,
+                params=element.params,
+                pins=element.pins,
+                from_device=element.from_device,
+                enabled=True,
+            )
+            for element in lowered.elements
+        )
         state = ctx.state_dict()
         integration = normalize_integration(ctx.integration or model.integration)
         if integration not in {"backward_euler", "trapezoidal", "gear2"}:
@@ -157,13 +347,27 @@ class CircuitEquationProvider:
             for item in model.dof_layout
         )
         variable_names = {item.name for item in variables}
-        nodes_by_id = {node.id: node for node in model.nodes}
-        non_ground = [node for node in model.nodes if node.kind != "ground"]
+        if getattr(ctx, "dae", False):
+            return _build_dae_program(
+                model,
+                ctx,
+                lowered_nodes,
+                lowered_edges,
+                variables,
+                diagnostics,
+                integration,
+            )
+        nodes_by_id = {node.id: node for node in lowered_nodes}
+        non_ground = [node for node in lowered_nodes if node.kind != "ground"]
         equations: dict[str, list[Term]] = {node.id: [] for node in non_ground}
         rhs: dict[str, float] = {node.id: 0.0 for node in non_ground}
         branch_equations: list[Equation] = []
+        extension_residuals: list[ResidualEquation] = []
+        extension_initial_values: list[tuple[str, float]] = []
+        extension_variables: list[Variable] = []
+        extension_node_currents: dict[str, list] = {}
 
-        for edge in model.edges:
+        for edge in lowered_edges:
             if not edge.enabled:
                 continue
             source = nodes_by_id.get(edge.source)
@@ -303,12 +507,49 @@ class CircuitEquationProvider:
                 )
                 continue
 
+            contributor = get_contributor(kind)
+            if contributor is not None:
+                contributor_edge = _contributor_edge(edge)
+                contribution_context = ContributionContext(
+                    dt=ctx.dt,
+                    time=ctx.time,
+                    integration=integration,
+                    state=state,
+                )
+                for variable in contributor.declare_variables(contributor_edge, contribution_context):
+                    if variable.name not in variable_names:
+                        extension_variables.append(variable)
+                        variable_names.add(variable.name)
+                for contribution in contributor.contribute_residuals(contributor_edge, contribution_context):
+                    if isinstance(contribution, NodeCurrent):
+                        extension_node_currents.setdefault(contribution.node, []).append(
+                            contribution.expr
+                        )
+                    else:
+                        extension_residuals.append(contribution)
+                for condition in contributor.initial_conditions(contributor_edge, contribution_context):
+                    extension_initial_values.append((condition.name, float(condition.value)))
+                continue
+
             diagnostics.append(
                 EquationDiagnostic(
                     code="unsupported_edge_kind",
                     message=f"电路方程切片暂不支持元件类型 {edge.kind!r}（{edge.id}）",
                     component=edge.id,
                     parameter="kind",
+                )
+            )
+
+        for node_id, expressions in extension_node_currents.items():
+            combined = expressions[0]
+            for expression in expressions[1:]:
+                combined = _add_expr(combined, expression)
+            extension_residuals.append(
+                ResidualEquation(
+                    name=f"KCL({node_id})",
+                    expr=combined,
+                    kind="algebraic",
+                    component=node_id,
                 )
             )
 
@@ -324,8 +565,10 @@ class CircuitEquationProvider:
         ]
         return EquationProgram(
             mode=model.mode,
-            variables=variables,
+            variables=variables + tuple(extension_variables),
             equations=tuple(kcl_equations + branch_equations),
+            residuals=tuple(extension_residuals),
+            initial_values=tuple(extension_initial_values),
             constraints=(),
             diagnostics=tuple(diagnostics),
             metadata=(

@@ -563,6 +563,38 @@ class Runtime:
         value = callback() if callable(callback) else {}
         return copy.deepcopy(value) if isinstance(value, dict) else {}
 
+    def operating_point(self) -> dict[str, Any]:
+        """显式委托后端 DC 工作点分析（不推进瞬态状态）。"""
+        self._ensure_alive()
+        if not self._initialized:
+            self.initialize()
+        callback = getattr(self._backend, "operating_point", None)
+        if not callable(callback):
+            callback = getattr(self._engine, "operating_point", None)
+        if not callable(callback):
+            raise AttributeError("当前计算后端不支持 operating_point")
+        return copy.deepcopy(callback())
+
+    def ac_sweep(
+        self,
+        frequencies: list[float],
+        *,
+        input_source: str | None = None,
+        probes: list[str] | None = None,
+    ) -> dict[str, Any]:
+        """显式委托后端 AC 小信号扫频分析。"""
+        self._ensure_alive()
+        if not self._initialized:
+            self.initialize()
+        callback = getattr(self._backend, "ac_sweep", None)
+        if not callable(callback):
+            callback = getattr(self._engine, "ac_sweep", None)
+        if not callable(callback):
+            raise AttributeError("当前计算后端不支持 ac_sweep")
+        return copy.deepcopy(
+            callback(frequencies, input_source=input_source, probes=probes)
+        )
+
     def __getattr__(self, name: str) -> Any:
         if name.startswith("_"):
             raise AttributeError(name)

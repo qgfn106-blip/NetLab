@@ -11,7 +11,7 @@
 核心结论：
 
 1. 分层依赖唯一：`Model → ModelCompiler → CompiledModel(+equation_program) → Runtime → Engine/Backend`，`tools/check_architecture.py` 的 A1/A2/A3/A6/A7/A8 全为 0。
-2. Equation IR 已进入 ModelCompiler 编译链，并可由 `Runtime(compiled)` 显式执行；生产交互 Scene 与 SimulationService 仍使用 Engine，因为 EquationComputeBackend 尚未提供 AC 扫描/工作点能力。不支持的模型保留 Engine 回退，FEM 冻结未改动。
+2. Equation IR 已进入 ModelCompiler 编译链，并可由 `Runtime(compiled)` 显式执行；`EquationComputeBackend` 已提供 `operating_point()`、`ac_sweep()`、12 类电路元件支持与基于 `DaeIntegrator` 的一次编译 DAE 步进。生产交互 Scene 与 SimulationService 仍按 `BUILTIN_BACKEND_PREFERENCE = engine` 使用 Engine；不支持的模型保留 Engine 回退，FEM 冻结未改动。
 3. HTTP 入口改为 `create_app()` 工厂，每次调用拥有独立 `AppContainer`；project/analysis/blocks 路由通过请求作用域 `ScopedService/ScopedFem/ScopedWorkspace` 解析当前应用容器，同进程多应用路由绑定已隔离。
 4. 工程格式 v8、RuntimeSnapshot v1 具备版本、校验和、指纹校验、原子写入与损坏拒绝。
 5. 科学数值验证有独立参考实现与对拍，Equation 与 Engine 的节点电压最大差约 `3e-15`。

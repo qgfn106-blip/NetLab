@@ -28,7 +28,13 @@ class SignalCompilerProvider(BaseCompilerProvider):
         return ComponentSpec("method", str(getattr(spec, "label", kind)))
 
     def build_variables(
-        self, mode: str, nodes: Sequence[Any], edges: Sequence[Any], *, order: Sequence[str] | None = None
+        self,
+        mode: str,
+        nodes: Sequence[Any],
+        edges: Sequence[Any],
+        *,
+        order: Sequence[str] | None = None,
+        blocks: Sequence[Any] | None = None,
     ) -> tuple[VariableSpec, ...]:
         node_index = {str(node.id): node for node in nodes}
         sequence = tuple(order) if order is not None else tuple(str(node.id) for node in nodes)

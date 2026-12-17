@@ -87,3 +87,44 @@ class GaussianEliminationBackend:
             method=self.name,
             residual=residual,
         )
+
+
+class SparseLUBackend:
+    """基于 LinearSystemSolver 的稀疏 LU 数值后端；稀疏结构来自结构分析。"""
+
+    name = "sparse_lu"
+
+    def __init__(self, singularity_tolerance: float = 1.0e-12) -> None:
+        self.singularity_tolerance = float(singularity_tolerance)
+
+    def solve(self, system: AssembledSystem) -> SolverResult:
+        import numpy as np
+
+        from ...compute.numerics.linear import LinearSystemSolver
+
+        size = len(system.variables)
+        if len(system.matrix) != size or len(system.rhs) != size:
+            raise EquationSolveError(
+                f"方程数与变量数不一致：{len(system.matrix)} 行, {size} 列, {len(system.rhs)} rhs"
+            )
+        try:
+            from scipy import sparse
+
+            matrix = sparse.csr_matrix(np.asarray(system.matrix, dtype=float))
+            solver = LinearSystemSolver(
+                scaling=True,
+                pivot_tol=self.singularity_tolerance,
+                what="方程系统",
+            )
+            solution = solver.solve(matrix, np.asarray(system.rhs, dtype=float), sparse=True)
+        except Exception as exc:  # pragma: no cover - 依赖 scipy 的路径
+            raise EquationSolveError(str(exc)) from exc
+        residual = 0.0
+        for row in range(size):
+            lhs = sum(system.matrix[row][column] * float(solution[column]) for column in range(size))
+            residual = max(residual, abs(lhs - system.rhs[row]))
+        return SolverResult(
+            values=tuple((name, float(value)) for name, value in zip(system.variables, solution)),
+            method=self.name,
+            residual=residual,
+        )

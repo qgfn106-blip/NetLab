@@ -9,6 +9,7 @@ from netlab.core.equation import (
     Equation,
     EquationProgram,
     GaussianEliminationBackend,
+    SparseLUBackend,
     Term,
     Variable,
     analyze_structure,
@@ -56,6 +57,16 @@ def test_assembly_and_gaussian_solve() -> None:
     result = GaussianEliminationBackend().solve(system)
     assert result.value("x") == pytest.approx(4.0 / 3.0)
     assert result.value("y") == pytest.approx(7.0 / 3.0)
+    assert result.residual == pytest.approx(0.0, abs=1.0e-12)
+
+
+def test_sparse_lu_backend_matches_gaussian() -> None:
+    analysis = analyze_structure(_program())
+    system = assemble(_program(), analysis.structure)
+    result = SparseLUBackend().solve(system)
+    assert result.value("x") == pytest.approx(4.0 / 3.0)
+    assert result.value("y") == pytest.approx(7.0 / 3.0)
+    assert result.method == "sparse_lu"
     assert result.residual == pytest.approx(0.0, abs=1.0e-12)
 
 

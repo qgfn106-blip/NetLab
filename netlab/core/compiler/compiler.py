@@ -141,7 +141,9 @@ class ModelCompiler:
 
         variables: list[VariableDescriptor] = []
         if provider is not None:
-            variables.extend(provider.build_variables(model.mode, nodes, edges, order=order))
+            variables.extend(
+                provider.build_variables(model.mode, nodes, edges, order=order, blocks=blocks)
+            )
 
         equation_structure = {
             "method": "modified_nodal_analysis" if model.mode == "circuit" else "signal_flow",

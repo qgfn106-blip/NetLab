@@ -22,6 +22,7 @@ from ..profiling import timed
 from ...common.fastcopy import copy_state as _copy_state
 from ...common.limits import ComputeError, ConflictError, ValidationError
 from ..linalg import solve_linear
+from ..numerics.linear import LinearSystemSolver
 from ..math_accel.config import math_accel_mode
 from ..math_accel.diagnostics import record as record_math_diag
 from ..math_accel.woodbury_ac import (
@@ -235,6 +236,12 @@ class CircuitSolver:
         self.sparse = self._decide_sparse()
         self._matrix = self._blank_matrix()
         self._rhs = np.zeros(self.matrix_size)
+        self._linear_solver = LinearSystemSolver(
+            scaling=bool(self.options.scaling),
+            pivot_tol=float(self.options.pivot_tol),
+            what="电路",
+            singular_hint="请检查悬空节点、缺少直流通路或重复接地的元件",
+        )
         self._lu_cache = None
         self._lu_matrix: np.ndarray | None = None
         self._lu_col_scale: np.ndarray | None = None
@@ -333,6 +340,7 @@ class CircuitSolver:
         self._cached_dt = None
         self._sparse_lu = None
         self._sparse_key = None
+        self._linear_solver.invalidate_cache()
 
     def zero_time(self) -> None:
         """只归零时间轴，不修改状态（由 restore/reset 之外的推进层调用）。"""
@@ -780,163 +788,49 @@ class CircuitSolver:
         return solution, iterations, converged, residual
 
     def _solve_matrix(self, matrix: Any, rhs: np.ndarray, dt: float) -> np.ndarray:
-        """求解本拍 MNA 方程；矩阵未变时复用 LU 分解。
-
-        线性电路（R/L/C/独立源/受控源/开关）的系数矩阵只依赖 dt 与元件参数，
-        因此第一拍分解后，后续拍只需 ``lu_solve`` 回代。非线性电路每次
-        Newton 迭代矩阵都会变化，缓存自然失效；这保证数值语义完全不变。
-        稀疏后端的语义与稠密一致，只是分解改用 ``splu``（R26/D53）。
-        """
+        """求解本拍 MNA 方程；委托共享 LinearSystemSolver 并同步缓存状态。"""
         _load_scipy()
-        if self.sparse:
-            return self._solve_sparse(matrix, rhs, dt)
         use_gpu = (
-            accel.available() and self.matrix_size >= accel.status()["gpu_min_size"]
+            not self.sparse
+            and accel.available()
+            and self.matrix_size >= accel.status()["gpu_min_size"]
         )
         if use_gpu:  # pragma: no cover - 依赖本机 GPU
             return solve_linear(matrix, rhs, what="电路")
-        scaling = bool(self.options.scaling)
-        # 命中缓存时连均衡因子一起复用：均衡只取决于矩阵，矩阵不变时算它是白费。
-        if (
-            _scipy_lu_factor is not None
-            and self._lu_cache is not None
-            and self._lu_matrix is not None
-            and self._lu_col_scale is not None
-            and self._lu_row_scale is not None
-            and self._cached_dt == dt
-            and matrix.shape == self._lu_matrix.shape
-            and np.array_equal(matrix, self._lu_matrix)
-        ):
-            self.linear_reuse += 1
-            self.last_scaled = scaling
-            self.last_row_scale = self._lu_row_scale
-            self.last_col_scale = self._lu_col_scale
-            return (
-                _scipy_lu_solve(self._lu_cache, rhs / self._lu_row_scale)
-                / self._lu_col_scale
-            )
-        row_scale, col_scale = (
-            self._equilibration(matrix)
-            if scaling
-            else (
-                np.ones(matrix.shape[0]),
-                np.ones(matrix.shape[1]),
-            )
+        solution = self._linear_solver.solve(
+            matrix,
+            rhs,
+            dt=dt,
+            sparse=bool(self.sparse),
+            scaling=bool(self.options.scaling),
+            pivot_tol=float(self.options.pivot_tol),
+            name_for_index=self._index_name,
         )
-        self.last_scaled = scaling
-        self.last_row_scale = row_scale
-        self.last_col_scale = col_scale
-        scaled = matrix / row_scale[:, None] / col_scale[None, :]
-        scaled_rhs = rhs / row_scale
-        if _scipy_lu_factor is not None:
-            try:
-                factor = _scipy_lu_factor(scaled, check_finite=False)
-                diagonal = np.abs(np.diag(factor[0]))
-                scale = max(
-                    1.0e-300,
-                    float(np.max(diagonal)) if diagonal.size else 1.0,
-                )
-                bad = np.where(diagonal <= float(self.options.pivot_tol) * scale)[0]
-                if bad.size:
-                    raise ComputeError(
-                        f"电路矩阵奇异（零主元）：{self._index_name(int(bad[0]))}；"
-                        "请检查悬空节点、缺少直流通路或重复接地的元件"
-                    )
-                z = _scipy_lu_solve(factor, scaled_rhs)
-                solution = z / col_scale
-                if not np.all(np.isfinite(solution)):
-                    raise ComputeError("电路求解出现非有限数值")
-                self._lu_cache = factor
-                self._lu_matrix = matrix.copy()
-                self._lu_col_scale = col_scale.copy()
-                self._lu_row_scale = row_scale.copy()
-                self._cached_dt = dt
-                return solution
-            except ComputeError:
-                raise
-            except Exception:
-                # 奇异/数值失败交给统一的 solve_linear，输出可读错误。
-                pass
-        return solve_linear(matrix, rhs, what="电路")
+        self.linear_reuse = self._linear_solver.linear_reuse
+        self.last_scaled = self._linear_solver.last_scaled
+        self.last_row_scale = self._linear_solver.last_row_scale
+        self.last_col_scale = self._linear_solver.last_col_scale
+        self._lu_cache = self._linear_solver._lu_cache
+        self._lu_matrix = self._linear_solver._lu_matrix
+        self._lu_col_scale = self._linear_solver._lu_col_scale
+        self._lu_row_scale = self._linear_solver._lu_row_scale
+        self._cached_dt = self._linear_solver._cached_dt
+        self._sparse_lu = self._linear_solver._sparse_lu
+        self._sparse_key = self._linear_solver._sparse_key
+        return solution
 
     def _sparse_equilibration(self, csr: Any) -> tuple[np.ndarray, np.ndarray]:
-        """稀疏版本的行/列最大模均衡（不展开成稠密）。"""
-        tiny = 1.0e-300
-        abs_csr = abs(csr)
-        row_scale = np.asarray(abs_csr.max(axis=1).todense()).ravel()
-        row_scale = np.maximum(row_scale, tiny)
-        row_norm = abs_csr.multiply(1.0 / row_scale[:, None]).tocsr()
-        col_scale = np.asarray(row_norm.max(axis=0).todense()).ravel()
-        return row_scale, np.maximum(col_scale, tiny)
+        """稀疏版本的行/列最大模均衡（委托共享 LinearSystemSolver）。"""
+        return LinearSystemSolver.equilibrate_sparse(csr)
 
     def _solve_sparse(self, matrix: Any, rhs: np.ndarray, dt: float) -> np.ndarray:
-        """稀疏 LU：行列均衡 + splu，零主元映射为可读的奇异诊断（R26/D53）。"""
-        if _splu is None:  # pragma: no cover - 环境缺少 SciPy
-            raise ComputeError("稀疏求解需要 SciPy，请安装 scipy 或把 sparse 设为 off")
-        csr = matrix.tocsr()
-        csr.sum_duplicates()
-        csr.sort_indices()
-        if self.options.scaling:
-            row_scale, col_scale = self._sparse_equilibration(csr)
-        else:
-            row_scale = np.ones(self.matrix_size)
-            col_scale = np.ones(self.matrix_size)
-        self.last_scaled = bool(self.options.scaling)
-        self.last_row_scale = row_scale
-        self.last_col_scale = col_scale
-        scaled = (
-            csr.multiply(1.0 / row_scale[:, None])
-            .multiply(1.0 / col_scale[None, :])
-            .tocsc()
-        )
-        scaled_rhs = rhs / row_scale
-        key = (
-            round(float(dt), 12),
-            scaled.nnz,
-            scaled.indptr.tobytes(),
-            scaled.indices.tobytes(),
-            scaled.data.tobytes(),
-            row_scale.tobytes(),
-            col_scale.tobytes(),
-        )
-        if self._sparse_lu is not None and self._sparse_key == key:
-            self.linear_reuse += 1
-            solution = self._sparse_lu.solve(scaled_rhs) / col_scale
-            if not np.all(np.isfinite(solution)):
-                raise ComputeError("电路求解出现非有限数值")
-            return solution
-        try:
-            factor = _splu(scaled)
-        except RuntimeError as exc:
-            raise ComputeError(
-                "电路矩阵奇异（稀疏 LU）；请检查悬空节点、缺少直流通路"
-                "或重复接地的元件"
-            ) from exc
-        diagonal = np.abs(factor.U.diagonal())
-        if diagonal.size:
-            scale = max(1.0e-300, float(np.max(diagonal)))
-            bad = np.where(diagonal <= float(self.options.pivot_tol) * scale)[0]
-            if bad.size:
-                raise ComputeError(
-                    f"电路矩阵奇异（零主元）：{self._index_name(int(bad[0]))}；"
-                    "请检查悬空节点、缺少直流通路或重复接地的元件"
-                )
-        solution = factor.solve(scaled_rhs) / col_scale
-        if not np.all(np.isfinite(solution)):
-            raise ComputeError("电路求解出现非有限数值")
-        self._sparse_lu = factor
-        self._sparse_key = key
-        return solution
+        """稀疏 LU（委托共享 LinearSystemSolver）。"""
+        return self._solve_matrix(matrix, rhs, dt)
 
     @staticmethod
     def _equilibration(matrix: np.ndarray) -> tuple[np.ndarray, np.ndarray]:
-        """行/列最大模均衡，保留原始矩阵只用于缓存比较。"""
-        tiny = 1.0e-300
-        absolute = np.abs(matrix)  # 只取一次绝对值，避免两次整矩阵分配
-        row_scale = np.maximum(np.max(absolute, axis=1), tiny)
-        row_normalized = absolute / row_scale[:, None]
-        col_scale = np.maximum(np.max(row_normalized, axis=0), tiny)
-        return row_scale, col_scale
+        """行/列最大模均衡（委托共享 LinearSystemSolver）。"""
+        return LinearSystemSolver.equilibrate_dense(matrix)
 
     def _check_floating(self, matrix: Any) -> None:
         if _sparse is not None and _sparse.issparse(matrix):
@@ -1349,6 +1243,7 @@ class CircuitSolver:
         self._cached_dt = None
         self._sparse_lu = None
         self._sparse_key = None
+        self._linear_solver.invalidate_cache()
         self.linear_reuse = 0
         self.node_voltages = {node.id: 0.0 for node in self.nodes}
         for element in self.elements:

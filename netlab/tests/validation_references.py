@@ -519,7 +519,48 @@ def opamp_ideal_non_inverting(vin: float, rin: float, rf: float) -> float:
     return (1.0 + rf / rin) * vin
 
 
+def diode_rectifier_small_signal_transfer(
+    frequency: float,
+    *,
+    source_voltage: float = 5.0,
+    resistance: float = 1000.0,
+    capacitance: float = 1.0e-4,
+    saturation_current: float = 1.0e-12,
+    ideality: float = 1.0,
+    temperature: float = 300.0,
+) -> complex:
+    """Small-signal output transfer of a biased diode + RC rectifier load.
+
+    The DC operating point is solved independently from the Shockley diode
+    equation ``I = Is * (exp(Vd / (n Vt)) - 1)`` with ``Id = Vout / R``.
+    The AC response linearizes the diode at that point (conductance
+    ``g = (Id + Is) / (n Vt)``) and solves the one-node linear network.
+    """
+    q = 1.602176634e-19
+    k = 1.380649e-23
+    vt = ideality * k * temperature / q
+    # Solve f(Vd) = Is*(exp(Vd/vt)-1) - (Vs-Vd)/R = 0 by bisection.
+    low = 0.0
+    high = source_voltage
+    for _ in range(200):
+        mid = 0.5 * (low + high)
+        current = saturation_current * (math.exp(mid / vt) - 1.0)
+        residual = current - (source_voltage - mid) / resistance
+        if residual > 0.0:
+            high = mid
+        else:
+            low = mid
+    vd = 0.5 * (low + high)
+    diode_current = saturation_current * (math.exp(vd / vt) - 1.0)
+    conductance = (diode_current + saturation_current) / vt
+    omega = 2.0 * math.pi * frequency
+    return complex(conductance, 0.0) / complex(
+        conductance + 1.0 / resistance, omega * capacitance
+    )
+
+
 __all__ = [
+    "diode_rectifier_small_signal_transfer",
     "equation_residual",
     "nodal_ac",
     "nodal_dc",

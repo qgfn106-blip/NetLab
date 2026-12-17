@@ -101,8 +101,15 @@ python tools/check_fem_freeze.py
 
 - RC/RL/RLC 串并联、多节点梯形网络、双源多支路、两级 RC、电荷守恒、电感支路方程。
 - Equation 与 Engine 两条链路对同一 RC/RLC 场景逐步对拍；Equation 最大节点电压差 `1.78e-15` / `2.97e-15` / `4.44e-15`，最大残差 `2.78e-17` / `3.33e-16`。
-- 理想运放反相/同相：Equation 对运放场景标记 `unsupported`，由 Engine 执行，输出 `-1.9997787`（理想 `-2`）与 `1.0998788`（理想 `1.1`）。
+- 理想运放反相/同相：Equation 路径已通过 `circuit_lowering` 接入运放/比较器等 12 类元件；历史验证中 Engine 路径输出 `-1.9997787`（理想 `-2`）与 `1.0998788`（理想 `1.1`）。
 - Runtime 快照跨实例恢复：修复恢复后 `_collect_state()` 覆盖电容/电感状态的问题，恢复态与保存态一致。
 
 结果：`python -m pytest netlab/tests/test_scientific_validation.py -q` -> **19 passed**（2026-12-06）。
-边界：本验证不覆盖 FEM；运放/非线性器件仍依赖 Engine 回退，不作为 Equation IR 已覆盖全部器件类型的证据。
+边界：本验证不覆盖 FEM。
+
+## 11. Phase 3 方程后端补充验证（2026-12-17）
+
+- 方程后端 DAE 步进：`EquationComputeBackend` 在 `initialize()` 用 `EquationContext(dae=True)` 只编译一次，逐步用 `DaeIntegrator` 系数 + 残差自动微分 + `NonlinearSolver` 求解，保留 backward_euler/trapezoidal/gear2 语义；`test_dae_integrator.py`、`test_equation_circuit.py`、`test_equation_ir_runtime.py` 覆盖解析解误差、Gear2 步长变化回退与检查点恢复。
+- 工作点与 AC 扫描：`Runtime.operating_point()`/`ac_sweep()` 显式委托后端；方程后端工作点用 `NonlinearSolver`，AC 在运行点处用 `ResidualSystem` 自动微分线性化，支持二极管等非线性元件小信号，不再限于 `AC_KINDS`。`test_equation_ac_sweep_rc_matches_analytic`、`test_equation_ac_sweep_rlc_matches_analytic` 与 `test_equation_ac_sweep_diode_rectifier_matches_small_signal_reference` 对拍通过。
+- 元件覆盖：`circuit_lowering` 将 12 类边（resistor/capacitor/inductor/vsource/isource/vcvs/vccs/switch/diode/zener/opamp/comparator）统一到方程后端；PN 结电压步长限幅钩子接入 `NonlinearSolver.step_limiter`。
+- 结果：`python -m pytest netlab/tests/test_scientific_validation.py -q` -> **23 passed**（2026-12-17）。

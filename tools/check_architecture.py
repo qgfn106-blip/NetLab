@@ -40,6 +40,7 @@ DYNAMIC_IMPORT_ALLOWLIST: dict[str, dict[str, str]] = {
         "..compiler.equations.ir": "Equation 后端装配缝：打破 compiled_model→runtime→assembly→equations 的静态环；退出条件=Equation IR 类型下沉到 contracts 后改静态导入",
         "..compiler.equations.backend": "同上（数值后端延迟加载）",
         "..compiler.equations.compiler": "同上（方程编译器延迟加载）",
+        "..compiler.equations.residual": "DAE 残差系统延迟加载：与 equations.compiler 相同，打破 compute→compiler 静态环",
     },
     "netlab.core.model.blocks": {
         ".scene": "块定义按需解析 Scene，避免 model 包初始化环；退出条件=Scene 协议下沉到 contracts 后改静态导入",

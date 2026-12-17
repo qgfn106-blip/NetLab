@@ -10,6 +10,7 @@ from dataclasses import dataclass
 from typing import Any, Iterable
 
 from ...domain.instances import stable_fingerprint
+from .expr import Const, Expr
 
 
 @dataclass(frozen=True)
@@ -80,6 +81,47 @@ class Equation:
             "name": self.name,
             "terms": [term.to_dict() for term in self.terms],
             "rhs": self.rhs,
+            "kind": self.kind,
+            "component": self.component,
+        }
+
+    def to_residual(self) -> "ResidualEquation":
+        """转换为残差形式 ``sum(term) - rhs = 0``。"""
+        from .expr import VarRef, add, mul, neg
+
+        parts = [
+            mul(Const(term.coefficient), VarRef(term.variable)) for term in self.terms
+        ]
+        if self.rhs != 0.0:
+            parts.append(Const(-self.rhs))
+        expr: Expr = add(*parts) if parts else Const(0.0)
+        del neg
+        return ResidualEquation(
+            name=self.name,
+            expr=expr,
+            kind=self.kind,
+            component=self.component,
+        )
+
+
+@dataclass(frozen=True)
+class ResidualEquation:
+    """形如 ``F_expr(x, xdot, t, u, p) = 0`` 的非线性/DAE 残差方程。"""
+
+    name: str
+    expr: Expr
+    kind: str = "algebraic"
+    component: str = ""
+
+    def __post_init__(self) -> None:
+        object.__setattr__(self, "name", str(self.name))
+        object.__setattr__(self, "kind", str(self.kind))
+        object.__setattr__(self, "component", str(self.component))
+
+    def to_dict(self) -> dict[str, Any]:
+        return {
+            "name": self.name,
+            "expr": self.expr.to_dict(),
             "kind": self.kind,
             "component": self.component,
         }
@@ -162,6 +204,8 @@ class EquationProgram:
     constraints: tuple[Constraint, ...] = ()
     diagnostics: tuple[EquationDiagnostic, ...] = ()
     metadata: tuple[tuple[str, Any], ...] = ()
+    residuals: tuple[ResidualEquation, ...] = ()
+    initial_values: tuple[tuple[str, float], ...] = ()
 
     def __post_init__(self) -> None:
         object.__setattr__(self, "mode", str(self.mode))
@@ -170,6 +214,12 @@ class EquationProgram:
         object.__setattr__(self, "constraints", tuple(self.constraints))
         object.__setattr__(self, "diagnostics", tuple(self.diagnostics))
         object.__setattr__(self, "metadata", tuple(self.metadata))
+        object.__setattr__(self, "residuals", tuple(self.residuals))
+        object.__setattr__(
+            self,
+            "initial_values",
+            tuple((str(key), float(value)) for key, value in self.initial_values),
+        )
 
     @property
     def variable_names(self) -> tuple[str, ...]:
@@ -178,6 +228,13 @@ class EquationProgram:
     @property
     def equation_names(self) -> tuple[str, ...]:
         return tuple(equation.name for equation in self.equations)
+
+    @property
+    def residual_names(self) -> tuple[str, ...]:
+        return tuple(residual.name for residual in self.residuals)
+
+    def initial_state(self) -> dict[str, float]:
+        return dict(self.initial_values)
 
     @property
     def errors(self) -> tuple[EquationDiagnostic, ...]:
@@ -194,6 +251,8 @@ class EquationProgram:
             "constraints": [item.to_dict() for item in self.constraints],
             "diagnostics": [item.to_dict() for item in self.diagnostics],
             "metadata": {key: value for key, value in self.metadata},
+            "residuals": [item.to_dict() for item in self.residuals],
+            "initial_values": [[key, value] for key, value in self.initial_values],
         }
 
     def fingerprint(self) -> str:
@@ -208,6 +267,8 @@ class EquationContext:
     dt: float | None = None
     state: tuple[tuple[str, float], ...] = ()
     integration: str | None = None
+    dae: bool = False
+    input_source: str | None = None
 
     def __post_init__(self) -> None:
         object.__setattr__(self, "time", float(self.time))
@@ -221,6 +282,12 @@ class EquationContext:
         if self.integration is not None:
             normalized = str(self.integration).strip().lower() or None
             object.__setattr__(self, "integration", normalized)
+        object.__setattr__(self, "dae", bool(self.dae))
+        object.__setattr__(
+            self,
+            "input_source",
+            None if self.input_source is None else str(self.input_source),
+        )
 
     def state_dict(self) -> dict[str, float]:
         return dict(self.state)
@@ -232,6 +299,8 @@ class EquationContext:
                 "dt": self.dt,
                 "state": list(self.state),
                 "integration": self.integration,
+                "dae": self.dae,
+                "input_source": self.input_source,
             }
         )
 

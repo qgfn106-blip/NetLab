@@ -6,7 +6,7 @@ Engine 的默认求解路径，供适配器按需接入。
 """
 
 from .assembly import AssembledSystem, assemble
-from .backend import EquationSolveError, GaussianEliminationBackend, SolverResult
+from .backend import EquationSolveError, GaussianEliminationBackend, SolverResult, SparseLUBackend
 from .compiler import (
     COMPILER_VERSION,
     DEFAULT_SOLVER_CONFIG,
@@ -16,6 +16,7 @@ from .compiler import (
     compile_equations,
     solve_equations,
 )
+from .expr import EvalEnvironment, Expr
 from .ir import (
     Constraint,
     Equation,
@@ -32,6 +33,7 @@ from .providers import (
     SignalEquationProvider,
     default_providers,
 )
+from .residual import ResidualEvaluation, ResidualSystem, is_nonlinear_expr
 from .structural import SparseStructure, StructuralAnalysis, analyze_structure
 
 __all__ = [
@@ -48,10 +50,15 @@ __all__ = [
     "EquationDiagnostic",
     "EquationProgram",
     "EquationProvider",
+    "EvalEnvironment",
+    "Expr",
     "EquationSolveError",
     "GaussianEliminationBackend",
     "SignalEquationProvider",
+    "ResidualEvaluation",
+    "ResidualSystem",
     "SolverResult",
+    "SparseLUBackend",
     "SparseStructure",
     "StructuralAnalysis",
     "Term",
@@ -60,6 +67,7 @@ __all__ = [
     "assemble",
     "compile_equations",
     "default_providers",
+    "is_nonlinear_expr",
     "solve_equations",
     "term_sum",
 ]

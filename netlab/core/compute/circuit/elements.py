@@ -11,6 +11,7 @@ from typing import Any
 import numpy as np
 
 from ...common.limits import ComputeError
+from ..integration import capacitor_companion, inductor_conductance_companion
 from ..waveform import waveform_value
 from .stamps import K_BOLTZMANN, StampContext, _stamp_conductance, _stamp_current
 class CircuitElement:
@@ -148,29 +149,25 @@ class Capacitor(CircuitElement):
 
     def prepare(self, dt: float, time: float) -> None:
         super().prepare(dt, time)
-        cache = self.capacitance
         previous_v = float(self.state["v"])
         previous_i = float(self.state["i"])
-        self._gear_ready = False
-        if self.integration == "backward_euler":
-            self.conductance = cache / dt
-            self.source_current = -self.conductance * previous_v
-        elif self.integration == "gear2":
-            older_v = self.state.get("v_prev")
-            same_dt = float(self.state.get("gear_dt", 0.0)) == float(dt)
-            if older_v is None or not same_dt:
-                # 历史不足（首步/切换/dt 变化）：本步回退后向欧拉，避免 BDF2 失真。
-                self.conductance = cache / dt
-                self.source_current = -self.conductance * previous_v
-            else:
-                self._gear_ready = True
-                self.conductance = 1.5 * cache / dt
-                self.source_current = (
-                    cache * (-2.0 * previous_v + 0.5 * float(older_v)) / dt
-                )
-        else:
-            self.conductance = 2.0 * cache / dt
-            self.source_current = -self.conductance * previous_v - previous_i
+        older_v = self.state.get("v_prev")
+        same_dt = float(self.state.get("gear_dt", 0.0)) == float(dt)
+        self._gear_ready = (
+            self.integration == "gear2" and older_v is not None and same_dt
+        )
+        conductance, eq_current = capacitor_companion(
+            self.capacitance,
+            dt,
+            self.integration,
+            1,
+            previous_v,
+            previous_i,
+            float(older_v) if older_v is not None else None,
+            same_dt=same_dt,
+        )
+        self.conductance = conductance
+        self.source_current = -eq_current
 
     def stamp(self, ctx: StampContext) -> None:
         from .stamp_builder import ElementStampSink, stamp_capacitor
@@ -187,16 +184,7 @@ class Capacitor(CircuitElement):
             }
             return
         previous_v = float(self.state["v"])
-        previous_i = float(self.state["i"])
-        if self.integration == "backward_euler":
-            current = self.conductance * (voltage - previous_v)
-        elif self.integration == "gear2":
-            if self._gear_ready:
-                current = self.conductance * voltage + self.source_current
-            else:
-                current = self.conductance * (voltage - previous_v)
-        else:
-            current = self.conductance * (voltage - previous_v) - previous_i
+        current = self.conductance * voltage + self.source_current
         if self.integration == "gear2":
             # 滚动两步历史；dt 变化由 prepare 用 gear_dt 判定后自动回退。
             self.state["v_prev"] = previous_v
@@ -246,29 +234,26 @@ class Inductor(CircuitElement):
         super().prepare(dt, time)
         previous_i = float(self.state["i"])
         previous_v = float(self.state["v"])
-        self._gear_ready = False
-        if self.integration == "backward_euler":
-            self.conductance = dt / self.inductance
-            self.source_current = previous_i
-        elif self.integration == "gear2":
-            older_i = self.state.get("i_prev")
-            same_dt = float(self.state.get("gear_dt", 0.0)) == float(dt)
-            if older_i is None or not same_dt:
-                self.conductance = dt / self.inductance
-                self.source_current = previous_i
-            else:
-                # BDF2：i_{n+1} = dt/(1.5L)·v + (2i_n − 0.5i_{n-1})/1.5
-                self._gear_ready = True
-                self.conductance = dt / (1.5 * self.inductance)
-                self.source_current = (2.0 * previous_i - 0.5 * float(older_i)) / 1.5
-        elif not self._trapezoidal_started:
-            # 首步用后向欧拉启动：阶跃源下 v_L(0+)=V，若直接梯形法会把
-            # (v_n=0, v_{n+1}=V) 平均成半步，整条轨迹退化成一阶。
-            self.conductance = dt / self.inductance
-            self.source_current = previous_i
-        else:
-            self.conductance = dt / (2.0 * self.inductance)
-            self.source_current = previous_i + self.conductance * previous_v
+        older_i = self.state.get("i_prev")
+        same_dt = float(self.state.get("gear_dt", 0.0)) == float(dt)
+        self._gear_ready = (
+            self.integration == "gear2" and older_i is not None and same_dt
+        )
+        history = (
+            1
+            if (self.integration != "trapezoidal" or self._trapezoidal_started)
+            else 0
+        )
+        self.conductance, self.source_current = inductor_conductance_companion(
+            self.inductance,
+            dt,
+            self.integration,
+            history,
+            previous_v,
+            previous_i,
+            float(older_i) if older_i is not None else None,
+            same_dt=same_dt,
+        )
 
     def stamp(self, ctx: StampContext) -> None:
         if ctx.mode == "dc":

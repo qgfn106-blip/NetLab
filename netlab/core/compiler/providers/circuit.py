@@ -9,6 +9,7 @@ from typing import Any, Sequence
 
 from ...compute.circuit.catalog import ELEMENT_SPECS
 from ...compute.circuit.descriptor import BRIDGE_VSOURCE_KINDS
+from ...domain.circuit_lowering import lower_circuit_model
 from ..contracts import ComponentSpec, VariableSpec
 from .base import BaseCompilerProvider
 
@@ -27,13 +28,20 @@ class CircuitCompilerProvider(BaseCompilerProvider):
         return ComponentSpec("element", str(getattr(spec, "label", kind)))
 
     def build_variables(
-        self, mode: str, nodes: Sequence[Any], edges: Sequence[Any], *, order: Sequence[str] | None = None
+        self,
+        mode: str,
+        nodes: Sequence[Any],
+        edges: Sequence[Any],
+        *,
+        order: Sequence[str] | None = None,
+        blocks: Sequence[Any] | None = None,
     ) -> tuple[VariableSpec, ...]:
+        lowered = lower_circuit_model(nodes, edges, blocks or ())
         variables: list[VariableSpec] = []
-        for node in sorted(nodes, key=lambda item: item.id):
-            if node.kind == "ground":
+        for node in sorted(lowered.nodes, key=lambda item: item.id):
+            if node.ground:
                 continue
-            variables.append(VariableSpec(f"V({node.id})", "voltage", node.id, node.kind))
+            variables.append(VariableSpec(f"V({node.id})", "voltage", node.id, "node"))
         # 与 DescriptorIndex 的未知量顺序保持一致：电感、电压源、VCVS、运放
         # 各自按元件列表顺序追加支路电流。
         branch_kind_groups = (
@@ -43,7 +51,7 @@ class CircuitCompilerProvider(BaseCompilerProvider):
             frozenset({"opamp", "comparator"}),
         )
         for branch_kinds in branch_kind_groups:
-            for edge in edges:
+            for edge in lowered.elements:
                 if edge.kind in branch_kinds:
                     variables.append(VariableSpec(f"I({edge.id})", "current", edge.id, edge.kind))
         return tuple(variables)

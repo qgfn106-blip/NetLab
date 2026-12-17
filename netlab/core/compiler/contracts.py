@@ -74,6 +74,7 @@ class CompilerProvider(Protocol):
         edges: Sequence[Any],
         *,
         order: Sequence[str] | None = None,
+        blocks: Sequence[Any] | None = None,
     ) -> tuple[VariableSpec, ...]:
         ...
 
@@ -105,9 +106,15 @@ class ProviderRegistry:
         return ComponentSpec("plugin", kind)
 
     def build_variables(
-        self, mode: str, nodes: Sequence[Any], edges: Sequence[Any], *, order: Sequence[str] | None = None
+        self,
+        mode: str,
+        nodes: Sequence[Any],
+        edges: Sequence[Any],
+        *,
+        order: Sequence[str] | None = None,
+        blocks: Sequence[Any] | None = None,
     ) -> tuple[VariableSpec, ...]:
         provider = self.provider_for(mode)
         if provider is None:
             return tuple()
-        return tuple(provider.build_variables(mode, nodes, edges, order=order))
+        return tuple(provider.build_variables(mode, nodes, edges, order=order, blocks=blocks))

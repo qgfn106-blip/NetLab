@@ -131,7 +131,7 @@ def test_equation_gear2_resets_history_on_dt_change() -> None:
 
 def test_unsupported_circuit_element_is_diagnosed() -> None:
     payload = build_template("rc_step")
-    payload["edges"][1]["kind"] = "diode"
+    payload["edges"][1]["kind"] = "unknown_circuit_part"
     compiled = EquationCompiler().compile(Model.from_payload(payload).compile())
     assert compiled.has_errors
     assert any(item.code == "unsupported_edge_kind" for item in compiled.errors)

@@ -8,9 +8,14 @@ Runtime 只依赖 :class:`netlab.core.contracts.compute.ComputeBackend` 协议�
 from __future__ import annotations
 
 import importlib
+import math
 from typing import Any, Mapping
 
+from .dae import DaeIntegrator
 from .integration import capacitor_companion, normalize_integration
+from .numerics.linear import LinearSystemSolver
+from .numerics.nonlinear import NonlinearSolver
+from .waveform import waveform_value
 
 
 class EngineComputeBackend:
@@ -90,7 +95,20 @@ class EngineComputeBackend:
 
 _EQUATION_SIGNAL_NODE_KINDS = frozenset({"manual", "source", "sum", "gain"})
 _EQUATION_CIRCUIT_EDGE_KINDS = frozenset(
-    {"resistor", "capacitor", "inductor", "vsource", "isource"}
+    {
+        "resistor",
+        "capacitor",
+        "inductor",
+        "vsource",
+        "isource",
+        "diode",
+        "zener",
+        "opamp",
+        "comparator",
+        "switch",
+        "vcvs",
+        "vccs",
+    }
 )
 
 
@@ -105,10 +123,18 @@ def _equation_backend_supported(plan: Any) -> bool:
             for node in getattr(plan, "nodes", ())
         )
     if mode == "circuit":
+        from ..domain.circuit_lowering import lower_circuit_model
+
+        lowered = lower_circuit_model(
+            getattr(plan, "nodes", ()),
+            getattr(plan, "edges", ()),
+            getattr(plan, "blocks", ()),
+        )
+        if lowered.diagnostics:
+            return False
         return all(
-            str(getattr(edge, "kind", "")).lower() in _EQUATION_CIRCUIT_EDGE_KINDS
-            for edge in getattr(plan, "edges", ())
-            if getattr(edge, "enabled", True)
+            str(getattr(element, "kind", "")).lower() in _EQUATION_CIRCUIT_EDGE_KINDS
+            for element in lowered.elements
         )
     return False
 
@@ -162,6 +188,81 @@ class EquationBackendUnavailable(RuntimeError):
     """当模型没有可执行的 EquationProgram 时拒绝创建方程后端。"""
 
 
+class _DaeResidualProblem:
+    """把残差系统与当前时间离散系数适配为 Newton 求解问题。"""
+
+    def __init__(
+        self,
+        system: Any,
+        *,
+        alpha: Mapping[str, float],
+        beta: Mapping[str, float],
+        time: float,
+        waveform: Any,
+    ) -> None:
+        import numpy as np
+
+        self._system = system
+        self._np = np
+        self.size = len(system.residuals)
+        self._alpha = np.array(
+            [float(alpha.get(name, 0.0)) for name in system.variables],
+            dtype=float,
+        )
+        self._beta = np.array(
+            [float(beta.get(name, 0.0)) for name in system.variables],
+            dtype=float,
+        )
+        self._time = float(time)
+        self._waveform = waveform
+        self._gmin_entries: list[tuple[int, int]] = []
+        for row, equation in enumerate(system.residuals):
+            name = str(getattr(equation, "name", ""))
+            if not (name.startswith("KCL(") and name.endswith(")")):
+                continue
+            var_name = f"V({name[4:-1]})"
+            try:
+                col = system.index_of(var_name)
+            except (KeyError, ValueError):
+                continue
+            self._gmin_entries.append((row, col))
+
+    def evaluate(
+        self,
+        x: Any,
+        *,
+        gmin: float = 0.0,
+        source_scale: float = 1.0,
+        iteration: int = 0,
+    ) -> tuple[Any, Any]:
+        np = self._np
+        x_array = np.asarray(x, dtype=float)
+        dots = {
+            name: float(self._alpha[index] * x_array[index] + self._beta[index])
+            for index, name in enumerate(self._system.variables)
+        }
+        evaluation = self._system.evaluate(
+            x_array,
+            dots=dots,
+            time=self._time,
+            waveform=self._waveform,
+            source_scale=source_scale,
+        )
+        residual = np.asarray(evaluation.residuals, dtype=float)
+        jacobian = np.zeros((self.size, self.size), dtype=float)
+        for row, entries in enumerate(evaluation.jacobian_x):
+            for col, value in entries:
+                jacobian[row, col] += value
+        for row, entries in enumerate(evaluation.jacobian_dot):
+            for col, value in entries:
+                jacobian[row, col] += self._alpha[col] * value
+        if gmin:
+            for row, col in self._gmin_entries:
+                residual[row] += gmin * x_array[col]
+                jacobian[row, col] += gmin
+        return residual, jacobian
+
+
 class EquationComputeBackend:
     """Equation IR 的正式执行后端。
 
@@ -184,6 +285,11 @@ class EquationComputeBackend:
         self._equation_context_type: Any = None
         self._gaussian_backend_type: Any = None
         self._history_dt: float | None = None
+        self._dae_system: Any = None
+        self._dae_integrator: DaeIntegrator | None = None
+        self._dae_program: Any = None
+        self._dae_residual_module: Any = None
+        self._dae_ready = False
         self._ensure_program()
 
     def _ensure_program(self) -> Any:
@@ -245,15 +351,19 @@ class EquationComputeBackend:
 
     def _context(self, dt: float | None) -> Any:
         self._prepare_history(dt)
-        if self._equation_context_type is None:
-            ir_module = importlib.import_module("..compiler.equations.ir", __package__)
-            self._equation_context_type = ir_module.EquationContext
-        return self._equation_context_type(
+        context_type = self._context_type()
+        return context_type(
             time=self._time,
             dt=dt,
             state=tuple(sorted(self._state_values.items())),
             integration=getattr(self._compiled, "integration", None),
         )
+
+    def _context_type(self) -> Any:
+        if self._equation_context_type is None:
+            ir_module = importlib.import_module("..compiler.equations.ir", __package__)
+            self._equation_context_type = ir_module.EquationContext
+        return self._equation_context_type
 
     def _seed_transient_state(self) -> None:
         self._history_dt = None
@@ -267,6 +377,10 @@ class EquationComputeBackend:
                 self._state_values[f"i:{edge.id}"] = float(params.get("initial", 0.0))
 
     def _solve(self, dt: float | None = None, *, collect: bool = True) -> dict[str, float]:
+        if self._dae_ready:
+            if dt is None or dt <= 0.0:
+                return self._solve_dae_dc()
+            return self._solve_dae_transient(dt, collect=collect)
         if self._gaussian_backend_type is None:
             backend_module = importlib.import_module("..compiler.equations.backend", __package__)
             self._gaussian_backend_type = backend_module.GaussianEliminationBackend
@@ -301,6 +415,267 @@ class EquationComputeBackend:
             self._collect_state(dt)
         self._sync_state_view()
         return dict(self._last_values)
+
+    def _prepare_dae(self) -> None:
+        """编译一次 DAE 残差程序并构建残差系统（仅电路模式）。"""
+        if getattr(self._compiled, "mode", "") != "circuit":
+            self._dae_ready = False
+            return
+        if self._equation_compiler is None:
+            compiler_module = importlib.import_module(
+                "..compiler.equations.compiler", __package__
+            )
+            self._equation_compiler = compiler_module.EquationCompiler()
+        if self._dae_residual_module is None:
+            self._dae_residual_module = importlib.import_module(
+                "..compiler.equations.residual", __package__
+            )
+        context_type = self._context_type()
+        context = context_type(
+            time=0.0,
+            dt=None,
+            state=(),
+            integration=getattr(self._compiled, "integration", None),
+            dae=True,
+        )
+        compiled_equation = self._equation_compiler.compile(
+            self._compiled, context=context
+        )
+        if compiled_equation.program.errors:
+            raise EquationBackendUnavailable(
+                "方程程序含错误: "
+                + "; ".join(item.message for item in compiled_equation.program.errors)
+            )
+        system = self._dae_residual_module.residual_system_from_program(
+            compiled_equation.program
+        )
+        if len(system.variables) != len(system.residuals):
+            raise EquationBackendUnavailable(
+                f"DAE 残差系统变量数({len(system.variables)})与方程数({len(system.residuals)})不一致"
+            )
+        self._dae_system = system
+        self._dae_program = compiled_equation.program
+        self._dae_integrator = DaeIntegrator(
+            method=self._integration(), variable_names=system.variables
+        )
+        self._dae_integrator.reset(system.initial_state())
+        self._dae_ready = True
+
+    def _reset_dae_integrator(self, values: Mapping[str, float] | None = None) -> None:
+        if self._dae_integrator is None or self._dae_system is None:
+            return
+        seed = dict(values or {})
+        seed.update(self._dae_system.initial_state())
+        self._dae_integrator.reset(seed)
+
+    def _solve_dae_dc(self) -> dict[str, float]:
+        import numpy as np
+
+        from ..common.limits import ComputeError
+
+        system = self._dae_system
+        if system is None:
+            raise EquationBackendUnavailable("DAE 残差系统尚未初始化")
+        problem = _DaeResidualProblem(
+            system,
+            alpha={},
+            beta={},
+            time=self._time,
+            waveform=waveform_value,
+        )
+        initial = np.array(
+            [float(self._last_values.get(name, 0.0)) for name in system.variables],
+            dtype=float,
+        )
+        solver = NonlinearSolver()
+        result = solver.solve(
+            problem,
+            initial,
+            dt=1.0,
+            is_nonlinear=bool(system.is_nonlinear),
+            sparse=False,
+            name_for_index=lambda index: system.variables[index],
+            step_limiter=(
+                self._dae_step_limiter(system) if system.is_nonlinear else None
+            ),
+        )
+        if not result.converged:
+            raise ComputeError(
+                f"DAE 直流工作点求解未收敛（残差 {result.residual:.3g}，状态 {result.status}）"
+            )
+        values = {
+            name: float(result.solution[index])
+            for index, name in enumerate(system.variables)
+        }
+        self._last_values = values
+        self._last_residual = float(result.residual)
+        self._diagnostics = {
+            "status": "ok",
+            "program": self._dae_program.fingerprint(),
+            "solver": "newton",
+            "iterations": result.iterations,
+            "converged": result.converged,
+            "method": "dc",
+        }
+        self._sync_state_view()
+        return dict(values)
+
+    def _solve_dae_transient(
+        self, dt: float, *, collect: bool = True
+    ) -> dict[str, float]:
+        import numpy as np
+
+        from ..common.limits import ComputeError
+
+        if self._dae_system is None or self._dae_integrator is None:
+            self._prepare_dae()
+        system = self._dae_system
+        integrator = self._dae_integrator
+        if system is None or integrator is None:
+            raise EquationBackendUnavailable("DAE 残差系统尚未初始化")
+        self._prepare_history(dt)
+        coefficients = integrator.coefficients(dt)
+        alpha = {name: pair[0] for name, pair in coefficients.items()}
+        beta = {name: pair[1] for name, pair in coefficients.items()}
+        problem = _DaeResidualProblem(
+            system,
+            alpha=alpha,
+            beta=beta,
+            time=self._time,
+            waveform=waveform_value,
+        )
+        state = integrator.state_values()
+        initial = np.array(
+            [float(state.get(name, 0.0)) for name in system.variables],
+            dtype=float,
+        )
+        solver = NonlinearSolver()
+        result = solver.solve(
+            problem,
+            initial,
+            dt=dt,
+            is_nonlinear=bool(system.is_nonlinear),
+            sparse=False,
+            name_for_index=lambda index: system.variables[index],
+            step_limiter=(
+                self._dae_step_limiter(system) if system.is_nonlinear else None
+            ),
+        )
+        if not result.converged:
+            raise ComputeError(
+                f"DAE 瞬态求解未收敛（残差 {result.residual:.3g}，状态 {result.status}）"
+            )
+        values = {
+            name: float(result.solution[index])
+            for index, name in enumerate(system.variables)
+        }
+        integrator.advance(values, dt)
+        self._last_values = values
+        self._last_residual = float(result.residual)
+        self._diagnostics = {
+            "status": "ok",
+            "program": self._dae_program.fingerprint(),
+            "solver": "newton",
+            "iterations": result.iterations,
+            "converged": result.converged,
+            "method": integrator.method,
+        }
+        if collect:
+            self._sync_dae_state_values(values, integrator)
+        self._sync_state_view()
+        return dict(values)
+
+    def _dae_step_limiter(self, system: Any):
+        """PN 结电压限幅钩子：复用 Diode._limit 的对数阻尼逻辑。"""
+        index = {name: position for position, name in enumerate(system.variables)}
+        junctions: list[tuple[int, int, float, float]] = []
+        for edge in getattr(self._compiled, "edges", ()):
+            kind = str(getattr(edge, "kind", "")).lower()
+            if kind not in {"diode", "zener"}:
+                continue
+            params = getattr(edge, "params", {}) or {}
+            rs = float(params.get("rs", 0.0) or 0.0)
+            junction_name = (
+                f"Vj({edge.id})" if rs > 0.0 else f"V({edge.source})"
+            )
+            if junction_name not in index:
+                continue
+            b_name = f"V({edge.target})"
+            if b_name not in index:
+                continue
+            thermal = 0.025852 * max(float(params.get("n", 1.0) or 1.0), 1e-9)
+            saturation = max(
+                float(params.get("Is", params.get("saturation", 1e-12)) or 1e-12),
+                1e-30,
+            )
+            junctions.append((index[junction_name], index[b_name], thermal, saturation))
+        if not junctions:
+            return None
+
+        def _limit(value: float, candidate: Any):
+            result = candidate.copy()
+            for j_index, b_index, thermal, saturation in junctions:
+                old_vd = float(candidate[j_index] - candidate[b_index])
+                old_guess = float(value[j_index] - value[b_index])
+                vcrit = thermal * math.log(thermal / (math.sqrt(2.0) * saturation))
+                if not math.isfinite(old_vd):
+                    limited = old_guess
+                elif old_vd > vcrit and abs(old_vd - old_guess) > 2.0 * thermal:
+                    if old_guess > 0.0:
+                        argument = 1.0 + (old_vd - old_guess) / thermal
+                        limited = (
+                            old_guess + thermal * math.log(argument)
+                            if argument > 0.0
+                            else old_guess
+                        )
+                    else:
+                        argument = old_vd / thermal
+                        limited = (
+                            thermal * math.log(argument)
+                            if argument > 0.0
+                            else old_guess
+                        )
+                else:
+                    limited = old_vd
+                if limited != old_vd:
+                    result[j_index] += limited - old_vd
+            return result
+
+        return _limit
+
+    def _sync_dae_state_values(
+        self, values: Mapping[str, float], integrator: DaeIntegrator
+    ) -> None:
+        """把 DAE 解同步到兼容状态视图；不再做第二套伴随计算。"""
+        xdot = dict(getattr(integrator, "_xdot_prev", {}) or {})
+        for edge in getattr(self._compiled, "edges", ()):
+            kind = str(getattr(edge, "kind", "")).lower()
+            if kind not in {"capacitor", "inductor"}:
+                continue
+            params = getattr(edge, "params", {}) or {}
+            va = float(values.get(f"V({edge.source})", 0.0))
+            vb = float(values.get(f"V({edge.target})", 0.0))
+            if kind == "capacitor":
+                capacitance = float(
+                    params.get("C", params.get("capacitance", 1.0e-6)) or 1.0e-6
+                )
+                dvdt = float(
+                    xdot.get(f"V({edge.source})", 0.0)
+                    - xdot.get(f"V({edge.target})", 0.0)
+                )
+                voltage = va - vb
+                current = capacitance * dvdt
+            else:
+                inductance = float(
+                    params.get("L", params.get("inductance", 1.0e-3)) or 1.0e-3
+                )
+                branch = f"I({edge.id})"
+                current = float(values.get(branch, 0.0))
+                voltage = inductance * float(xdot.get(branch, 0.0))
+            self._push_history("v", edge.id, voltage)
+            self._push_history("i", edge.id, current)
+            self._state_values[f"v:{edge.id}"] = voltage
+            self._state_values[f"i:{edge.id}"] = current
 
     def _node_voltage(self, node_id: str) -> float:
         return float(self._last_values.get(f"V({node_id})", 0.0))
@@ -388,8 +763,15 @@ class EquationComputeBackend:
         self._ensure_program()
         self._time = 0.0
         self._state_values.clear()
+        self._dae_ready = False
+        self._dae_system = None
+        self._dae_integrator = None
+        self._dae_program = None
         self._seed_transient_state()
+        self._prepare_dae()
         self._solve(None, collect=False)
+        if self._dae_ready:
+            self._reset_dae_integrator(self._last_values)
 
     def step(self, dt: float, **kwargs: Any) -> Mapping[str, Any]:
         step_dt = float(dt)
@@ -408,6 +790,257 @@ class EquationComputeBackend:
             "time": self._time,
             "values": self._solve(None),
             "residual": self._last_residual,
+        }
+
+    def operating_point(self) -> dict[str, Any]:
+        """DC 工作点：检查点保护内解 F(0, x, 0, u(0), p)=0，不推进瞬态历史。"""
+        result, _ = self._operating_point_snapshot()
+        return result
+
+    def _operating_point_snapshot(
+        self,
+    ) -> tuple[dict[str, Any], dict[str, float]]:
+        checkpoint = self.capture_checkpoint()
+        previous_values = dict(self._last_values)
+        previous_residual = self._last_residual
+        try:
+            self._time = 0.0
+            self._solve(None, collect=False)
+            dc_values = dict(self._last_values)
+            node_voltages: dict[str, float] = {}
+            for node in getattr(self._compiled, "nodes", ()):
+                display_name = getattr(node, "name", None) or str(node.id)
+                if getattr(node, "kind", "") == "ground":
+                    node_voltages[str(display_name)] = 0.0
+                else:
+                    node_voltages[str(display_name)] = float(
+                        self._last_values.get(f"V({node.id})", 0.0)
+                    )
+            elements: dict[str, dict[str, float]] = {}
+            for edge in getattr(self._compiled, "edges", ()):
+                va = float(self._last_values.get(f"V({edge.source})", 0.0))
+                vb = float(self._last_values.get(f"V({edge.target})", 0.0))
+                voltage = va - vb
+                kind = str(getattr(edge, "kind", "")).lower()
+                current = float(self._last_values.get(f"I({edge.id})", 0.0))
+                if kind == "resistor":
+                    resistance = float((getattr(edge, "params", {}) or {}).get("R", 1000.0))
+                    current = voltage / resistance if resistance else 0.0
+                elif kind == "capacitor":
+                    current = 0.0
+                elif kind == "isource":
+                    from .waveform import waveform_value
+
+                    current = float(waveform_value(getattr(edge, "params", {}) or {}, 0.0))
+                elements[str(edge.name)] = {
+                    "current": float(current),
+                    "voltage_difference": voltage,
+                    "power": float(voltage * current),
+                }
+            return (
+                {
+                    "time": 0.0,
+                    "node_voltages": node_voltages,
+                    "elements": elements,
+                    "iterations": 1,
+                    "matrix_size": len(self._last_values),
+                    "residual": float(self._last_residual),
+                    "strategies": ["equation-ir"],
+                    "sparse": False,
+                },
+                dc_values,
+            )
+        finally:
+            self.restore_checkpoint(checkpoint)
+            self._last_values = previous_values
+            self._last_residual = previous_residual
+
+    def ac_sweep(
+        self,
+        frequencies: list[float],
+        *,
+        input_source: str | None = None,
+        probes: list[str] | None = None,
+    ) -> dict[str, Any]:
+        """AC 小信号扫频：DC 工作点线性化后解 (F_x + jωF_ẋ)Δx = -F_u。"""
+        import math as _math
+        import numpy as _np
+
+        from ..common.limits import ComputeError, ValidationError
+
+        freqs = [float(item) for item in frequencies]
+        if not freqs:
+            raise ValidationError("AC 扫频至少需要一个频率点")
+        if any(not _math.isfinite(item) or item <= 0.0 for item in freqs):
+            raise ValidationError("AC 频率必须为正的有限数")
+        if any(freqs[index] >= freqs[index + 1] for index in range(len(freqs) - 1)):
+            raise ValidationError("AC 频率必须严格递增")
+
+        edges = list(getattr(self._compiled, "edges", ()))
+        sources = [
+            edge
+            for edge in edges
+            if str(getattr(edge, "kind", "")).lower() in ("vsource", "isource")
+        ]
+        if not sources:
+            raise ComputeError("AC 分析需要至少一个独立源作为激励")
+        if input_source is None:
+            input_edge = sources[0]
+        else:
+            matches = [edge for edge in sources if edge.name == input_source]
+            if not matches:
+                raise ComputeError(f"AC 分析找不到激励源 {input_source!r}")
+            input_edge = matches[0]
+
+        if getattr(self._compiled, "mode", "") != "circuit":
+            raise ComputeError("AC 小信号分析仅支持 circuit 模式")
+
+        op, dc_values = self._operating_point_snapshot()
+        if self._equation_compiler is None or self._dae_residual_module is None:
+            self._prepare_dae()
+        context_type = self._context_type()
+        context = context_type(
+            time=0.0,
+            dt=None,
+            state=(),
+            integration=getattr(self._compiled, "integration", None),
+            dae=True,
+            input_source=input_edge.id,
+        )
+        compiled_equation = self._equation_compiler.compile(
+            self._compiled, context=context
+        )
+        if compiled_equation.program.errors:
+            raise EquationBackendUnavailable(
+                "AC 方程程序含错误: "
+                + "; ".join(item.message for item in compiled_equation.program.errors)
+            )
+        system = self._dae_residual_module.residual_system_from_program(
+            compiled_equation.program
+        )
+        if len(system.variables) != len(system.residuals):
+            raise ComputeError(
+                f"AC 残差系统变量数({len(system.variables)})与方程数({len(system.residuals)})不一致"
+            )
+        size = len(system.variables)
+        index = {name: position for position, name in enumerate(system.variables)}
+        x0 = _np.array(
+            [float(dc_values.get(name, 0.0)) for name in system.variables],
+            dtype=float,
+        )
+        evaluation = system.evaluate(
+            x0,
+            dots={},
+            time=0.0,
+            inputs={input_edge.id: 0.0},
+            waveform=waveform_value,
+        )
+
+        def _dense(rows: Any) -> "_np.ndarray":
+            matrix = _np.zeros((size, size), dtype=float)
+            for row_index, entries in enumerate(rows):
+                for column, value in entries:
+                    matrix[row_index, column] += float(value)
+            return matrix
+
+        fx = _dense(evaluation.jacobian_x)
+        fdot = _dense(evaluation.jacobian_dot)
+        fu = _np.zeros(size, dtype=float)
+        input_key = input_edge.id
+        for row_index, entries in enumerate(evaluation.jacobian_u):
+            for name, value in entries:
+                if name == input_key:
+                    fu[row_index] += float(value)
+        rhs = -fu
+
+        node_names = {node.id: getattr(node, "name", node.id) for node in self._compiled.nodes}
+        names_to_id = {node_names[node.id]: node.id for node in self._compiled.nodes}
+        elements_by_name = {edge.name: edge for edge in edges}
+
+        def _node_index(node_id: str) -> int | None:
+            return index.get(f"V({node_id})")
+
+        def _probe_value(token: str, omega: float, solution: "_np.ndarray") -> complex:
+            node_id = token if token in node_names else names_to_id.get(token)
+            if node_id is not None:
+                position = _node_index(node_id)
+                return complex(solution[position]) if position is not None else 0j
+            edge = elements_by_name.get(token)
+            if edge is None:
+                raise ComputeError(f"AC 探针不存在：{token!r}")
+            kind = str(getattr(edge, "kind", "")).lower()
+            a = _node_index(edge.source)
+            b = _node_index(edge.target)
+            va = solution[a] if a is not None else 0j
+            vb = solution[b] if b is not None else 0j
+            params = getattr(edge, "params", {}) or {}
+            if kind == "resistor":
+                resistance = float(params.get("R", 1000.0))
+                return complex((va - vb) / resistance) if resistance else 0j
+            if kind == "capacitor":
+                return complex(
+                    1j * omega * float(params.get("C", 1.0e-6)) * (va - vb)
+                )
+            branch = index.get(f"I({edge.id})")
+            if branch is not None:
+                return complex(solution[branch])
+            if kind == "isource":
+                return 1.0 + 0j if edge is input_edge else 0j
+            return complex(0.0)
+
+        if probes:
+            wanted = list(probes)
+            for token in wanted:
+                if (
+                    token not in node_names
+                    and token not in names_to_id
+                    and token not in elements_by_name
+                ):
+                    raise ComputeError(f"AC 探针不存在：{token!r}")
+        else:
+            wanted = [node.id for node in self._compiled.nodes if node.kind != "ground"] + [
+                edge.name
+                for edge in edges
+                if str(getattr(edge, "kind", "")).lower()
+                in ("resistor", "capacitor", "inductor", "vsource", "isource")
+            ]
+
+        results: dict[str, dict[str, list[float]]] = {
+            token: {"real": [], "imag": [], "magnitude": [], "phase_deg": [], "db": []}
+            for token in wanted
+        }
+        solver = LinearSystemSolver(what="AC 小信号系统")
+        name_for_index = lambda position: system.variables[position]
+        for freq in freqs:
+            omega = 2.0 * _math.pi * freq
+            solution = solver.solve_complex(
+                fx + 1j * omega * fdot,
+                rhs,
+                sparse=False,
+                name_for_index=name_for_index,
+            )
+            for token in wanted:
+                value = _probe_value(token, omega, solution)
+                magnitude = float(abs(value))
+                row = results[token]
+                row["real"].append(float(value.real))
+                row["imag"].append(float(value.imag))
+                row["magnitude"].append(magnitude)
+                row["phase_deg"].append(
+                    float(_math.degrees(_math.atan2(value.imag, value.real)))
+                )
+                row["db"].append(20.0 * _math.log10(max(magnitude, 1.0e-30)))
+        return {
+            "frequencies": freqs,
+            "input": input_edge.name,
+            "probes": results,
+            "operating_point": {
+                "iterations": int(op["iterations"]),
+                "node_voltages": {
+                    str(name): float(value)
+                    for name, value in op["node_voltages"].items()
+                },
+            },
         }
 
     def diagnostics(self) -> Mapping[str, Any]:
@@ -459,6 +1092,13 @@ class EquationComputeBackend:
             "state": tuple(sorted(self._state_values.items())),
             "nodes": nodes,
             "edges": edges,
+            "history_dt": self._history_dt,
+            "values": dict(self._last_values),
+            "dae": (
+                self._dae_integrator.capture()
+                if self._dae_integrator is not None
+                else None
+            ),
         }
 
     def restore_checkpoint(self, payload: Mapping[str, Any]) -> None:
@@ -489,6 +1129,22 @@ class EquationComputeBackend:
                 if record is None or not isinstance(values, Mapping):
                     continue
                 record.state = dict(values.get("state") or {})
+        restored_values = payload.get("values")
+        if isinstance(restored_values, Mapping):
+            self._last_values = {
+                str(key): float(value) for key, value in restored_values.items()
+            }
+        dae_snapshot = payload.get("dae")
+        if isinstance(dae_snapshot, Mapping) and self._dae_integrator is None:
+            self._prepare_dae()
+        if (
+            self._dae_integrator is not None
+            and isinstance(dae_snapshot, Mapping)
+        ):
+            self._dae_integrator.restore(dae_snapshot)
+        restored_history_dt = payload.get("history_dt")
+        if restored_history_dt is not None:
+            self._history_dt = float(restored_history_dt)
 
     def reset(self) -> None:
         self._time = 0.0
@@ -498,6 +1154,8 @@ class EquationComputeBackend:
         self._last_residual = 0.0
         self._history_dt = None
         self._diagnostics.clear()
+        if self._dae_integrator is not None and self._dae_system is not None:
+            self._dae_integrator.reset(self._dae_system.initial_state())
 
     def zero_time(self) -> None:
         self._time = 0.0

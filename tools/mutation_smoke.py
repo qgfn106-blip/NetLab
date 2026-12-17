@@ -41,15 +41,15 @@ STAMP_BUILDER = "netlab/core/compute/circuit/stamp_builder.py"
 # (name, relative_path, old, new, expected, counts_toward_score)
 MUTANTS = [
     ("resistor-gain-5pct", ELEMENTS, 'self.conductance = 1.0 / float(self.params["R"])', 'self.conductance = 1.05 / float(self.params["R"])', "killed", True),
-    ("capacitor-trap-coeff", ELEMENTS, "self.conductance = 2.0 * cache / dt", "self.conductance = 1.8 * cache / dt", None, True),
-    ("inductor-trap-coeff", ELEMENTS, "self.conductance = dt / (2.0 * self.inductance)", "self.conductance = dt / (1.8 * self.inductance)", None, True),
+    ("capacitor-trap-coeff", "netlab/core/compute/integration.py", "        alpha = 2.0 / dt", "        alpha = 1.8 / dt", None, True),
+    ("inductor-trap-coeff", "netlab/core/compute/integration.py", "    coefficient = inductance * alpha", "    coefficient = 0.9 * inductance * alpha", None, True),
     ("source-gain-2pct", STAMP_BUILDER, 'sink.set_rhs(row, element.value * getattr(element, "source_scale", 1.0))', 'sink.set_rhs(row, 1.02 * element.value * getattr(element, "source_scale", 1.0))', None, True),
-    ("capacitor-value-5pct", ELEMENTS, "cache = self.capacitance", "cache = 1.05 * self.capacitance", None, True),
-    ("inductor-history-sign", ELEMENTS, "self.source_current = previous_i + self.conductance * previous_v", "self.source_current = previous_i - self.conductance * previous_v", None, True),
+    ("capacitor-value-5pct", ELEMENTS, "        self.capacitance = capacitance", "        self.capacitance = 1.05 * capacitance", None, True),
+    ("inductor-history-sign", "netlab/core/compute/integration.py", "    source_current = -rhs * conductance", "    source_current = rhs * conductance", None, True),
     # F11：梯形积分源值必须取步末值；回退成半步平均会让正弦收敛阶掉到 ~1.0。
     ("source-trapezoid-halving", ELEMENTS, "    return waveform_value(params, time)", "    return 0.5 * (waveform_value(params, time - dt) + waveform_value(params, time))", None, True),
     # F12：电感梯形首步必须用后向欧拉启动，否则阶跃响应从半步起跳。
-    ("inductor-first-step-trapezoid", ELEMENTS, "        elif not self._trapezoidal_started:", "        elif False:", None, True),
+    ("inductor-first-step-trapezoid", ELEMENTS, '            if (self.integration != "trapezoidal" or self._trapezoidal_started)', '            if (self.integration != "trapezoidal" or True)', None, True),
     # 正控制：语义等价的注释变异必须存活，用来证明“survived”分类不是把所有变异都报成 killed。
     ("control-comment-only", ELEMENTS, "from __future__ import annotations", "from __future__ import annotations  # mutation positive control", "survived", False),
 ]

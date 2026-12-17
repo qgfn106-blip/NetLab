@@ -8,7 +8,7 @@ from typing import Any, Mapping, Sequence
 from ..compiled_model import CompiledModel
 from ...domain.instances import stable_fingerprint
 from .assembly import AssembledSystem, assemble
-from .backend import GaussianEliminationBackend, SolverResult
+from .backend import GaussianEliminationBackend, SolverResult, SparseLUBackend
 from .ir import EquationContext, EquationDiagnostic, EquationProgram
 from .providers import EquationProvider, default_providers
 from .structural import SparseStructure, analyze_structure
@@ -104,7 +104,11 @@ class CompiledEquationModel:
             messages = "；".join(item.message for item in self.errors)
             raise ValueError(f"方程编译存在错误，拒绝求解：{messages}")
         config = dict(self.solver_config)
-        backend = GaussianEliminationBackend(
+        backend_name = str(config.get("backend", "gaussian_elimination"))
+        backend_type = (
+            SparseLUBackend if backend_name == "sparse_lu" else GaussianEliminationBackend
+        )
+        backend = backend_type(
             singularity_tolerance=float(config.get("singularity_tolerance", 1.0e-12))
         )
         result = backend.solve(self.system)

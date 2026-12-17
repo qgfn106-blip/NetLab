@@ -80,11 +80,11 @@ def test_signal_chain_runs_on_equation_ir_by_default() -> None:
     assert stats["values"]["output"] == pytest.approx(27.0)
 
 
-def test_runtime_falls_back_to_professional_engine_for_unsupported_model() -> None:
+def test_runtime_uses_equation_backend_for_diode_rectifier() -> None:
     compiled = Model.from_payload(build_template("diode_rectifier")).compile()
-    assert compiled.equation_status == "unsupported"
+    assert compiled.equation_status == "compiled"
     runtime = Runtime(compiled)
-    assert type(runtime.backend).__name__ == "EngineComputeBackend"
+    assert type(runtime.backend).__name__ == "EquationComputeBackend"
 
 
 def test_equation_compile_exception_becomes_formal_failure_diagnostic() -> None:

@@ -3,6 +3,7 @@ import { clamp, hashString } from "../app.utils.js";
 import { NODE_RADIUS } from "./constants.js";
 import { isPinNode, devicePins } from "./device_pins.js";
 import { nodeById, selectedEdge, nodeDisplayData } from "./model.js";
+import { gbSymbolPinOffset, gbSymbolPins, gbSymbolWorldBBox } from "./gb_symbols.js";
 const geometryActions = {};
 function setGeometryActions(actions) {
   Object.assign(geometryActions, actions);
@@ -80,7 +81,17 @@ function devicePinGroups(node) {
   });
   return { left, right, top, bottom };
 }
+function deviceRotation(node) {
+  const raw = Number(node?.data?.rotation);
+  return Number.isFinite(raw) ? raw : 0;
+}
+function deviceWorldBBox(node) {
+  if (node?.kind !== "device") return null;
+  return gbSymbolWorldBBox(String(node.params?.element || ""), deviceRotation(node));
+}
 function deviceWorldSize(node) {
+  const bbox = deviceWorldBBox(node);
+  if (bbox) return { w: bbox.w, h: bbox.h };
   const groups = devicePinGroups(node);
   const maxSide = Math.max(
     groups.left.length,
@@ -94,14 +105,16 @@ function deviceWorldSize(node) {
   return { w, h };
 }
 function deviceRect(node) {
-  const { w: worldW, h: worldH } = deviceWorldSize(node);
   const k = state.view.k;
   const center = worldToScreen(node.position || { x: 0, y: 0 });
-  const w = worldW * k;
-  const h = worldH * k;
+  const bbox = deviceWorldBBox(node);
+  const w = (bbox ? bbox.w : deviceWorldSize(node).w) * k;
+  const h = (bbox ? bbox.h : deviceWorldSize(node).h) * k;
+  const x = bbox ? center.x + bbox.x * k : center.x - w / 2;
+  const y = bbox ? center.y + bbox.y * k : center.y - h / 2;
   return {
-    x: center.x - w / 2,
-    y: center.y - h / 2,
+    x,
+    y,
     w,
     h,
     r: Math.min(w, h) / 2,
@@ -111,6 +124,17 @@ function deviceRect(node) {
   };
 }
 function devicePinLocal(node, pin) {
+  if (node?.kind === "device") {
+    const offset = gbSymbolPinOffset(
+      String(node.params?.element || ""),
+      pin?.name,
+      deviceRotation(node)
+    );
+    if (offset) {
+      const side = Math.abs(offset.dx) >= Math.abs(offset.dy) ? offset.dx < 0 ? "left" : "right" : offset.dy < 0 ? "top" : "bottom";
+      return { x: offset.dx, y: offset.dy, side };
+    }
+  }
   const { w, h } = deviceWorldSize(node);
   const groups = devicePinGroups(node);
   const leftIndex = groups.left.findIndex((item) => item.name === pin.name);
@@ -172,6 +196,49 @@ function snapWorld(x, y, alt = false) {
   const grid = Number(state.ui?.grid) || 20;
   if (!state.ui?.snap || alt) return { x, y };
   return { x: Math.round(x / grid) * grid, y: Math.round(y / grid) * grid };
+}
+function snapNodePosition(node, x, y, alt = false, movingIds) {
+  const grid = Number(state.ui?.grid) || 20;
+  if (!state.ui?.snap || alt || node?.kind !== "device") return snapWorld(x, y, alt);
+  const pinsFor = (item) => {
+    const declared = devicePins(item);
+    if (declared.length) return declared.map((pin) => devicePinLocal(item, pin));
+    return (gbSymbolPins(String(item?.params?.element || "")) || []).map((pin) => devicePinLocal(item, { name: pin.name }));
+  };
+  const pins = pinsFor(node);
+  if (!pins.length) return snapWorld(x, y, alt);
+  const threshold = Math.max(6, grid * 0.6);
+  let magnet = null;
+  const targets = [];
+  for (const other of state.scene?.nodes || []) {
+    if (!other || other === node || node.id && other.id === node.id || movingIds?.has(other.id)) continue;
+    const pos = other.position;
+    if (!pos) continue;
+    if (other.kind === "device") {
+      for (const local of pinsFor(other)) targets.push({ x: pos.x + local.x, y: pos.y + local.y });
+    } else if (other.kind === "node" || other.kind === "ground") {
+      targets.push({ x: pos.x, y: pos.y });
+    }
+  }
+  for (const pin of pins) {
+    const px = x + pin.x;
+    const py = y + pin.y;
+    for (const target of targets) {
+      const d = Math.hypot(target.x - px, target.y - py);
+      if (d <= threshold && (!magnet || d < magnet.d)) {
+        magnet = { d, x: target.x - pin.x, y: target.y - pin.y };
+      }
+    }
+  }
+  if (magnet) return { x: magnet.x, y: magnet.y };
+  let best = null;
+  for (const pin of pins) {
+    const cx = Math.round((x + pin.x) / grid) * grid - pin.x;
+    const cy = Math.round((y + pin.y) / grid) * grid - pin.y;
+    const d = Math.hypot(cx - x, cy - y);
+    if (!best || d < best.d) best = { d, x: cx, y: cy };
+  }
+  return best ? { x: best.x, y: best.y } : snapWorld(x, y, alt);
 }
 function portOut(node) {
   const rect = nodeRect(node);
@@ -444,7 +511,9 @@ export {
   devicePinScreen,
   devicePinWired,
   deviceRect,
+  deviceRotation,
   deviceSupplyLabel,
+  deviceWorldBBox,
   deviceWorldSize,
   distanceToPath,
   edgeEndpointHit,
@@ -461,6 +530,7 @@ export {
   portOut,
   screenToWorld,
   setGeometryActions,
+  snapNodePosition,
   snapWorld,
   vectorForNode,
   waypointHitAt,

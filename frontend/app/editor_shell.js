@@ -292,7 +292,7 @@ function toggleSymbol() {
   state.ui.symbol = state.ui.symbol === "gb" ? "classic" : "gb";
   requestDraw();
   markProjectDirty();
-  toast(`\u7B26\u53F7\u98CE\u683C\uFF1A${state.ui.symbol === "gb" ? "GB \u77E9\u5F62" : "\u7ECF\u5178\u5706\u5F62"}\uFF08\u4EC5\u672C\u5DE5\u7A0B\uFF09`, "info", 2600);
+  toast(`\u7B26\u53F7\u98CE\u683C\uFF1A${state.ui.symbol === "gb" ? "GB/T 4728 \u7B26\u53F7" : "\u7ECF\u5178\u7B26\u53F7"}\uFF08\u4EC5\u672C\u5DE5\u7A0B\uFF09`, "info", 2600);
 }
 function applyProjectUi(uiSettings) {
   if (!uiSettings || typeof uiSettings !== "object") return;

@@ -7,7 +7,7 @@ import { toast } from "./desktop.js";
 import { jsonRequest } from "./net.js";
 import { selectedNode, selectedEdge, nodeById, edgeById } from "./model.js";
 import { drawGraph, requestDraw } from "./canvas_render.js";
-import { screenToWorld, nodeDiameter, nodeRect, snapWorld, edgeEndpointHit, waypointHitAt, anchorSideFor, edgePathPoints, pathMidpoint } from "./geometry.js";
+import { screenToWorld, nodeDiameter, nodeRect, snapWorld, snapNodePosition, edgeEndpointHit, waypointHitAt, anchorSideFor, edgePathPoints, pathMidpoint } from "./geometry.js";
 import { multiSelection, toggleMultiSelection, pushUndoSnapshot } from "./commands.js";
 import { switchTab } from "./editor_runtime.js";
 import { completeWireTool, onContextMenu, patchEdgeGeometry, patchNodeGeometry, queuePositionSave, wireToolEndpointAt, closePopups, openAddMenu, openLinkMenu, createWire, renderInspector, selectEntity, hitTest, nearestNodeWithin, task, zoomAt } from "./editor_services.js";
@@ -335,13 +335,14 @@ function onPointerMove(event) {
     const dx = (point.x - drag.startX) / k;
     const dy = (point.y - drag.startY) / k;
     const origins = drag.origins;
+    const movingIds = new Set(origins.keys());
     let appliedDx = dx;
     let appliedDy = dy;
     let firstOrigin = true;
     for (const [id, origin] of origins) {
       const node = nodeById(id);
       if (!node?.position) continue;
-      const snapped = snapWorld(origin.x + dx, origin.y + dy, event.altKey);
+      const snapped = snapNodePosition(node, origin.x + dx, origin.y + dy, event.altKey, movingIds);
       if (firstOrigin) {
         appliedDx = snapped.x - origin.x;
         appliedDy = snapped.y - origin.y;
@@ -369,7 +370,7 @@ function onPointerMove(event) {
     if (!node) return;
     const rawX = clamp(drag.originX + (point.x - drag.startX) / k, -1e4, 1e4);
     const rawY = clamp(drag.originY + (point.y - drag.startY) / k, -1e4, 1e4);
-    const snapped = snapWorld(rawX, rawY, event.altKey);
+    const snapped = snapNodePosition(node, rawX, rawY, event.altKey);
     node.position.x = snapped.x;
     node.position.y = snapped.y;
     drag.moved = true;

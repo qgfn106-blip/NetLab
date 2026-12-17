@@ -6,8 +6,9 @@
     "node": ">=20"
   },
   "scripts": {
+    "gen:symbols": "node scripts/gen_gb_symbols.mjs",
     "gen:theme": "node scripts/gen_theme_css.mjs",
-    "build": "node scripts/gen_theme_css.mjs && node scripts/build.mjs",
+    "build": "node scripts/gen_gb_symbols.mjs && node scripts/gen_theme_css.mjs && node scripts/build.mjs",
     "typecheck": "tsc -p tsconfig.json --noEmit",
     "test:utils": "node --test tests/*.test.mjs",
     "test": "node --test tests/*.test.mjs",

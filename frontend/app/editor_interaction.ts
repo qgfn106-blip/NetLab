@@ -54,7 +54,7 @@ import { renderSpecPane, scheduleSpecRender, renderExtensionPanel, refreshExtens
 import { applyNumericProjectUi, AUTOSAVE_ENABLED_KEY, setProjectActions, setProjectFileInput, markProjectDirty, projectSaved, rememberRecent, loadRecent, updateProjectPanel, buildProjectPayload, projectDownloadText as downloadText, saveProject, importProjectText, openProject, openProjectPath, newProject, recoverAutosave, autosaveProject, maybeOfferRecovery, initProject } from './project.js';
 import { ACCENT_SWATCHES, PREF_CACHE_KEY, PREF_DEFAULTS, FONT_SCALES, RADIUS_STEPS, LINE_STEPS, CHART_MODES, activeAccent, computeRuntimeOverride, applyAppearance, resolveTheme, readPrefCache, writePrefCache, loadUiPrefs, PREF_SETTING_KEYS, setPref, syncPrefControls, setAppearanceActions } from './appearance.js';
 import { initAppearanceControls, resetAppearance, saveAutosaveSetting, TelemetryQuality, formatQualityNumber, setQualityText, refreshTelemetryQuality, setAppearanceControlActions } from './appearance_controls.js';
-import { setGeometryActions, worldToScreen, screenToWorld, nodeDiameter, nodeRect, isModuleNode, devicePinGroups, deviceWorldSize, deviceRect, devicePinLocal, devicePinWired, deviceSupplyLabel, deviceMissingPins, deviceImplicitGroundPin, deviceInactive, devicePinScreen, snapWorld, portOut, portIn, curveFor, nodeCenterScreen, anchorPoint, edgeEndpointHit, waypointHitAt, anchorSideFor, anchorScreenPoint, edgePathPoints, pathSegments, pathPointAt, pathMidpoint, pathEndAngle, distanceToPath, vectorForNode, bezierPoint } from './geometry.js';
+import { setGeometryActions, worldToScreen, screenToWorld, nodeDiameter, nodeRect, isModuleNode, devicePinGroups, deviceWorldSize, deviceRect, devicePinLocal, devicePinWired, deviceSupplyLabel, deviceMissingPins, deviceImplicitGroundPin, deviceInactive, devicePinScreen, snapWorld, snapNodePosition, portOut, portIn, curveFor, nodeCenterScreen, anchorPoint, edgeEndpointHit, waypointHitAt, anchorSideFor, anchorScreenPoint, edgePathPoints, pathSegments, pathPointAt, pathMidpoint, pathEndAngle, distanceToPath, vectorForNode, bezierPoint } from './geometry.js';
 import { analysisSignalKey, analysisGet, setAnalysisOutput, runAnalysisMetrics, runAnalysisSpectrum, runAnalysisPeriod, runAnalysisMath, runAnalysisTransfer, fmtComplex, analysisTFSummary, runAnalysisTF, drawAnalysisTF, tfRange, drawTFBode, tfBodeCursorFromEvent, attachTfCursor, drawTFStep, drawTFPoles, exportTFStateSpace, sendCurveToPlotKit, sendTFToPlotKit, phaseSeriesForPlotKit, sendPhaseToPlotKit, exportAnalysisCsv, drawAnalysisSpectrum, setAnalysisActions } from './analysis.js';
 import { analEscape, analNum, analToken, analysisWarn, openAnalysis, closeAnalysis, selectAnalTab, runOperatingPoint } from './ac_analysis.js';
 import { pkChannelCache, pkKeyShort, pkCheckedKeys, renderPkChannels, showPkChannelLoadError, refreshPkChannels, retryPlotkit, reloadPlotkitFrame, PrecomputeProgress, mountPrecomputeBar, paintPrecomputeBar, runPrecomputeWithProgress, syncAfterPrecompute, applyPkChannels, pkKeysForSelectedNode, initPlotkitDataBar, setPlotkitDataActions } from './plotkit_data.js';
@@ -420,13 +420,14 @@ export function onPointerMove(event: PointerEvent) {
     const dx = (point.x - drag.startX!) / k;
     const dy = (point.y - drag.startY!) / k;
     const origins = drag.origins as Map<string, { x: number; y: number }>;
+    const movingIds = new Set<string>(origins.keys());
     let appliedDx = dx;
     let appliedDy = dy;
     let firstOrigin = true;
     for (const [id, origin] of origins) {
       const node = nodeById(id);
       if (!node?.position) continue;
-      const snapped = snapWorld(origin.x + dx, origin.y + dy, event.altKey);
+      const snapped = snapNodePosition(node, origin.x + dx, origin.y + dy, event.altKey, movingIds);
       if (firstOrigin) {
         appliedDx = snapped.x - origin.x;
         appliedDy = snapped.y - origin.y;
@@ -455,7 +456,7 @@ export function onPointerMove(event: PointerEvent) {
     if (!node) return;
     const rawX = clamp(drag.originX! + (point.x - drag.startX!) / k, -10000, 10000);
     const rawY = clamp(drag.originY! + (point.y - drag.startY!) / k, -10000, 10000);
-    const snapped = snapWorld(rawX, rawY, event.altKey);
+    const snapped = snapNodePosition(node, rawX, rawY, event.altKey);
     node.position!.x = snapped.x;
     node.position!.y = snapped.y;
     drag.moved = true;

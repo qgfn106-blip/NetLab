@@ -157,7 +157,8 @@ export function drawNodes() {
           ctx.font = `${metaSize}px "Cascadia Code", Consolas, monospace`;
           ctx.fillText(node.id.slice(-4), cx + radius * 0.9, cy - radius - 13);
         }
-      } else if (showDetail && customLabel) {
+      } else if (showDetail && customLabel && node.kind !== 'device') {
+        // 器件（device）的位号/参数已由 GB 符号的 label_slots 绘制，不再在下方重复叠字。
         const nameSize2 = clamp(10.5 * k, 6.5, 13);
         const valueSize2 = clamp(8.6 * k, 5, 12);
         const labelY = node.kind === 'device'

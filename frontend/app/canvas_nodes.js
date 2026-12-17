@@ -144,7 +144,7 @@ function drawNodes() {
         ctx.font = `${metaSize}px "Cascadia Code", Consolas, monospace`;
         ctx.fillText(node.id.slice(-4), cx + radius * 0.9, cy - radius - 13);
       }
-    } else if (showDetail && customLabel) {
+    } else if (showDetail && customLabel && node.kind !== "device") {
       const nameSize2 = clamp(10.5 * k, 6.5, 13);
       const valueSize2 = clamp(8.6 * k, 5, 12);
       const labelY = node.kind === "device" ? rect.y + rect.h + Math.max(11, 11 * k) : cy + (radius < 20 ? Math.max(14, radius + 8) : radius * 0.62);

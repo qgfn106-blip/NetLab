@@ -1,6 +1,6 @@
 # 原理图导出与 GB 绘图方案（基于现有 SchemDraw/Canvas 的修订版）
 
-> 状态：**方案修订版 · PENDING_USER_AUTHORIZATION**（本次只修改本文档，未修改产品代码、测试或配置）
+> 状态：**已批准实施（用户 2026-12-18 选择 A）· 按 §15 的 M1 → M2 → M3 顺序推进**
 > 基线：NetLab 当前工作树；现有前端绘图与后端 SchemDraw 导出代码已按真实源码核对。
 > 本版目标：不是另起一套绘图系统，而是让导出端复用现有场景几何、引脚和 GB 风格规则，同时保留 SchemDraw 作为 SVG 渲染器。
 
@@ -437,3 +437,43 @@ S0 真实 inventory/单位/fixture
 - `NetlabHome/frontend/app.ts:4654-4662`；
 - `NetlabHome/frontend/app/settings_guide.ts:29-75`；
 - `NetlabHome/frontend/index.html:314-317`。
+
+---
+
+## 15. 已批准的三阶段改造（2026-12-18）
+
+用户选择 **A：M1 → M2 → M3 全部开工**。在独立工作树 `ProjectPoint-worktrees/gb-schematic-ux`
+（分支 `feat/gb-schematic-ux`）实施，不触碰并行会话的 `docs/phase3-status-sync`。
+
+### M1 一套符号，两处使用
+
+- [x] 以 `netlab/core/compute/symbols/gb.json` 为唯一符号/引脚几何源，生成前端 TS 模块（`frontend/scripts/gen_gb_symbols.mjs` → `frontend/app/gb_symbols_data.ts`）；构建时校验生成物与 gb.json 一致。
+- [x] `drawGbDeviceNode` 改用同一套 primitives（line / polyline / circle / arc / polygon / text）画 GB/T 4728 图形。
+- [x] 画布引脚锚点改用 gb.json 的 pin 坐标（按旋转/镜像变换），器件尺寸由符号 bbox 推出；拖拽/吸附按引脚对齐网格与已连引脚。
+- [x] 每个引脚加外伸 stub + 端帽；引脚名移到外侧并按方向避让；V+/V− 用符号或外置标注，不与图形重叠。
+
+### M2 节点与网络交互
+
+- [ ] GB 模式节点默认原理图样式：junction 实心点、命名端口小空心圆；名称/电压仅在选中、悬停或放大到阈值时旁注；ground 用地符号。
+- [ ] 布线器：端口外法线 stub → 正交路由（L/Z 形，避让元件 bbox 与已有线段）→ 共用节点/引脚按 lane 间距分道；手动折点优先；选中导线可拖折点改道。
+- [ ] 节点、地、器件、引脚由同一套几何计算屏幕位置，保证「看到的就是导出的」。
+
+### M3 导出窗口
+
+- [ ] 弹窗左侧实时 SVG 预览（参数变化 debounce 后调用现有 `/api/export/schematic`），右侧参数：样式（跟随工程/GB/经典）、布线（正交/自由）、显示参数值、图纸留白/缩放、标题信息、格式、目标。
+- [ ] 预览与最终导出同一接口同一参数。
+- [ ] 修对齐：导出端点与画布引脚锚点同源，节点锚点与半径同源，SVG viewBox 按内容居中留白。
+- [ ] 回归测试：每条 wire 端点与引脚锚点误差 < 1e-6、无零长度段、线不穿器件 bbox。
+
+### 验收方式
+
+每步用 RLC/运放电路做 fixture：pytest 结构断言 + 前端 `node --test` + e2e + 截图。
+实施结果在本节逐项回填，并在文末记录实测数据。
+
+### 实施结果（M1，2026-12-18）
+
+- 生成链：`frontend/scripts/gen_gb_symbols.mjs` 从 `netlab/core/compute/symbols/gb.json` 生成 `frontend/app/gb_symbols_data.ts`（40 个符号，源 sha256 `13c6a2daf824…`）；`frontend/scripts/build.mjs` 每次构建逐字比对生成物与 gb.json，不一致直接抛错；`npm run gen:symbols` 可重新生成。
+- 渲染：`frontend/app/gb_symbols.ts` 的 `drawGbSymbol` 按 primitives（line / polyline / polygon / circle / arc / text）绘制并保留 gb / classic 两套变体；`drawGbDeviceNode` 改用符号绘制，位号与参数按 `label_slots` 槽位绘制并移除了旧的大标签叠字；引脚端帽、引脚名（含 V+/V− 等电源引脚）和自动接地标记都取 gb.json 引脚坐标。
+- 几何：`deviceWorldSize` / `deviceRect` / `devicePinLocal` 由符号 bbox 与 pin 坐标推出（gb.json 为 y 向上，屏幕为 y 向下，旋转按 `x' = x cosθ + y sinθ, y' = x sinθ − y cosθ`）；新增 `snapNodePosition`，拖拽器件时把引脚对齐网格，并在 0.6 格阈值内磁吸到其它节点中心或其它器件引脚。
+- stub 说明：gb.json 每个符号的引线已画到 pin 端点，若再向外加 stub 会超出导线连接点造成错位；因此只补端帽与外侧引脚名，不再加外伸线段。
+- 实测：`npx tsc -p tsconfig.json --noEmit` 通过；`node --test tests/*.test.mjs` 104/104 通过（新增 `tests/gb_symbols.test.mjs` 5 项：生成物同源、schema 校验、偏移/旋转/AABB/标签槽、绘制调用、几何/吸附）；Playwright 真机截图 `reports/e2e/gb_shot/gb.png` 与 `classic.png`，console/page error 均为空。

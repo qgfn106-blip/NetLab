@@ -1,9 +1,10 @@
 import { C, tokens } from "./colors.js";
 import { state } from "./state.js";
 import { clamp } from "../app.utils.js";
-import { deviceImplicitGroundPin, deviceInactive, devicePinLocal, deviceSupplyLabel } from "./geometry.js";
+import { deviceImplicitGroundPin, deviceInactive, devicePinLocal, deviceRotation, deviceSupplyLabel } from "./geometry.js";
 import { deviceElementSpec, devicePins } from "./device_pins.js";
 import { nodeKindLabel } from "./canvas_base.js";
+import { drawGbSymbol, gbSymbolLabelOffset, gbSymbolTextAlign } from "./gb_symbols.js";
 function drawGbCircuitNode(ctx2, node, cx, cy, radius, accent, isSelected, isHovered, k, appearance = {}) {
   const style = state.ui?.nodeStyle || "circle";
   const color = appearance.strokeColor || (isSelected ? C("#a8541f") : isHovered ? tokens().edgeHover : tokens().labelText);
@@ -131,101 +132,186 @@ function drawGbFunctionGlyph(ctx2, node, cx, cy, radius, accent, isSelected, isH
   ctx2.restore();
 }
 function drawGbDeviceNode(ctx2, node, rect, accent, isSelected, isHovered, k, appearance = {}) {
+  const element = String(node?.params?.element || "");
+  const spec = deviceElementSpec(node);
   const color = appearance.strokeColor || (isSelected ? C("#a8541f") : isHovered ? tokens().edgeHover : accent);
   const inactive = Boolean(state.sim?.running) && deviceInactive(node);
+  const baseFill = appearance.fillColor || C("#faf8f2");
+  const textColor = appearance.textColor || color;
+  const rotation = deviceRotation(node);
+  const style = state.ui?.symbol === "classic" ? "classic" : "gb";
+  const cx = Number(rect.cx);
+  const cy = Number(rect.cy);
+  const strokeWidth = isSelected ? 1.8 : 1.2;
   ctx2.save();
   ctx2.strokeStyle = color;
-  ctx2.lineWidth = isSelected ? 1.8 : 1.2;
-  ctx2.fillStyle = appearance.fillColor || C("#faf8f2");
+  ctx2.fillStyle = baseFill;
+  ctx2.lineWidth = strokeWidth;
   if (inactive) {
     ctx2.save();
     ctx2.shadowColor = tokens().dangerShadow;
     ctx2.shadowBlur = 16 * k;
     ctx2.strokeStyle = C("#dc2626");
     ctx2.lineWidth = 2;
-    ctx2.strokeRect(rect.x, rect.y, rect.w, rect.h);
+    ctx2.beginPath();
+    ctx2.rect(rect.x, rect.y, rect.w, rect.h);
+    ctx2.stroke();
     ctx2.restore();
-    ctx2.strokeStyle = color;
-    ctx2.lineWidth = isSelected ? 1.8 : 1.2;
   }
-  ctx2.beginPath();
-  ctx2.rect(rect.x, rect.y, rect.w, rect.h);
-  ctx2.fill();
-  ctx2.stroke();
-  const spec = deviceElementSpec(node);
-  const cx = rect.cx;
-  const cy = rect.cy;
-  ctx2.fillStyle = appearance.textColor || color;
-  ctx2.textAlign = "center";
-  ctx2.textBaseline = "middle";
-  ctx2.font = `600 ${clamp(9 * k, 7, 12)}px "Cascadia Code", Consolas, monospace`;
-  ctx2.fillText(spec?.label || node.params?.block_name || node.params?.element || "\u5668\u4EF6", cx, cy);
+  if (isSelected) {
+    ctx2.save();
+    ctx2.setLineDash([4, 3]);
+    ctx2.strokeStyle = C("rgba(168, 84, 31, 0.55)");
+    ctx2.lineWidth = 1;
+    ctx2.strokeRect(rect.x - 3, rect.y - 3, rect.w + 6, rect.h + 6);
+    ctx2.restore();
+  }
+  const drew = drawGbSymbol(ctx2, element, style, cx, cy, k, rotation, {
+    color,
+    textColor,
+    lineWidth: strokeWidth
+  });
+  if (!drew) {
+    ctx2.beginPath();
+    ctx2.rect(rect.x, rect.y, rect.w, rect.h);
+    ctx2.fill();
+    ctx2.stroke();
+    ctx2.fillStyle = textColor;
+    ctx2.textAlign = "center";
+    ctx2.textBaseline = "middle";
+    ctx2.font = `600 ${clamp(9 * k, 7, 12)}px "Cascadia Code", Consolas, monospace`;
+    ctx2.fillText(
+      String(spec?.label || node?.params?.block_name || element || "\u5668\u4EF6"),
+      cx,
+      cy
+    );
+  } else {
+    drawGbDeviceLabels(ctx2, node, element, rotation, cx, cy, k, textColor);
+  }
   const showNames = k > 0.55 && state.ui.showPins !== false;
   for (const pin of devicePins(node)) {
     const local = devicePinLocal(node, pin);
     const px = cx + local.x * k;
     const py = cy + local.y * k;
-    const inwardX = local.side === "left" ? 1 : local.side === "right" ? -1 : 0;
-    const inwardY = local.side === "bottom" ? -1 : local.side === "top" ? 1 : 0;
-    if (inwardX || inwardY) {
+    if (!drew) {
+      const stub = 8 * k;
+      ctx2.save();
+      ctx2.strokeStyle = color;
+      ctx2.lineWidth = Math.max(1, 1.1 * k);
       ctx2.beginPath();
-      ctx2.moveTo(px, py);
-      ctx2.lineTo(px + inwardX * 8 * k, py + inwardY * 8 * k);
+      if (local.side === "left") {
+        ctx2.moveTo(px, py);
+        ctx2.lineTo(px + stub, py);
+      } else if (local.side === "right") {
+        ctx2.moveTo(px, py);
+        ctx2.lineTo(px - stub, py);
+      } else if (local.side === "top") {
+        ctx2.moveTo(px, py);
+        ctx2.lineTo(px, py + stub);
+      } else {
+        ctx2.moveTo(px, py);
+        ctx2.lineTo(px, py - stub);
+      }
       ctx2.stroke();
+      ctx2.restore();
     }
     ctx2.beginPath();
-    ctx2.arc(px, py, 2.8 * k, 0, Math.PI * 2);
+    ctx2.arc(px, py, (drew ? 2.2 : 2.8) * k, 0, Math.PI * 2);
     ctx2.fillStyle = pin.required ? color : tokens().pinFill;
     ctx2.fill();
     if (showNames) {
-      const label = deviceSupplyLabel(node, pin);
+      const supply = deviceSupplyLabel(node, pin);
+      const text = supply || String(pin.name || "");
+      ctx2.save();
       ctx2.fillStyle = C("#6f695f");
       ctx2.font = `${clamp(6.5 * k, 4.5, 9)}px "Cascadia Code", Consolas, monospace`;
+      ctx2.textBaseline = "middle";
       if (local.side === "left") {
         ctx2.textAlign = "right";
-        ctx2.fillText(label, px - 7 * k, py);
+        ctx2.fillText(text, px - 7 * k, py);
       } else if (local.side === "right") {
         ctx2.textAlign = "left";
-        ctx2.fillText(label, px + 7 * k, py);
+        ctx2.fillText(text, px + 7 * k, py);
       } else if (local.side === "top") {
         ctx2.textAlign = "center";
-        ctx2.fillText(label, px, py - 10 * k);
+        ctx2.fillText(text, px, py - 10 * k);
       } else {
         ctx2.textAlign = "center";
-        ctx2.fillText(label, px, py + 10 * k);
+        ctx2.fillText(text, px, py + 10 * k);
       }
+      ctx2.restore();
     }
   }
   const implicitPin = deviceImplicitGroundPin(node);
-  if (implicitPin) {
-    const local = devicePinLocal(node, devicePins(node).find((pin) => pin.name === implicitPin));
-    const gx = cx + local.x * k;
-    const gy = cy + local.y * k;
-    const dir = local.side === "top" ? -1 : 1;
-    ctx2.strokeStyle = C("#6f695f");
-    ctx2.lineWidth = 1.2;
+  const implicitSpec = implicitPin ? devicePins(node).find((pin) => pin.name === implicitPin) : null;
+  if (implicitPin && implicitSpec) {
+    const local = devicePinLocal(node, implicitSpec);
+    const px = cx + local.x * k;
+    const py = cy + local.y * k;
     ctx2.beginPath();
-    ctx2.moveTo(gx, gy);
-    ctx2.lineTo(gx, gy + dir * 6 * k);
-    ctx2.stroke();
-    for (let row = 0; row < 3; row += 1) {
-      const half = (5 - row * 1.4) * k;
-      const y = gy + dir * (6 + row * 4) * k;
-      ctx2.beginPath();
-      ctx2.moveTo(gx - half, y);
-      ctx2.lineTo(gx + half, y);
-      ctx2.stroke();
-    }
-    if (showNames) {
-      ctx2.fillStyle = C("#6f695f");
-      ctx2.font = `${clamp(6 * k, 4.2, 8.5)}px "Cascadia Code", Consolas, monospace`;
-      ctx2.textAlign = "center";
-      ctx2.fillText("\u81EA\u52A8\u63A5\u5730", gx, gy + dir * 22 * k);
-    }
+    ctx2.arc(px, py, 2.2 * k, 0, Math.PI * 2);
+    ctx2.fillStyle = color;
+    ctx2.fill();
   }
   ctx2.restore();
 }
+const DEVICE_VALUE_UNITS = [
+  ["R", "\u03A9"],
+  ["C", "F"],
+  ["L", "H"],
+  ["V", "V"],
+  ["I", "A"]
+];
+function formatDeviceValue(value) {
+  if (!Number.isFinite(value)) return "";
+  if (value === 0) return "0";
+  const abs = Math.abs(value);
+  if (abs >= 1e-4 && abs < 1e6) return String(Number(value.toPrecision(6)));
+  return value.toExponential(5).replace(/(\.\d*?)0+e/, "$1e").replace(/\.e/, "e").replace("e+", "e");
+}
+function deviceValueText(node) {
+  const params = node?.params || {};
+  const parts = [];
+  for (const [key, unit] of DEVICE_VALUE_UNITS) {
+    if (!Object.prototype.hasOwnProperty.call(params, key)) continue;
+    const raw = params[key];
+    if (raw === null || raw === void 0 || typeof raw === "boolean") continue;
+    const value = Number(raw);
+    if (!Number.isFinite(value)) continue;
+    parts.push(`${formatDeviceValue(value)}${unit}`);
+  }
+  return parts.join(" / ");
+}
+function drawGbDeviceLabels(ctx2, node, element, rotation, cx, cy, k, textColor) {
+  const designator = String(node?.name || "");
+  if (designator) {
+    const slot = gbSymbolLabelOffset(element, rotation, "designator");
+    if (slot) {
+      ctx2.save();
+      ctx2.fillStyle = textColor;
+      ctx2.font = `600 ${clamp(10.5 * k, 7, 13)}px "Cascadia Code", Consolas, monospace`;
+      ctx2.textAlign = gbSymbolTextAlign(slot.anchor);
+      ctx2.textBaseline = "middle";
+      ctx2.fillText(designator, cx + slot.x * k, cy + slot.y * k);
+      ctx2.restore();
+    }
+  }
+  const value = deviceValueText(node);
+  if (value && k > 0.5 && state.ui.cardValue !== false) {
+    const slot = gbSymbolLabelOffset(element, rotation, "value");
+    if (slot) {
+      ctx2.save();
+      ctx2.fillStyle = C("#6f695f");
+      ctx2.font = `500 ${clamp(8.5 * k, 5.5, 11)}px "Cascadia Code", Consolas, monospace`;
+      ctx2.textAlign = gbSymbolTextAlign(slot.anchor);
+      ctx2.textBaseline = "middle";
+      ctx2.fillText(value, cx + slot.x * k, cy + slot.y * k);
+      ctx2.restore();
+    }
+  }
+}
 export {
+  deviceValueText,
   drawGbCircuitNode,
   drawGbDeviceNode,
   drawGbFunctionGlyph

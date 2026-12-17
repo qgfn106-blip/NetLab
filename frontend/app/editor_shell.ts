@@ -352,7 +352,7 @@ export function toggleSymbol() {
   state.ui.symbol = state.ui.symbol === 'gb' ? 'classic' : 'gb';
   requestDraw();
   markProjectDirty();
-  toast(`符号风格：${state.ui.symbol === 'gb' ? 'GB 矩形' : '经典圆形'}（仅本工程）`, 'info', 2600);
+  toast(`符号风格：${state.ui.symbol === 'gb' ? 'GB/T 4728 符号' : '经典符号'}（仅本工程）`, 'info', 2600);
 }
 export function applyProjectUi(uiSettings: Record<string, unknown>) {
   if (!uiSettings || typeof uiSettings !== 'object') return;

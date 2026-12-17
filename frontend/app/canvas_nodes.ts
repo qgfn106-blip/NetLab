@@ -192,7 +192,7 @@ export function drawNodes() {
             }
           }
         }
-      } else if (!customLabel || !gbStyle) {
+      } else if (!customLabel || (!gbStyle && !isDeviceNode)) {
         // 仅旧式节点/旧符号风格保留“缩小成圆点”的兜底；GB 电路自绘节点与器件不叠加这个半透明圆盘。
         ctx.fillStyle = accent;
         ctx.globalAlpha = 0.2;

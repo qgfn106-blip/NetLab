@@ -269,6 +269,7 @@ function openExportDialog(options) {
         return;
       }
       if (previewTimer !== null) clearTimeout(previewTimer);
+      previewSeq += 1;
       previewTimer = setTimeout(() => {
         previewTimer = null;
         void runPreview(readChoice());

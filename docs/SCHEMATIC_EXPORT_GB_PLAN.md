@@ -450,12 +450,12 @@ S0 真实 inventory/单位/fixture
 - [x] 以 `netlab/core/compute/symbols/gb.json` 为唯一符号/引脚几何源，生成前端 TS 模块（`frontend/scripts/gen_gb_symbols.mjs` → `frontend/app/gb_symbols_data.ts`）；构建时校验生成物与 gb.json 一致。
 - [x] `drawGbDeviceNode` 改用同一套 primitives（line / polyline / circle / arc / polygon / text）画 GB/T 4728 图形。
 - [x] 画布引脚锚点改用 gb.json 的 pin 坐标（按旋转/镜像变换），器件尺寸由符号 bbox 推出；拖拽/吸附按引脚对齐网格与已连引脚。
-- [x] 每个引脚加外伸 stub + 端帽；引脚名移到外侧并按方向避让；V+/V− 用符号或外置标注，不与图形重叠。
+- [x] 每个引脚加端帽 + 外侧引脚名（gb.json 自身引线已到 pin，未再外伸 stub，见下）；引脚名按方向避让；V+/V− 用符号或外置标注，不与图形重叠。
 
 ### M2 节点与网络交互
 
 - [x] GB 模式节点默认原理图样式：junction 实心点、命名端口小空心圆；名称/电压仅在选中、悬停或放大到阈值时旁注；ground 用地符号。
-- [x] 布线器：端口外法线 stub → 正交路由（L/Z 形，避让元件 bbox 与已有线段）→ 共用节点/引脚按 lane 间距分道；手动折点优先；选中导线可拖折点改道。
+- [x] 布线器：端口外法线 stub → 正交路由（L/Z 形，避让元件 bbox）→ 共用节点/引脚按 lane 间距分道；手动折点优先。（复核缺口：已布线段未纳入障碍；自动正交线无折点拖拽，见本节末「复核记录」）
 - [x] 节点、地、器件、引脚由同一套几何计算屏幕位置（画布侧已统一；导出一侧的引脚对齐差异见 M3）。
 
 ### M3 导出窗口
@@ -496,3 +496,9 @@ S0 真实 inventory/单位/fixture
 - 测试：后端 `test_schematic_export_render.py` 新增 `test_decorate_svg_margin_and_scale_control_viewbox_and_physical_size`、`test_export_endpoint_passes_margin_and_scale`（含 margin=121 / scale=0.1 返回 422）；`test_schematic_export_routing.py` 的 `test_rotated_label_slots_are_used` 按修正后的旋转方向更新期望（R2 顺时针 90° 后 designator 在右、value 在左）；前端新增 `tests/export_request.test.mjs`（查询串、clamp、默认值、follow-project 解析、预览/导出同源）；E2E 更新 `export_save_ux.mjs`、`schematic_export_s7.mjs`、`analysis_ux.mjs` 适配新窗口，并新增 `e2e/export_dialog_preview.mjs`（两栏布局、实时预览、改样式/布线/数值/留白/缩放后预览更新、最终导出 URL 与预览一致、保存内容等于最后一次预览）。`frontend/tools/parity_body_allowlist.json` 登记本轮变更的函数体（textField / numberField / checkField / openExportDialog / exportSchematic / performExport / openExport）并写明原因。
 - 实测：后端 10 个 `netlab/tests/test_schematic*.py` 文件显式一起跑 **99 passed**；`npm run typecheck` 0 错；`node --test tests/*.test.mjs` **121/121 通过**；`npm run build` 通过；`node tools/verify_app_parity.js` 通过（base=HEAD，125 TS 文件，1302 顶层声明，115 运行时模块）；`node tools/check_app_sections.mjs` 通过。Playwright E2E 全部通过：`export_save_ux.mjs`、`schematic_export_s7.mjs`、`analysis_ux.mjs`、`export_dialog_preview.mjs`；截图 `reports/e2e/export_dialog_preview/export_dialog_default.png`（默认：跟随工程→经典、正交绕障、显示参数值、留白 18、缩放 1）与 `export_dialog_tuned.png`（GB、直连、隐藏参数值、留白 40、缩放 1.5），console/page error 均为空。
 - 边界：预览为服务端实时渲染的静态 SVG（非画布实时重绘）；`route=free` 即后端既有 free 语义（端点直连），不改其算法；标题栏文字（工程名/网络名）沿用既有 `_decorate_svg` 输出；画布侧交互（节点/导线/折点）属 M2，本轮未改。
+
+### 复核记录（code-review，2026-12-18）
+
+- 两轴复查（Standards / Spec 各一个子 agent，范围 `9c72a6b...HEAD`）。已修 2 个复查抓到的回归：`frontend/app/canvas_nodes.ts:195` 的经典兜底分支会把半透明圆盘画到 classic 器件上（条件改为 `!customLabel || (!gbStyle && !isDeviceNode)`）；`frontend/app/export_dialog.ts:336` 的 180 ms debounce 窗口内旧预览响应可覆盖新摘要（`schedulePreview` 入口先 `previewSeq += 1`）。修后 `tsc` 0 错、`node --test tests/*.test.mjs` 121/121 通过、`export_dialog_preview` / `export_save_ux` / `schematic_export_s7` E2E 全过；classic / GB 画布截图复核无圆盘。
+- 未闭环的 spec 口径项（如实留档，未改）：① 引脚未再加外伸 stub（gb.json 引线已到 pin，再加会越界，只画端帽 + 外侧引脚名）；② `routeWires` 只避让器件/节点障碍，未把已布线段折回障碍；③ 自动正交线（`route: 'orthogonal'`）无折点手柄，`waypointHitAt` 仅 `route === 'manual'`；④ 模型无 mirror 字段，仅按旋转变换。
+- Standards 轴无硬违规；7 条 judgement-call 级重复代码/数据型候选（如 `segmentHitsBox` vs `segmentHitsRect`）未改。

@@ -172,7 +172,7 @@ function drawNodes() {
           }
         }
       }
-    } else if (!customLabel || !gbStyle) {
+    } else if (!customLabel || !gbStyle && !isDeviceNode) {
       ctx.fillStyle = accent;
       ctx.globalAlpha = 0.2;
       ctx.beginPath();

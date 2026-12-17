@@ -332,6 +332,8 @@ export function openExportDialog(options: ExportDialogOptions): Promise<void> {
         return;
       }
       if (previewTimer !== null) clearTimeout(previewTimer);
+      // 参数一变就作废旧的在途响应（不等 debounce 结束），否则旧图会盖在新摘要下面。
+      previewSeq += 1;
       previewTimer = setTimeout(() => {
         previewTimer = null;
         void runPreview(readChoice());

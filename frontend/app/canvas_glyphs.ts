@@ -3,67 +3,92 @@ import { C, tokens } from './colors.js';
 import { ctx } from './dom.js';
 import { state, ui } from './state.js';
 import { clamp } from '../app.utils.js';
-import { deviceImplicitGroundPin, deviceInactive, devicePinLocal, deviceRotation, deviceSupplyLabel } from './geometry.js';
+import { deviceImplicitGroundPin, deviceInactive, devicePinLocal, deviceRotation, deviceSupplyLabel, edgePathPoints, nodeRect } from './geometry.js';
 import { deviceElementSpec, devicePins } from './device_pins.js';
 import { nodeKindLabel } from './canvas_base.js';
-import { drawGbSymbol, gbSymbolLabelOffset, gbSymbolTextAlign } from './gb_symbols.js';
+import { drawGbSymbol, gbSymbolLabelOffset } from './gb_symbols.js';
 import type { GbSymbolStyle } from './gb_symbols.js';
 import type { AppearanceRec, BoxRec, NodeItem, PortSpec } from './types.js';
 
 export function drawGbCircuitNode(ctx: CanvasRenderingContext2D, node: NodeItem, cx: number, cy: number, radius: number, accent: string, isSelected: boolean, isHovered: boolean, k: number, appearance: AppearanceRec = {}) {
-    const style = state.ui?.nodeStyle || 'circle';
-    const color = appearance.strokeColor || (isSelected ? C('#a8541f') : isHovered ? tokens().edgeHover : tokens().labelText);
+    const gbStyle: GbSymbolStyle = state.ui?.symbol === 'classic' ? 'classic' : 'gb';
+    const accentColor = C('#a8541f');
+    const wireColor = appearance.strokeColor || tokens().edgeDefault;
+    const lineWidth = isSelected ? 1.8 : isHovered ? 1.5 : clamp(1.15 * k, 0.9, 1.8);
     ctx.save();
-    ctx.strokeStyle = color;
-    ctx.fillStyle = appearance.fillColor || C('#faf8f2');
-    ctx.lineWidth = isSelected ? 1.8 : 1.2;
+    ctx.lineJoin = 'round';
+    ctx.lineCap = 'round';
     if (node.kind === 'ground') {
-      const top = cy - radius * 0.5;
-      ctx.beginPath();
-      ctx.moveTo(cx, top);
-      ctx.lineTo(cx, cy + 2);
-      ctx.stroke();
-      const bars = [[15, 6], [10, 10], [5, 14]];
-      for (const [width, offset] of bars) {
-        ctx.beginPath();
-        ctx.moveTo(cx - width / 2, cy + offset);
-        ctx.lineTo(cx + width / 2, cy + offset);
-        ctx.stroke();
-      }
-      if (isSelected) {
-        ctx.beginPath();
-        ctx.arc(cx, cy, Math.max(radius, 12) + 4, 0, Math.PI * 2);
-        ctx.strokeStyle = C('rgba(168, 84, 31, 0.45)');
-        ctx.stroke();
-      }
+      // GB 接地符号：竖线 + 三横线，几何取自 netlab/core/compute/symbols/gb.json。
+      const color = appearance.strokeColor || (isSelected ? accentColor : isHovered ? tokens().edgeHover : tokens().labelText);
+      drawGbSymbol(ctx, 'ground', gbStyle, cx, cy, k, 0, { color, textColor: color, lineWidth });
+      if (isSelected || isHovered) drawGbTerminalHalo(ctx, cx, cy, 14 * k, 22 * k, -2 * k, isSelected);
       ctx.restore();
       return;
     }
-    if (style === 'dot') {
-      ctx.beginPath();
-      ctx.arc(cx, cy, 4.2, 0, Math.PI * 2);
-      ctx.fillStyle = isSelected ? C('#a8541f') : accent;
-      ctx.fill();
-    } else if (style === 'box') {
-      ctx.beginPath();
-      ctx.rect(cx - 10, cy - 7, 20, 14);
-      ctx.fill();
-      ctx.stroke();
-    } else {
-      ctx.beginPath();
-      ctx.arc(cx, cy, 5.5, 0, Math.PI * 2);
-      ctx.fill();
-      ctx.stroke();
+    const edges = state.scene?.edges || [];
+    let degree = 0;
+    for (const edge of edges) {
+      if (edge.kind !== 'wire' || edge.enabled === false) continue;
+      if (edge.source === node.id || edge.target === node.id) degree += 1;
     }
-    if (isSelected) {
+    const hasName = typeof node.name === 'string' && node.name.trim() !== '';
+    const highlight = isSelected ? accentColor : isHovered ? tokens().edgeHover : wireColor;
+    if (degree >= 3) {
+      // junction（三条及以上连接）：实心点。
+      const r = Math.max(2.6, 3.2 * k);
       ctx.beginPath();
-      ctx.arc(cx, cy, 10.5, 0, Math.PI * 2);
-      ctx.strokeStyle = C('rgba(168, 84, 31, 0.6)');
-      ctx.lineWidth = 1;
+      ctx.arc(cx, cy, r, 0, Math.PI * 2);
+      ctx.fillStyle = highlight;
+      ctx.fill();
+    } else if (hasName) {
+      // 命名端口：小空心圆；先用 destination-out 把圆内已画的导线/网格擦掉，再描边。
+      const r = Math.max(3.0, 3.8 * k);
+      ctx.save();
+      ctx.globalCompositeOperation = 'destination-out';
+      ctx.beginPath();
+      ctx.arc(cx, cy, r, 0, Math.PI * 2);
+      ctx.fillStyle = '#000';
+      ctx.fill();
+      ctx.restore();
+      ctx.beginPath();
+      ctx.arc(cx, cy, r, 0, Math.PI * 2);
+      ctx.strokeStyle = highlight;
+      ctx.lineWidth = isSelected ? 1.8 : clamp(1.3 * k, 1, 1.6);
       ctx.stroke();
+    } else if (degree === 1) {
+      // 无名悬空端点：小实心点。
+      const r = Math.max(2.0, 2.4 * k);
+      ctx.beginPath();
+      ctx.arc(cx, cy, r, 0, Math.PI * 2);
+      ctx.fillStyle = highlight;
+      ctx.fill();
+    }
+    if (isSelected || isHovered) {
+      const r = Math.max(7.5, 9 * k);
+      ctx.save();
+      ctx.strokeStyle = isSelected ? C('rgba(168, 84, 31, 0.55)') : C('rgba(147, 166, 179, 0.45)');
+      ctx.lineWidth = 1;
+      if (isSelected) ctx.setLineDash([4, 3]);
+      ctx.beginPath();
+      ctx.arc(cx, cy, r, 0, Math.PI * 2);
+      ctx.stroke();
+      ctx.restore();
     }
     ctx.restore();
   }
+
+function drawGbTerminalHalo(ctx: CanvasRenderingContext2D, cx: number, cy: number, halfW: number, height: number, topOffset: number, isSelected: boolean) {
+    ctx.save();
+    ctx.strokeStyle = isSelected ? C('rgba(168, 84, 31, 0.55)') : C('rgba(147, 166, 179, 0.45)');
+    ctx.lineWidth = 1;
+    if (isSelected) ctx.setLineDash([4, 3]);
+    const pad = 5;
+    ctx.beginPath();
+    ctx.rect(cx - halfW - pad, cy + topOffset - pad, halfW * 2 + pad * 2, height + pad * 2);
+    ctx.stroke();
+    ctx.restore();
+}
 
 export function drawGbFunctionGlyph(ctx: CanvasRenderingContext2D, node: NodeItem, cx: number, cy: number, radius: number, accent: string, isSelected: boolean, isHovered: boolean, k: number, appearance: AppearanceRec = {}) {
     const color = appearance.strokeColor || (isSelected ? C('#a8541f') : isHovered ? tokens().edgeHover : accent);
@@ -200,7 +225,7 @@ export function drawGbDeviceNode(
         cy,
       );
     } else {
-      drawGbDeviceLabels(ctx, node, element, rotation, cx, cy, k, textColor);
+      drawGbDeviceLabels(ctx, node, element, rotation, cx, cy, k, textColor, rect);
     }
 
     const showNames = k > 0.55 && state.ui.showPins !== false;
@@ -242,18 +267,19 @@ export function drawGbDeviceNode(
         ctx.fillStyle = C('#6f695f');
         ctx.font = `${clamp(6.5 * k, 4.5, 9)}px "Cascadia Code", Consolas, monospace`;
         ctx.textBaseline = 'middle';
+        // 引脚名放在出线方向的一侧（左/右引脚放上方，上/下引脚放右侧），不压在导线上。
         if (local.side === 'left') {
-          ctx.textAlign = 'right';
-          ctx.fillText(text, px - 7 * k, py);
+          ctx.textAlign = 'center';
+          ctx.fillText(text, px, py - 8 * k);
         } else if (local.side === 'right') {
-          ctx.textAlign = 'left';
-          ctx.fillText(text, px + 7 * k, py);
+          ctx.textAlign = 'center';
+          ctx.fillText(text, px, py - 8 * k);
         } else if (local.side === 'top') {
-          ctx.textAlign = 'center';
-          ctx.fillText(text, px, py - 10 * k);
+          ctx.textAlign = 'left';
+          ctx.fillText(text, px + 5 * k, py);
         } else {
-          ctx.textAlign = 'center';
-          ctx.fillText(text, px, py + 10 * k);
+          ctx.textAlign = 'left';
+          ctx.fillText(text, px + 5 * k, py);
         }
         ctx.restore();
       }
@@ -316,31 +342,210 @@ function drawGbDeviceLabels(
   cy: number,
   k: number,
   textColor: string,
+  rect: BoxRec,
 ) {
+  const obstacles = gbLabelObstacles();
   const designator = String(node?.name || '');
   if (designator) {
-    const slot = gbSymbolLabelOffset(element, rotation, 'designator');
-    if (slot) {
-      ctx.save();
-      ctx.fillStyle = textColor;
-      ctx.font = `600 ${clamp(10.5 * k, 7, 13)}px "Cascadia Code", Consolas, monospace`;
-      ctx.textAlign = gbSymbolTextAlign(slot.anchor);
+    const fontPx = clamp(10.5 * k, 7, 13);
+    ctx.save();
+    ctx.fillStyle = textColor;
+    ctx.font = `600 ${fontPx}px "Cascadia Code", Consolas, monospace`;
+    const box = pickGbLabelBox(ctx, designator, element, rotation, 'designator', cx, cy, k, rect, fontPx, obstacles);
+    if (box) {
+      ctx.textAlign = 'center';
       ctx.textBaseline = 'middle';
-      ctx.fillText(designator, cx + slot.x * k, cy + slot.y * k);
-      ctx.restore();
+      ctx.fillText(designator, (box.left + box.right) / 2, (box.top + box.bottom) / 2);
+      placedGbLabels.push(box);
     }
+    ctx.restore();
   }
   const value = deviceValueText(node);
   if (value && k > 0.5 && state.ui.cardValue !== false) {
-    const slot = gbSymbolLabelOffset(element, rotation, 'value');
-    if (slot) {
-      ctx.save();
-      ctx.fillStyle = C('#6f695f');
-      ctx.font = `500 ${clamp(8.5 * k, 5.5, 11)}px "Cascadia Code", Consolas, monospace`;
-      ctx.textAlign = gbSymbolTextAlign(slot.anchor);
+    const fontPx = clamp(8.5 * k, 5.5, 11);
+    ctx.save();
+    ctx.fillStyle = C('#6f695f');
+    ctx.font = `500 ${fontPx}px "Cascadia Code", Consolas, monospace`;
+    const box = pickGbLabelBox(ctx, value, element, rotation, 'value', cx, cy, k, rect, fontPx, obstacles);
+    if (box) {
+      ctx.textAlign = 'center';
       ctx.textBaseline = 'middle';
-      ctx.fillText(value, cx + slot.x * k, cy + slot.y * k);
-      ctx.restore();
+      ctx.fillText(value, (box.left + box.right) / 2, (box.top + box.bottom) / 2);
+      placedGbLabels.push(box);
+    }
+    ctx.restore();
+  }
+}
+
+interface LabelBox {
+  left: number;
+  top: number;
+  right: number;
+  bottom: number;
+}
+
+type LabelPlacement = 'left' | 'right' | 'above' | 'below' | 'center';
+
+let placedGbLabels: LabelBox[] = [];
+let gbLabelObstacleCache: { deviceBoxes: LabelBox[]; wireSegments: number[][] } | null = null;
+
+// 每帧绘制节点前清空已放置标签与障碍缓存，供后续器件标签避让（与后端 `_place_label` 同思路）。
+export function resetGbLabelPlacement(): void {
+  placedGbLabels = [];
+  gbLabelObstacleCache = null;
+}
+
+function overlapArea(a: LabelBox, b: LabelBox): number {
+  const w = Math.min(a.right, b.right) - Math.max(a.left, b.left);
+  const h = Math.min(a.bottom, b.bottom) - Math.max(a.top, b.top);
+  return w > 0 && h > 0 ? w * h : 0;
+}
+
+// Liang–Barsky：线段与轴对齐矩形是否有非空交集。
+function segmentHitsBox(x1: number, y1: number, x2: number, y2: number, box: LabelBox): boolean {
+  let t0 = 0;
+  let t1 = 1;
+  const dx = x2 - x1;
+  const dy = y2 - y1;
+  const p = [-dx, dx, -dy, dy];
+  const q = [x1 - box.left, box.right - x1, y1 - box.top, box.bottom - y1];
+  for (let i = 0; i < 4; i += 1) {
+    if (Math.abs(p[i]) < 1e-12) {
+      if (q[i] < 0) return false;
+      continue;
+    }
+    const r = q[i] / p[i];
+    if (p[i] < 0) {
+      if (r > t1) return false;
+      if (r > t0) t0 = r;
+    } else {
+      if (r < t0) return false;
+      if (r < t1) t1 = r;
     }
   }
+  return t0 <= t1;
+}
+
+function placementFor(dx: number, dy: number): LabelPlacement {
+  if (Math.abs(dx) >= Math.abs(dy)) return dx >= 0 ? 'right' : 'left';
+  return dy >= 0 ? 'below' : 'above';
+}
+
+function labelBoxAt(x: number, y: number, width: number, height: number, placement: LabelPlacement): LabelBox {
+  if (placement === 'right') return { left: x, top: y - height / 2, right: x + width, bottom: y + height / 2 };
+  if (placement === 'left') return { left: x - width, top: y - height / 2, right: x, bottom: y + height / 2 };
+  if (placement === 'above') return { left: x - width / 2, top: y - height, right: x + width / 2, bottom: y };
+  if (placement === 'below') return { left: x - width / 2, top: y, right: x + width / 2, bottom: y + height };
+  return { left: x - width / 2, top: y - height / 2, right: x + width / 2, bottom: y + height / 2 };
+}
+
+interface LabelAnchor {
+  x: number;
+  y: number;
+  placement: LabelPlacement;
+}
+
+function gbLabelCandidates(
+  element: string,
+  rotation: number,
+  role: string,
+  cx: number,
+  cy: number,
+  k: number,
+  rect: BoxRec,
+): LabelAnchor[] {
+  const out: LabelAnchor[] = [];
+  const slot = gbSymbolLabelOffset(element, rotation, role);
+  if (slot) {
+    const length = Math.hypot(slot.x, slot.y);
+    if (length > 1e-6) {
+      const ux = slot.x / length;
+      const uy = slot.y / length;
+      // 优先沿默认 slot 方向逐步外移（避免压住导线），再试反向。
+      for (const sign of [1, -1]) {
+        for (const factor of [1, 1.25, 1.5, 1.8, 2.2, 2.8, 3.4, 4.2]) {
+          const distance = length * k * factor * sign;
+          const dx = ux * distance;
+          const dy = uy * distance;
+          out.push({ x: cx + dx, y: cy + dy, placement: placementFor(dx, dy) });
+        }
+      }
+    }
+  }
+  // 兜底：贴着器件包围盒四周 / 四角向外找空位。
+  const left = rect.x;
+  const top = rect.y;
+  const right = rect.x + rect.w;
+  const bottom = rect.y + rect.h;
+  const midX = (left + right) / 2;
+  const midY = (top + bottom) / 2;
+  for (const gap of [8, 12, 16, 22, 30, 40, 52, 68]) {
+    const g = gap * k;
+    out.push(
+      { x: left - g, y: midY, placement: 'left' },
+      { x: right + g, y: midY, placement: 'right' },
+      { x: midX, y: top - g, placement: 'above' },
+      { x: midX, y: bottom + g, placement: 'below' },
+      { x: left - g, y: top - g, placement: 'left' },
+      { x: right + g, y: top - g, placement: 'right' },
+      { x: left - g, y: bottom + g, placement: 'left' },
+      { x: right + g, y: bottom + g, placement: 'right' },
+    );
+  }
+  return out;
+}
+
+function gbLabelObstacles(): { deviceBoxes: LabelBox[]; wireSegments: number[][] } {
+  if (gbLabelObstacleCache) return gbLabelObstacleCache;
+  const deviceBoxes: LabelBox[] = [];
+  for (const item of state.scene?.nodes || []) {
+    if (item.kind !== 'device') continue;
+    const r = nodeRect(item);
+    deviceBoxes.push({ left: r.x, top: r.y, right: r.x + r.w, bottom: r.y + r.h });
+  }
+  const wireSegments: number[][] = [];
+  for (const edge of state.scene?.edges || []) {
+    if (edge.kind !== 'wire') continue;
+    const points = edgePathPoints(edge);
+    if (!points) continue;
+    for (let i = 0; i + 1 < points.length; i += 1) {
+      wireSegments.push([points[i].x, points[i].y, points[i + 1].x, points[i + 1].y]);
+    }
+  }
+  gbLabelObstacleCache = { deviceBoxes, wireSegments };
+  return gbLabelObstacleCache;
+}
+
+function pickGbLabelBox(
+  ctx: CanvasRenderingContext2D,
+  text: string,
+  element: string,
+  rotation: number,
+  role: string,
+  cx: number,
+  cy: number,
+  k: number,
+  rect: BoxRec,
+  fontPx: number,
+  obstacles: { deviceBoxes: LabelBox[]; wireSegments: number[][] },
+): LabelBox | null {
+  const width = ctx.measureText(text).width;
+  const candidates = gbLabelCandidates(element, rotation, role, cx, cy, k, rect);
+  let best: LabelBox | null = null;
+  let bestScore = Infinity;
+  for (const candidate of candidates) {
+    const box = labelBoxAt(candidate.x, candidate.y, width, fontPx, candidate.placement);
+    let score = 0;
+    for (const other of obstacles.deviceBoxes) score += overlapArea(box, other) * 100;
+    for (const seg of obstacles.wireSegments) {
+      if (segmentHitsBox(seg[0], seg[1], seg[2], seg[3], box)) score += 10000;
+    }
+    for (const placed of placedGbLabels) score += overlapArea(box, placed) * 10;
+    if (score < bestScore) {
+      bestScore = score;
+      best = box;
+    }
+    if (score === 0) break;
+  }
+  return best;
 }

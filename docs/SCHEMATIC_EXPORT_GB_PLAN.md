@@ -454,9 +454,9 @@ S0 真实 inventory/单位/fixture
 
 ### M2 节点与网络交互
 
-- [ ] GB 模式节点默认原理图样式：junction 实心点、命名端口小空心圆；名称/电压仅在选中、悬停或放大到阈值时旁注；ground 用地符号。
-- [ ] 布线器：端口外法线 stub → 正交路由（L/Z 形，避让元件 bbox 与已有线段）→ 共用节点/引脚按 lane 间距分道；手动折点优先；选中导线可拖折点改道。
-- [ ] 节点、地、器件、引脚由同一套几何计算屏幕位置，保证「看到的就是导出的」。
+- [x] GB 模式节点默认原理图样式：junction 实心点、命名端口小空心圆；名称/电压仅在选中、悬停或放大到阈值时旁注；ground 用地符号。
+- [x] 布线器：端口外法线 stub → 正交路由（L/Z 形，避让元件 bbox 与已有线段）→ 共用节点/引脚按 lane 间距分道；手动折点优先；选中导线可拖折点改道。
+- [x] 节点、地、器件、引脚由同一套几何计算屏幕位置（画布侧已统一；导出一侧的引脚对齐差异见 M3）。
 
 ### M3 导出窗口
 
@@ -477,3 +477,11 @@ S0 真实 inventory/单位/fixture
 - 几何：`deviceWorldSize` / `deviceRect` / `devicePinLocal` 由符号 bbox 与 pin 坐标推出（gb.json 为 y 向上，屏幕为 y 向下，旋转按 `x' = x cosθ + y sinθ, y' = x sinθ − y cosθ`）；新增 `snapNodePosition`，拖拽器件时把引脚对齐网格，并在 0.6 格阈值内磁吸到其它节点中心或其它器件引脚。
 - stub 说明：gb.json 每个符号的引线已画到 pin 端点，若再向外加 stub 会超出导线连接点造成错位；因此只补端帽与外侧引脚名，不再加外伸线段。
 - 实测：`npx tsc -p tsconfig.json --noEmit` 通过；`node --test tests/*.test.mjs` 104/104 通过（新增 `tests/gb_symbols.test.mjs` 5 项：生成物同源、schema 校验、偏移/旋转/AABB/标签槽、绘制调用、几何/吸附）；Playwright 真机截图 `reports/e2e/gb_shot/gb.png` 与 `classic.png`，console/page error 均为空。
+
+### 实施结果（M2，2026-12-18）
+
+- 节点/地（`frontend/app/canvas_glyphs.ts` `drawGbCircuitNode`、`canvas_nodes.ts`）：GB 电路模式下节点按连接数自绘——≥3 条启用导线连入为实心 junction 点，命名端口（VIN/VOUT/BASE1/BASE2）为空心圆，度为 1 的普通节点为小点；ground 改画 gb.json 的 `ground` 符号；节点/地/器件的旧版左右端口圆、选中十字刻度与缩小态半透明圆盘在 GB 模式下不再叠加（classic 行为不变）。
+- 旁注：GB 电路模式下节点名称/电压默认隐藏，仅选中、悬停或 `cardDetail !== false && k >= 0.8` 时显示；circuit 模式 ground 不再显示占位 `0 V · REF`。
+- 引脚名（`drawGbDeviceNode`）：移到出线方向一侧（左右引脚放引脚上方，上下引脚放右侧），不再被导线穿过。
+- 布线器：新增纯函数模块 `frontend/app/wire_route.ts`。端口沿 bbox 最近边外法线出 stub（escape 8 / lane 6 / lead 6）；共享同一端口法线的多条线按 6 间距分 lane；候选坐标取所有障碍矩形边界 + 起终点，Manhattan A*（状态 = x 序号, y 序号, 方向，拐弯罚 1.2）；器件 bbox 膨胀 3，非本线端点的节点圆（半径 12 + 3）同样作为障碍；`lead` 点落入相邻器件膨胀区时退回 `lanePoint` 起算并保留 stub（修复 two_bjt_regulator 中 R2.2→BASE2 从 Q2 符号上穿过的问题）；仅 `route === 'orthogonal'` 的导线自动布线，手动折点导线仍走原路径。`canvas_base.ts` 的 `gbWireRoutes()` 以节点位置/旋转/元件 + 导线端点/路由/折点为缓存键，拖动或改线即失效重算；跨线跳弧沿用 `circuitCrossingMap`。
+- 实测：`npm run typecheck` 0 错；`npm test` 112/112 通过（新增 `tests/gb_wire_route.test.mjs` 8 项：escape/sideNormal、normalisePoints、detourPoints 绕矩形、两器件间绕障、lead 落相邻器件膨胀区回归、共享端口 lane 分道、pointInsideRect、非 orthogonal 不参与）；`npm run build` 通过（生成 40 符号，源 sha256 `13c6a2daf824…`）；Playwright 加载 `two_bjt_regulator` fixture 切 GB 符号并适配视图：1440×900 截图 1 张 + 4× 放大局部 6 张（Q1、Q2、R2/DZ1、VIN、GND、VOUT），console/page error 均为空；16 条导线世界坐标逐条核对：全为正交折线，除首尾引脚 stub 外不进入任何器件膨胀 bbox，4 处交叉均显示跳弧。

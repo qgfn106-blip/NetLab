@@ -2,13 +2,14 @@ import { C, tokens } from "./colors.js";
 import { ctx } from "./dom.js";
 import { state } from "./state.js";
 import { clamp } from "../app.utils.js";
-import { anchorPoint, nodeCenterScreen, nodeRect, vectorForNode } from "./geometry.js";
+import { nodeRect, vectorForNode } from "./geometry.js";
 import { isPinNode } from "./device_pins.js";
-import { appearanceOf, nodeById, selectedNode } from "./model.js";
+import { appearanceOf, selectedNode } from "./model.js";
 import { nodeColor, nodeKindLabel, nodeValueText } from "./canvas_base.js";
-import { drawGbCircuitNode, drawGbDeviceNode, drawGbFunctionGlyph } from "./canvas_glyphs.js";
+import { drawGbCircuitNode, drawGbDeviceNode, drawGbFunctionGlyph, resetGbLabelPlacement } from "./canvas_glyphs.js";
 import { normalizeCardFields, cardFieldOffsets } from "./card_fields.js";
 function drawNodes() {
+  resetGbLabelPlacement();
   const nodes = (state.scene?.nodes || []).slice();
   const selected = selectedNode();
   if (selected) {
@@ -48,7 +49,9 @@ function drawNodes() {
     ctx.save();
     if (ap.opacity !== void 0) ctx.globalAlpha = clamp(ap.opacity, 0.05, 1);
     const gbStyle = state.ui?.symbol === "gb";
+    const gbCircuitTerminal = gbStyle && state.scene?.mode === "circuit" && (node.kind === "node" || node.kind === "ground");
     const isDeviceNode = isPinNode(node);
+    const gbCircuitNode = gbCircuitTerminal || gbStyle && state.scene?.mode === "circuit" && isDeviceNode;
     let customLabel = false;
     if (isDeviceNode) {
       customLabel = true;
@@ -144,22 +147,32 @@ function drawNodes() {
         ctx.font = `${metaSize}px "Cascadia Code", Consolas, monospace`;
         ctx.fillText(node.id.slice(-4), cx + radius * 0.9, cy - radius - 13);
       }
-    } else if (showDetail && customLabel && node.kind !== "device") {
-      const nameSize2 = clamp(10.5 * k, 6.5, 13);
-      const valueSize2 = clamp(8.6 * k, 5, 12);
-      const labelY = node.kind === "device" ? rect.y + rect.h + Math.max(11, 11 * k) : cy + (radius < 20 ? Math.max(14, radius + 8) : radius * 0.62);
-      ctx.textAlign = "center";
-      ctx.textBaseline = "middle";
-      ctx.fillStyle = textColor || C("#11100e");
-      ctx.font = `600 ${fontOverride ?? nameSize2}px "Segoe UI", "Microsoft YaHei", sans-serif`;
-      if (cardFields.includes("name")) ctx.fillText(node.name, cx, labelY, 96);
-      if (showValue && cardFields.includes("value") && state.scene?.mode !== "circuit") {
-        ctx.fillStyle = textColor || C("#6f695f");
-        ctx.font = `${fontOverride ?? valueSize2}px "Cascadia Code", Consolas, monospace`;
-        const text = node.kind === "ground" ? "0 V \xB7 REF" : nodeValueText(node);
-        ctx.fillText(text, cx, labelY + (fontOverride ?? nameSize2) + 3, 96);
+    } else if (customLabel && node.kind !== "device") {
+      const gbLabelVisible = !gbCircuitTerminal || isSelected || isHovered || state.ui?.cardDetail !== false && k >= 0.8;
+      if (gbLabelVisible) {
+        const nameSize2 = clamp(10.5 * k, 6.5, 13);
+        const valueSize2 = clamp(8.6 * k, 5, 12);
+        const labelY = gbCircuitTerminal ? node.kind === "ground" ? cy + 20 * k + 11 : cy + 9 * k + 9 : node.kind === "device" ? rect.y + rect.h + Math.max(11, 11 * k) : cy + (radius < 20 ? Math.max(14, radius + 8) : radius * 0.62);
+        const showName = cardFields.includes("name") && (!gbCircuitTerminal || typeof node.name === "string" && node.name.trim() !== "");
+        const showVal = showValue && cardFields.includes("value");
+        ctx.textAlign = "center";
+        ctx.textBaseline = "middle";
+        if (showName) {
+          ctx.fillStyle = textColor || C("#11100e");
+          ctx.font = `600 ${fontOverride ?? nameSize2}px "Segoe UI", "Microsoft YaHei", sans-serif`;
+          ctx.fillText(node.name, cx, labelY, 96);
+        }
+        if (showVal) {
+          const text = nodeValueText(node);
+          const circuitHasValue = state.scene?.mode !== "circuit" || text !== "\u2014";
+          if (circuitHasValue) {
+            ctx.fillStyle = textColor || C("#6f695f");
+            ctx.font = `${fontOverride ?? valueSize2}px "Cascadia Code", Consolas, monospace`;
+            ctx.fillText(text, cx, labelY + (fontOverride ?? nameSize2) + 3, 96);
+          }
+        }
       }
-    } else {
+    } else if (!customLabel || !gbStyle) {
       ctx.fillStyle = accent;
       ctx.globalAlpha = 0.2;
       ctx.beginPath();
@@ -167,7 +180,7 @@ function drawNodes() {
       ctx.fill();
       ctx.globalAlpha = ap.opacity !== void 0 ? clamp(ap.opacity, 0.05, 1) : 1;
     }
-    if (isSelected) {
+    if (isSelected && !gbCircuitNode) {
       const tick = 6;
       ctx.strokeStyle = tickColor || C("#a8541f");
       ctx.lineWidth = 1;
@@ -178,31 +191,11 @@ function drawNodes() {
         ctx.stroke();
       }
     }
-    const portRadius = clamp(3.4 * k, 2, 5);
-    const circuitPorts = state.scene?.mode === "circuit" && !state.ui?.drawingMode && state.ui?.symbol === "gb" && state.ui?.nodeStyle !== "box" && (node.kind === "node" || node.kind === "ground");
-    if (circuitPorts) {
-      const points = [];
-      for (const edge of state.scene.edges || []) {
-        if (!edge.enabled || edge.source !== node.id && edge.target !== node.id) continue;
-        const other = nodeById(edge.source === node.id ? edge.target : edge.source);
-        if (!other) continue;
-        const otherCenter = nodeCenterScreen(other);
-        const anchor = edge.source === node.id ? edge.anchors?.source || "auto" : edge.anchors?.target || "auto";
-        const point = anchorPoint(node, anchor, otherCenter);
-        if (!points.some((item) => Math.hypot(item.x - point.x, item.y - point.y) < 2)) points.push(point);
-      }
-      for (const point of points) {
-        ctx.beginPath();
-        ctx.arc(point.x, point.y, portRadius - 0.4, 0, Math.PI * 2);
-        ctx.fillStyle = fillColor || C("#faf8f2");
-        ctx.fill();
-        ctx.strokeStyle = portColor || C("#8e8477");
-        ctx.lineWidth = 1;
-        ctx.stroke();
-      }
+    if (gbCircuitNode) {
       ctx.restore();
       continue;
     }
+    const portRadius = clamp(3.4 * k, 2, 5);
     const inPoint = { x: cx - radius, y: cy };
     const outPoint = { x: cx + radius, y: cy };
     const linkingSource = state.drag?.type === "link" && state.drag.sourceId === node.id;

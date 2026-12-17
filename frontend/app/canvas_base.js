@@ -4,10 +4,11 @@ import { ctx } from "./dom.js";
 import { state } from "./state.js";
 import { gridPrefsFromUi } from "./grid_prefs.js";
 import { fmt } from "../app.utils.js";
-import { anchorPoint, devicePinScreen, edgePathPoints, nodeCenterScreen, worldToScreen } from "./geometry.js";
+import { anchorPoint, devicePinLocal, devicePinScreen, deviceWorldBBox, edgePathPoints, nodeCenterScreen, worldToScreen } from "./geometry.js";
 import { edgeDisplayData, getNodeSpec, nodeById, nodeDisplayData } from "./model.js";
 import { elementLayoutCenter, elementPins, elementRot, symbolScalePx } from "./circuit_symbols.js";
 import { isPinNode } from "./device_pins.js";
+import { NODE_OBSTACLE_HALF, routeWires } from "./wire_route.js";
 const KIND_SHORT = {
   manual: "MANUAL",
   sum: "SUM",
@@ -203,6 +204,83 @@ function circuitPinPath(edge, source, target) {
   const pin2 = pinScreenPoint(edge, pins[1], [start, end]);
   return [start, pin1, pin2, end];
 }
+let gbRouteCache = null;
+function gbWireEnd(node, pinName) {
+  const position = node.position || { x: 0, y: 0 };
+  if (isPinNode(node)) {
+    const local = devicePinLocal(node, { name: pinName });
+    let bbox = null;
+    if (node.kind === "device") {
+      const raw = deviceWorldBBox(node);
+      if (raw) bbox = { x: position.x + raw.x, y: position.y + raw.y, w: raw.w, h: raw.h };
+    }
+    return {
+      key: `pin:${node.id}:${pinName}`,
+      point: { x: position.x + local.x, y: position.y + local.y },
+      kind: "pin",
+      nodeId: node.id,
+      bbox
+    };
+  }
+  return { key: `node:${node.id}`, point: { x: position.x, y: position.y }, kind: "node", nodeId: node.id, bbox: null };
+}
+function gbWireRoutes() {
+  const nodes = state.scene?.nodes || [];
+  const edges = state.scene?.edges || [];
+  const nodeKey = nodes.map((node) => {
+    const position = node.position || { x: 0, y: 0 };
+    return `${node.id}:${node.kind}:${String(node.params?.element || "")}:${Number(node.data?.rotation) || 0}:${position.x}:${position.y}`;
+  }).join("|");
+  const edgeKey = edges.map((edge) => {
+    const waypoints = Array.isArray(edge.waypoints) ? edge.waypoints.map((item) => `${item.x},${item.y}`).join(";") : "";
+    return `${edge.id}:${edge.source}:${edge.target}:${String(edge.source_pin || "")}:${String(edge.target_pin || "")}:${String(edge.route || "auto")}:${waypoints}`;
+  }).join("|");
+  const key = `${nodeKey}||${edgeKey}`;
+  if (gbRouteCache && gbRouteCache.key === key) return gbRouteCache.routes;
+  const deviceObstacles = [];
+  const nodeObstacles = [];
+  for (const node of nodes) {
+    const position = node.position || { x: 0, y: 0 };
+    if (node.kind === "device") {
+      const bbox = deviceWorldBBox(node);
+      if (bbox) deviceObstacles.push({ x: position.x + bbox.x, y: position.y + bbox.y, w: bbox.w, h: bbox.h });
+    } else if (node.kind === "node" || node.kind === "ground") {
+      nodeObstacles.push({
+        nodeId: node.id,
+        rect: {
+          x: position.x - NODE_OBSTACLE_HALF,
+          y: position.y - NODE_OBSTACLE_HALF,
+          w: NODE_OBSTACLE_HALF * 2,
+          h: NODE_OBSTACLE_HALF * 2
+        }
+      });
+    }
+  }
+  const specs = [];
+  for (const edge of edges) {
+    if (edge.kind !== "wire") continue;
+    const source = nodeById(edge.source);
+    const target = nodeById(edge.target);
+    if (!source || !target) continue;
+    const sourcePin = isPinNode(source) ? String(edge.source_pin || "") : "";
+    const targetPin = isPinNode(target) ? String(edge.target_pin || "") : "";
+    if (isPinNode(source) && !sourcePin) continue;
+    if (isPinNode(target) && !targetPin) continue;
+    let route = String(edge.route || "auto");
+    if (route === "auto" && state.ui?.circuitOrthogonal !== false) route = "orthogonal";
+    if (route !== "orthogonal") continue;
+    specs.push({
+      id: edge.id,
+      route,
+      waypoints: Array.isArray(edge.waypoints) ? edge.waypoints : [],
+      source: gbWireEnd(source, sourcePin),
+      target: gbWireEnd(target, targetPin)
+    });
+  }
+  const routes = routeWires(specs, deviceObstacles, nodeObstacles);
+  gbRouteCache = { key, routes };
+  return routes;
+}
 function wirePathPoints(edge, source, target) {
   const start = isPinNode(source) ? devicePinScreen(source, edge.source_pin) : anchorPoint(source, "auto", nodeCenterScreen(target));
   const end = isPinNode(target) ? devicePinScreen(target, edge.target_pin) : anchorPoint(target, "auto", nodeCenterScreen(source));
@@ -212,6 +290,10 @@ function wirePathPoints(edge, source, target) {
     return [start, ...edge.waypoints.map((item) => worldToScreen(item)), end];
   }
   if (route === "straight") return [start, end];
+  if (route === "orthogonal" && state.scene?.mode === "circuit" && state.ui?.symbol === "gb") {
+    const routed = gbWireRoutes().get(edge.id);
+    if (routed && routed.points.length >= 2) return routed.points.map((point) => worldToScreen(point));
+  }
   if (Math.abs(end.x - start.x) >= Math.abs(end.y - start.y)) {
     const midX = (start.x + end.x) / 2;
     return [start, { x: midX, y: start.y }, { x: midX, y: end.y }, end];

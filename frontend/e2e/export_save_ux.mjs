@@ -91,7 +91,12 @@ try {
     };
   });
 
+  const previewUrls = [];
+  const exportUrls = [];
   await page.route('**/api/export/schematic*', async (route) => {
+    const req = route.request();
+    if (req.headers()['x-netlab-preview']) previewUrls.push(req.url());
+    else exportUrls.push(req.url());
     await route.fulfill({
       status: 200,
       contentType: 'application/json',
@@ -125,13 +130,18 @@ try {
     await page.waitForSelector('#modal:not(.hidden) #modalCard .modal-actions .btn.primary', { timeout: 4000 });
     await page.locator('#modal:not(.hidden) #modalCard .modal-actions .btn.primary').click();
   };
+  // 预览请求带 X-Netlab-Preview 头；导出断言必须只认真正的导出请求。
+  const waitForSchematicExport = () => page.waitForResponse(
+    (r) => r.url().includes('/api/export/schematic') && !r.request().headers()['x-netlab-preview'],
+    { timeout: 5000 },
+  );
 
   // 1) 原理图导出：应把 SVG 文本交给原生保存层，并提示真实路径。
   await openFileMenu();
   const svgItem = page.locator('.menu.open .menu-item').filter({ hasText: '导出原理图 SVG…' });
   await svgItem.waitFor({ state: 'visible', timeout: 3000 });
   await svgItem.click();
-  const firstExport = page.waitForResponse((r) => r.url().includes('/api/export/schematic'), { timeout: 5000 });
+  const firstExport = waitForSchematicExport();
   await submitExportDialog();
   await firstExport;
   await page.waitForFunction(
@@ -157,7 +167,7 @@ try {
   const svgAgain = page.locator('.menu.open .menu-item').filter({ hasText: '导出原理图 SVG…' });
   await svgAgain.waitFor({ state: 'visible', timeout: 3000 });
   await svgAgain.click();
-  const secondExport = page.waitForResponse((r) => r.url().includes('/api/export/schematic'), { timeout: 5000 });
+  const secondExport = waitForSchematicExport();
   await submitExportDialog();
   await secondExport;
   await page.waitForFunction(
@@ -176,7 +186,7 @@ try {
   const svgFail = page.locator('.menu.open .menu-item').filter({ hasText: '导出原理图 SVG…' });
   await svgFail.waitFor({ state: 'visible', timeout: 3000 });
   await svgFail.click();
-  const thirdExport = page.waitForResponse((r) => r.url().includes('/api/export/schematic'), { timeout: 5000 });
+  const thirdExport = waitForSchematicExport();
   await submitExportDialog();
   await thirdExport;
   await page.waitForFunction(
@@ -212,28 +222,94 @@ try {
   );
   await page.keyboard.press('Escape');
 
-  // 5) 统一导出窗口的四个维度互相独立，模式切换重算格式，取消不产生副作用。
+  // 5) 统一导出窗口：左预览右参数、各维度互相独立、参数进预览与导出的同一 URL、取消不产生副作用。
+  previewUrls.length = 0;
+  exportUrls.length = 0;
   await openFileMenu();
   const dialogItem = page.locator('.menu.open .menu-item').filter({ hasText: '导出原理图 SVG…' });
   await dialogItem.waitFor({ state: 'visible', timeout: 3000 });
   await dialogItem.click();
   const dialog = page.locator('#modal:not(.hidden) #modalCard');
   await dialog.waitFor({ state: 'visible', timeout: 4000 });
-  assert(await dialog.locator('select').count() === 5, '导出窗口应有 5 个独立选择器');
+  assert(await dialog.locator('select').count() === 6, '导出窗口应有 6 个独立选择器');
   assert(await dialog.locator('select[data-role="renderer"]').isDisabled(), '渲染器应固定为 SchemDraw');
   assert(await dialog.locator('select[data-role="format"]').inputValue() === 'svg', '原理图默认格式应为 SVG');
+  // 打开即自动生成实时预览，且预览在左、参数在右。
+  await page.waitForSelector('#modalCard .export-preview-canvas svg', { timeout: 5000 });
+  const previewBox = await dialog.locator('.export-preview-pane').boundingBox();
+  const formBox = await dialog.locator('.export-form').boundingBox();
+  assert(previewBox && formBox, '导出窗口应同时有预览与参数两栏');
+  assert(previewBox.x + previewBox.width <= formBox.x + 1, '预览栏应在参数栏左侧');
+  assert(Math.abs(previewBox.y - formBox.y) < 80, '预览与参数应并排');
+  assert(previewUrls.length >= 1, '打开导出窗口应自动请求预览');
+  const firstPreview = new URL(previewUrls[previewUrls.length - 1]);
+  assert(firstPreview.searchParams.get('style') === 'classic', `跟随工程应解析为经典: ${firstPreview.search}`);
+  assert(firstPreview.searchParams.get('route') === 'orthogonal', '默认应为正交绕障');
+  assert(firstPreview.searchParams.get('margin') === '18' && firstPreview.searchParams.get('scale') === '1', '默认留白/缩放应为 18 / 1');
+
+  const waitPreview = async (predicate, message) => {
+    for (let i = 0; i < 80; i += 1) {
+      const last = previewUrls.length ? new URL(previewUrls[previewUrls.length - 1]) : null;
+      if (last && predicate(last)) return last;
+      await sleep(100);
+    }
+    throw new Error(`${message}; 最近预览 URL: ${previewUrls.slice(-3).join(' | ')}`);
+  };
+
   await dialog.locator('select[data-role="mode"]').selectOption('scene-data');
   assert(await dialog.locator('select[data-role="format"]').inputValue() === 'json', '场景数据默认格式应为 JSON');
+  assert((await dialog.locator('.export-preview-canvas').innerText()).includes('场景数据'), '场景数据模式应显示占位说明');
+  assert(await dialog.locator('select[data-role="route"]').isDisabled(), '场景数据模式应禁用原理图专用控件');
   await dialog.locator('select[data-role="mode"]').selectOption('schematic');
-  await dialog.locator('select[data-role="style"]').selectOption('classic');
-  assert((await dialog.locator('.export-preview').innerText()).includes('经典'), '预览未反映经典样式');
+  await dialog.locator('select[data-role="style"]').selectOption('gb');
+  await dialog.locator('select[data-role="route"]').selectOption('free');
+  await dialog.locator('input[data-role="values"]').uncheck();
+  await dialog.locator('input[data-role="margin"]').fill('36');
+  await dialog.locator('input[data-role="scale"]').fill('1.5');
+  const tunedPreview = await waitPreview(
+    (url) => url.searchParams.get('style') === 'gb'
+      && url.searchParams.get('route') === 'free'
+      && url.searchParams.get('values') === 'false'
+      && url.searchParams.get('margin') === '36'
+      && url.searchParams.get('scale') === '1.5',
+    '改动参数后预览 URL 未同步',
+  );
+  assert((await dialog.locator('.export-preview-summary').innerText()).includes('直连'), '预览摘要未反映直连走线');
+  assert((await dialog.locator('.export-preview-summary').innerText()).includes('隐藏参数值'), '预览摘要未反映隐藏参数值');
+  assert(await dialog.locator('.export-preview-canvas svg').count() === 1, '预览区应保留 SVG');
+
+  // 提交：导出请求必须与最后一次预览请求同路径、同查询串。
+  const beforeExport = exportUrls.length;
+  const beforeSaves = await page.evaluate(() => (window.__saveCalls || []).length);
+  const tunedExport = waitForSchematicExport();
+  await dialog.locator('.modal-actions .btn.primary').click();
+  await tunedExport;
+  await page.waitForFunction(
+    (count) => (window.__saveCalls || []).length === count + 1,
+    beforeSaves,
+    { timeout: 5000 },
+  );
+  assert(exportUrls.length === beforeExport + 1, '应只发出一次导出请求');
+  const exportedUrl = new URL(exportUrls[exportUrls.length - 1]);
+  assert(exportedUrl.pathname === tunedPreview.pathname && exportedUrl.search === tunedPreview.search,
+    `导出 URL 应与预览完全一致: ${exportedUrl.search} vs ${tunedPreview.search}`);
+  await page.waitForSelector('#modal.hidden', { state: 'attached', timeout: 4000 });
+  await waitToastsEmpty();
+
+  // 取消不产生副作用。
+  await openFileMenu();
+  const cancelItem = page.locator('.menu.open .menu-item').filter({ hasText: '导出原理图 SVG…' });
+  await cancelItem.waitFor({ state: 'visible', timeout: 3000 });
+  await cancelItem.click();
+  await dialog.waitFor({ state: 'visible', timeout: 4000 });
+  await page.waitForSelector('#modalCard .export-preview-canvas svg', { timeout: 5000 });
   const beforeCancel = await page.evaluate(() => (window.__saveCalls || []).length);
   await dialog.locator('.modal-actions .btn').filter({ hasText: '取消' }).click();
   assert(await page.locator('#modal').evaluate((el) => el.classList.contains('hidden')), '取消后窗口应关闭');
   assert(await page.evaluate(() => (window.__saveCalls || []).length) === beforeCancel, '取消不应触发保存');
 
   assert(errors.length === 0, `页面控制台报错: ${errors.join(' | ')}`);
-  console.log('export save e2e: OK (schematic path, cancel silence, failure error, scene json, dialog constraints)');
+  console.log('export save e2e: OK (schematic path, cancel silence, failure error, scene json, live preview, params parity)');
 } catch (error) {
   failure = error;
   throw error;

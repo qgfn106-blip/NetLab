@@ -19,9 +19,9 @@
       },
       "rotation_deg": 90.0,
       "bbox": {
-        "left": 342.0,
+        "left": 344.0,
         "top": 218.0,
-        "right": 376.0,
+        "right": 378.0,
         "bottom": 262.0
       },
       "pins": [
@@ -63,7 +63,7 @@
           "role": "passive",
           "required": true,
           "x": 304.0,
-          "y": 84.0
+          "y": 36.0
         },
         {
           "name": "B",
@@ -77,7 +77,7 @@
           "role": "passive",
           "required": true,
           "x": 304.0,
-          "y": 36.0
+          "y": 84.0
         }
       ]
     },
@@ -103,7 +103,7 @@
           "role": "passive",
           "required": true,
           "x": 304.0,
-          "y": 204.0
+          "y": 156.0
         },
         {
           "name": "B",
@@ -117,7 +117,7 @@
           "role": "passive",
           "required": true,
           "x": 304.0,
-          "y": 156.0
+          "y": 204.0
         }
       ]
     },
@@ -389,15 +389,15 @@
       "points": [
         {
           "x": 304.0,
-          "y": 204.0
+          "y": 156.0
         },
         {
           "x": 304.0,
-          "y": 216.0
+          "y": 144.0
         },
         {
           "x": 200.0,
-          "y": 216.0
+          "y": 144.0
         },
         {
           "x": 200.0,
@@ -506,11 +506,15 @@
       "points": [
         {
           "x": 304.0,
-          "y": 84.0
+          "y": 36.0
         },
         {
           "x": 304.0,
-          "y": 120.0
+          "y": 24.0
+        },
+        {
+          "x": 420.0,
+          "y": 24.0
         },
         {
           "x": 420.0,
@@ -527,11 +531,15 @@
       "points": [
         {
           "x": 304.0,
-          "y": 36.0
+          "y": 84.0
         },
         {
           "x": 304.0,
-          "y": 0.0
+          "y": 96.0
+        },
+        {
+          "x": 0.0,
+          "y": 96.0
         },
         {
           "x": 0.0,
@@ -640,15 +648,11 @@
       "points": [
         {
           "x": 304.0,
-          "y": 156.0
+          "y": 204.0
         },
         {
           "x": 304.0,
-          "y": 144.0
-        },
-        {
-          "x": 220.0,
-          "y": 144.0
+          "y": 300.0
         },
         {
           "x": 220.0,
@@ -753,33 +757,15 @@
   "crossings": [
     {
       "x": 200.0,
-      "y": 211.0,
+      "y": 96.0,
       "over_wire_id": "0a378fe5069f",
-      "under_wire_id": "a0a8c936b2b5"
-    },
-    {
-      "x": 220.0,
-      "y": 180.0,
-      "over_wire_id": "0114431a1564",
-      "under_wire_id": "b31d94a5e512"
-    },
-    {
-      "x": 220.0,
-      "y": 211.0,
-      "over_wire_id": "a0a8c936b2b5",
-      "under_wire_id": "b31d94a5e512"
-    },
-    {
-      "x": 220.0,
-      "y": 216.0,
-      "over_wire_id": "0a378fe5069f",
-      "under_wire_id": "b31d94a5e512"
+      "under_wire_id": "4cec4537bca0"
     },
     {
       "x": 304.0,
       "y": 211.0,
-      "over_wire_id": "0a378fe5069f",
-      "under_wire_id": "a0a8c936b2b5"
+      "over_wire_id": "a0a8c936b2b5",
+      "under_wire_id": "b31d94a5e512"
     },
     {
       "x": 329.0,
@@ -799,9 +785,9 @@
       "text": "R3",
       "anchor": {
         "x": 120.0,
-        "y": 258.0
+        "y": 222.0
       },
-      "placement": "below",
+      "placement": "above",
       "owner_id": "09ffce442c51",
       "role": "designator"
     },
@@ -809,19 +795,19 @@
       "text": "1000Ω",
       "anchor": {
         "x": 120.0,
-        "y": 222.0
+        "y": 258.0
       },
-      "placement": "above",
+      "placement": "below",
       "owner_id": "09ffce442c51",
       "role": "value"
     },
     {
       "text": "DZ1",
       "anchor": {
-        "x": 321.0,
+        "x": 386.0,
         "y": 240.0
       },
-      "placement": "left",
+      "placement": "right",
       "owner_id": "29d84fcbf1e2",
       "role": "designator"
     },
@@ -829,9 +815,9 @@
       "text": "R1",
       "anchor": {
         "x": 100.0,
-        "y": 78.0
+        "y": 42.0
       },
-      "placement": "below",
+      "placement": "above",
       "owner_id": "95ced8b1219b",
       "role": "designator"
     },
@@ -839,36 +825,36 @@
       "text": "1000Ω",
       "anchor": {
         "x": 100.0,
-        "y": 42.0
+        "y": 78.0
       },
-      "placement": "above",
+      "placement": "below",
       "owner_id": "95ced8b1219b",
       "role": "value"
     },
     {
       "text": "V1",
       "anchor": {
-        "x": -20.0,
+        "x": 20.0,
         "y": 150.0
       },
-      "placement": "left",
+      "placement": "right",
       "owner_id": "c14e3dde339a",
       "role": "designator"
     },
     {
       "text": "R2",
       "anchor": {
-        "x": 362.0,
+        "x": 430.4,
         "y": 180.0
       },
-      "placement": "left",
+      "placement": "right",
       "owner_id": "c857f42168f6",
       "role": "designator"
     },
     {
       "text": "2000Ω",
       "anchor": {
-        "x": 430.4,
+        "x": 455.6,
         "y": 180.0
       },
       "placement": "right",
@@ -879,9 +865,9 @@
       "text": "Q2",
       "anchor": {
         "x": 300.0,
-        "y": 259.2
+        "y": 135.0
       },
-      "placement": "below",
+      "placement": "above",
       "owner_id": "d37d0956d096",
       "role": "designator"
     },
@@ -889,9 +875,9 @@
       "text": "Q1",
       "anchor": {
         "x": 300.0,
-        "y": 124.8
+        "y": 15.0
       },
-      "placement": "below",
+      "placement": "above",
       "owner_id": "db5623b4d098",
       "role": "designator"
     }
@@ -911,7 +897,7 @@
     "devices": 7,
     "wires": 16,
     "junctions": 5,
-    "crossings": 7,
+    "crossings": 4,
     "labels": 10,
     "unsupported": 0,
     "warnings": 0

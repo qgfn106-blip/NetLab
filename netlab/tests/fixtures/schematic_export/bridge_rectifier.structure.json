@@ -20,9 +20,9 @@
       "rotation_deg": 0.0,
       "bbox": {
         "left": 68.0,
-        "top": 64.0,
+        "top": 62.0,
         "right": 112.0,
-        "bottom": 98.0
+        "bottom": 96.0
       },
       "pins": [
         {
@@ -53,9 +53,9 @@
       "rotation_deg": 0.0,
       "bbox": {
         "left": 248.0,
-        "top": 64.0,
+        "top": 62.0,
         "right": 292.0,
-        "bottom": 98.0
+        "bottom": 96.0
       },
       "pins": [
         {
@@ -86,9 +86,9 @@
       "rotation_deg": 0.0,
       "bbox": {
         "left": 68.0,
-        "top": 184.0,
+        "top": 182.0,
         "right": 112.0,
-        "bottom": 218.0
+        "bottom": 216.0
       },
       "pins": [
         {
@@ -119,9 +119,9 @@
       "rotation_deg": 0.0,
       "bbox": {
         "left": 248.0,
-        "top": 184.0,
+        "top": 182.0,
         "right": 292.0,
-        "bottom": 218.0
+        "bottom": 216.0
       },
       "pins": [
         {
@@ -589,19 +589,19 @@
       "text": "D4",
       "anchor": {
         "x": 270.0,
-        "y": 226.0
+        "y": 174.0
       },
-      "placement": "below",
+      "placement": "above",
       "owner_id": "0a7d078d9f39",
       "role": "designator"
     },
     {
       "text": "RL",
       "anchor": {
-        "x": 162.0,
+        "x": 198.0,
         "y": 140.0
       },
-      "placement": "left",
+      "placement": "right",
       "owner_id": "4767ad80e2da",
       "role": "designator"
     },
@@ -619,19 +619,19 @@
       "text": "D2",
       "anchor": {
         "x": 270.0,
-        "y": 106.0
+        "y": 54.0
       },
-      "placement": "below",
+      "placement": "above",
       "owner_id": "4a80baad4013",
       "role": "designator"
     },
     {
       "text": "V1",
       "anchor": {
-        "x": -20.0,
+        "x": 20.0,
         "y": 200.0
       },
-      "placement": "left",
+      "placement": "right",
       "owner_id": "c14e3dde339a",
       "role": "designator"
     },
@@ -639,9 +639,9 @@
       "text": "D1",
       "anchor": {
         "x": 90.0,
-        "y": 106.0
+        "y": 54.0
       },
-      "placement": "below",
+      "placement": "above",
       "owner_id": "cc9a0d848145",
       "role": "designator"
     },
@@ -649,9 +649,9 @@
       "text": "D3",
       "anchor": {
         "x": 90.0,
-        "y": 226.0
+        "y": 174.0
       },
-      "placement": "below",
+      "placement": "above",
       "owner_id": "d4153f68d847",
       "role": "designator"
     }

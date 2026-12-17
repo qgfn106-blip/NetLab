@@ -48,28 +48,42 @@ def _strip_svg_noise(text: str) -> str:
     return text
 
 
-def _decorate_svg(svg: str, title: str, meta: str) -> str:
-    """给 SchemDraw 的 SVG 套一层打印图框：留白 + 边框 + 标题栏。"""
+def _decorate_svg(
+    svg: str, title: str, meta: str, *, margin: float = 18.0, scale: float = 1.0
+) -> str:
+    """给 SchemDraw 的 SVG 套一层打印图框：留白 + 边框 + 标题栏。
+
+    margin 是内容与图框之间的留白（世界单位，0–120），标题栏固定占 28 单位；
+    留白小于 10 时按 10 处理，保证边框与标题不压住内容。
+    scale 是整图输出倍率（0.25–4）：同时缩放 viewBox、物理尺寸、线宽与文字。
+    """
     match = re.search(r'viewBox="0 0 ([0-9.]+) ([0-9.]+)"', svg)
     if not match:
         return svg
     width, height = float(match.group(1)), float(match.group(2))
-    pad_x, pad_top, pad_bottom = 18.0, 34.0, 30.0
+    edge = max(float(margin), 10.0)
+    pad_x = edge
+    pad_top = edge + 16.0
+    pad_bottom = edge + 12.0
     outer_w = width + pad_x * 2
     outer_h = height + pad_top + pad_bottom
-    svg = svg.replace(match.group(0), f'viewBox="0 0 {outer_w:g} {outer_h:g}"')
-    svg = re.sub(r'width="[0-9.]+(?:pt|px)?"', f'width="{outer_w:g}pt"', svg, count=1)
-    svg = re.sub(r'height="[0-9.]+(?:pt|px)?"', f'height="{outer_h:g}pt"', svg, count=1)
-    head = f"""<rect x="0.5" y="0.5" width="{outer_w - 1:g}" height="{outer_h - 1:g}" fill="#ffffff" stroke="#333333" stroke-width="1.2"/>
+    out_w = outer_w * float(scale)
+    out_h = outer_h * float(scale)
+    svg = svg.replace(match.group(0), f'viewBox="0 0 {out_w:g} {out_h:g}"')
+    svg = re.sub(r'width="[0-9.]+(?:pt|px)?"', f'width="{out_w:g}pt"', svg, count=1)
+    svg = re.sub(r'height="[0-9.]+(?:pt|px)?"', f'height="{out_h:g}pt"', svg, count=1)
+    title_y = edge + 1.0
+    meta_y = edge + 11.0
+    head = f"""<g transform="scale({float(scale):g})"><rect x="0.5" y="0.5" width="{outer_w - 1:g}" height="{outer_h - 1:g}" fill="#ffffff" stroke="#333333" stroke-width="1.2"/>
 <rect x="5" y="5" width="{outer_w - 10:g}" height="{outer_h - 10:g}" fill="none" stroke="#333333" stroke-width="0.6"/>
-<text x="10" y="19" font-family="Microsoft YaHei, sans-serif" font-size="10" font-weight="600" fill="#222222">{html.escape(title)}</text>
-<text x="10" y="29" font-family="Microsoft YaHei, sans-serif" font-size="7" fill="#666666">{html.escape(meta)}</text>
+<text x="10" y="{title_y:g}" font-family="Microsoft YaHei, sans-serif" font-size="10" font-weight="600" fill="#222222">{html.escape(title)}</text>
+<text x="10" y="{meta_y:g}" font-family="Microsoft YaHei, sans-serif" font-size="7" fill="#666666">{html.escape(meta)}</text>
 <g transform="translate({pad_x:g},{pad_top:g})">"""
-    svg = re.sub(r"(<svg\b[^>]*>)", r"\1" + head, svg, count=1)
+    svg = re.sub(r"(<svg\b[^>]*>)", lambda m: m.group(1) + head, svg, count=1)
     footer = (
         f'</g><text x="{outer_w - 12:g}" y="{outer_h - 10:g}" text-anchor="end" '
         'font-family="Microsoft YaHei, sans-serif" font-size="6" fill="#777777">'
-        "NetLab</text></svg>"
+        "NetLab</text></g></svg>"
     )
     return svg.replace("</svg>", footer, 1)
 
@@ -262,12 +276,18 @@ def export_schematic_document(
     style: str = "gb",
     route: str = "orthogonal",
     include_values: bool = True,
+    margin: float = 18.0,
+    scale: float = 1.0,
 ) -> dict[str, Any]:
     """返回可被 API 直接序列化的完整导出文档（SVG + 诊断）。"""
     if style not in ("gb", "classic"):
         raise ComputeError("原理图样式仅支持 gb 或 classic")
     if route not in ("orthogonal", "free", "straight"):
         raise ComputeError("导线走线模式仅支持 orthogonal、free 或 straight")
+    if not (0.0 <= float(margin) <= 120.0):
+        raise ComputeError("图纸留白 margin 必须在 0–120 之间")
+    if not (0.25 <= float(scale) <= 4.0):
+        raise ComputeError("缩放 scale 必须在 0.25–4 之间")
     options = ExportOptions(style=style, route_mode=route, include_values=include_values)
     ir = build_schematic_export_ir(scene, options=options)
     svg = render_schematic_svg(ir)
@@ -278,13 +298,17 @@ def export_schematic_document(
         f"{ir.stats.nodes} 节点 · {ir.stats.devices} 元件 · "
         f"{ir.stats.wires} 导线 · {style} · {route}"
     )
-    decorated = _decorate_svg(svg, title or "NetLab 原理图", meta)
+    decorated = _decorate_svg(
+        svg, title or "NetLab 原理图", meta, margin=float(margin), scale=float(scale)
+    )
     return {
         "ok": True,
         "svg": decorated,
         "filename": svg_filename(project_name),
         "style": style,
         "route": route,
+        "margin": float(margin),
+        "scale": float(scale),
         "warnings": [item.to_dict() for item in ir.warnings],
         "unsupported": [item.to_dict() for item in ir.unsupported],
         "stats": ir.stats.to_dict(),

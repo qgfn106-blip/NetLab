@@ -78,8 +78,10 @@ try {
   }
   const page = await browser.newPage({ viewport: { width: 1440, height: 900 }, acceptDownloads: true });
   let exportCalls = 0;
+  let previewCalls = 0;
   await page.route('**/api/export/schematic*', async (route) => {
-    exportCalls += 1;
+    if (route.request().headers()['x-netlab-preview']) previewCalls += 1;
+    else exportCalls += 1;
     await route.fulfill({
       status: 200,
       contentType: 'application/json',
@@ -126,7 +128,9 @@ try {
   await exportItem.waitFor({ state: 'visible', timeout: 3000 });
   await exportItem.click();
   await page.waitForSelector('#modal:not(.hidden)', { timeout: 3000 });
-  const firstExport = page.waitForResponse((response) => response.url().includes('/api/export/schematic'), { timeout: 8000 });
+  const isSchematicExport = (response) => response.url().includes('/api/export/schematic')
+    && !response.request().headers()['x-netlab-preview'];
+  const firstExport = page.waitForResponse(isSchematicExport, { timeout: 8000 });
   await page.locator('#modal .modal-actions button').filter({ hasText: '导出' }).click();
   await firstExport;
   assert(exportCalls === 1, `文件菜单导出未调用 API: ${exportCalls}`);
@@ -143,7 +147,7 @@ try {
   await contextExport.waitFor({ state: 'visible', timeout: 3000 });
   await contextExport.click();
   await page.waitForSelector('#modal:not(.hidden)', { timeout: 3000 });
-  const secondExport = page.waitForResponse((response) => response.url().includes('/api/export/schematic'), { timeout: 8000 });
+  const secondExport = page.waitForResponse(isSchematicExport, { timeout: 8000 });
   await page.locator('#modal .modal-actions button').filter({ hasText: '导出' }).click();
   await secondExport;
   assert(exportCalls === 2, `画布右键导出未调用 API: ${exportCalls}`);

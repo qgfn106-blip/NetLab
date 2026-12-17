@@ -110,11 +110,13 @@ def test_rotated_label_slots_are_used() -> None:
     data = build_schematic_export_ir(_device_payload()).to_dict()
     r2_labels = [item for item in data["labels"] if item["owner_id"] == _by_name(data)["R2"]["id"]]
     by_role = {item["role"]: item for item in r2_labels}
-    # 未旋转时 designator (0,18), value (0,-18)；绕中心 90° 后分别落到左/右两侧。
-    assert (round(by_role["designator"]["anchor"]["x"], 6), round(by_role["designator"]["anchor"]["y"], 6)) == (102.0, 140.0)
-    assert by_role["designator"]["placement"] == "left"
-    assert (round(by_role["value"]["anchor"]["x"], 6), round(by_role["value"]["anchor"]["y"], 6)) == (138.0, 140.0)
-    assert by_role["value"]["placement"] == "right"
+    # 未旋转时 designator (0,18) 在符号上方、value (0,-18) 在下方（符号 y 向上、
+    # 世界 y 向下）；顺时针转 90° 后 designator 落到右侧、value 落到左侧，
+    # 与画布 GB 符号的 label_slots 方向一致。
+    assert (round(by_role["designator"]["anchor"]["x"], 6), round(by_role["designator"]["anchor"]["y"], 6)) == (138.0, 140.0)
+    assert by_role["designator"]["placement"] == "right"
+    assert (round(by_role["value"]["anchor"]["x"], 6), round(by_role["value"]["anchor"]["y"], 6)) == (102.0, 140.0)
+    assert by_role["value"]["placement"] == "left"
 
 
 def test_wires_start_and_end_at_device_pins() -> None:

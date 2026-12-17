@@ -1,6 +1,6 @@
 # 原理图导出与 GB 绘图方案（基于现有 SchemDraw/Canvas 的修订版）
 
-> 状态：**已批准实施（用户 2026-12-18 选择 A）· 按 §15 的 M1 → M2 → M3 顺序推进**
+> 状态：**已批准实施（用户 2026-12-18 选择 A）· M1 → M2 → M3 均已实现，结果见 §15 实施结果**
 > 基线：NetLab 当前工作树；现有前端绘图与后端 SchemDraw 导出代码已按真实源码核对。
 > 本版目标：不是另起一套绘图系统，而是让导出端复用现有场景几何、引脚和 GB 风格规则，同时保留 SchemDraw 作为 SVG 渲染器。
 
@@ -460,10 +460,10 @@ S0 真实 inventory/单位/fixture
 
 ### M3 导出窗口
 
-- [ ] 弹窗左侧实时 SVG 预览（参数变化 debounce 后调用现有 `/api/export/schematic`），右侧参数：样式（跟随工程/GB/经典）、布线（正交/自由）、显示参数值、图纸留白/缩放、标题信息、格式、目标。
-- [ ] 预览与最终导出同一接口同一参数。
-- [ ] 修对齐：导出端点与画布引脚锚点同源，节点锚点与半径同源，SVG viewBox 按内容居中留白。
-- [ ] 回归测试：每条 wire 端点与引脚锚点误差 < 1e-6、无零长度段、线不穿器件 bbox。
+- [x] 弹窗左侧实时 SVG 预览（参数变化 debounce 后调用现有 `/api/export/schematic`），右侧参数：样式（跟随工程/GB/经典）、布线（正交/自由）、显示参数值、图纸留白/缩放、标题信息、格式、目标。
+- [x] 预览与最终导出同一接口同一参数。
+- [x] 修对齐：导出端点与画布引脚锚点同源，节点锚点与半径同源，SVG viewBox 按内容居中留白。
+- [x] 回归测试：每条 wire 端点与引脚锚点误差 < 1e-6、无零长度段、线不穿器件 bbox。
 
 ### 验收方式
 
@@ -485,3 +485,14 @@ S0 真实 inventory/单位/fixture
 - 引脚名（`drawGbDeviceNode`）：移到出线方向一侧（左右引脚放引脚上方，上下引脚放右侧），不再被导线穿过。
 - 布线器：新增纯函数模块 `frontend/app/wire_route.ts`。端口沿 bbox 最近边外法线出 stub（escape 8 / lane 6 / lead 6）；共享同一端口法线的多条线按 6 间距分 lane；候选坐标取所有障碍矩形边界 + 起终点，Manhattan A*（状态 = x 序号, y 序号, 方向，拐弯罚 1.2）；器件 bbox 膨胀 3，非本线端点的节点圆（半径 12 + 3）同样作为障碍；`lead` 点落入相邻器件膨胀区时退回 `lanePoint` 起算并保留 stub（修复 two_bjt_regulator 中 R2.2→BASE2 从 Q2 符号上穿过的问题）；仅 `route === 'orthogonal'` 的导线自动布线，手动折点导线仍走原路径。`canvas_base.ts` 的 `gbWireRoutes()` 以节点位置/旋转/元件 + 导线端点/路由/折点为缓存键，拖动或改线即失效重算；跨线跳弧沿用 `circuitCrossingMap`。
 - 实测：`npm run typecheck` 0 错；`npm test` 112/112 通过（新增 `tests/gb_wire_route.test.mjs` 8 项：escape/sideNormal、normalisePoints、detourPoints 绕矩形、两器件间绕障、lead 落相邻器件膨胀区回归、共享端口 lane 分道、pointInsideRect、非 orthogonal 不参与）；`npm run build` 通过（生成 40 符号，源 sha256 `13c6a2daf824…`）；Playwright 加载 `two_bjt_regulator` fixture 切 GB 符号并适配视图：1440×900 截图 1 张 + 4× 放大局部 6 张（Q1、Q2、R2/DZ1、VIN、GND、VOUT），console/page error 均为空；16 条导线世界坐标逐条核对：全为正交折线，除首尾引脚 stub 外不进入任何器件膨胀 bbox，4 处交叉均显示跳弧。
+
+### 实施结果（M3，2026-12-18）
+
+- 后端对齐（`netlab/core/compute/schematic_export_ir.py`）：`_rotate` 原为 `(x cosθ − y sinθ, x sinθ + y cosθ)`，与 SchemDraw 按 `theta=-rotation` 绘制的符号方向关于 x 轴镜像，导致非对称引脚（运放 IN+/IN−/V+/V−、三极管 B/C/E）的 IR 引脚锚点与实际画出的符号引脚上下颠倒、导线接不到符号上。改为与画布/绘制一致的 `(x cosθ + y sinθ, x sinθ − y cosθ)` 后，引脚、标签槽与 bbox 同源旋转。两份 fixture 的结构快照（`bridge_rectifier.structure.json`、`two_bjt_regulator.structure.json`）按新坐标重新生成。
+- 后端留白/缩放（`netlab/core/compute/schematic_export.py` `_decorate_svg` / `export_schematic_document`）：新增 `margin`（0–120，默认 18；内部按 `edge = max(margin, 10)`，`pad_x=edge`、`pad_top=edge+16`、`pad_bottom=edge+12`）与 `scale`（0.25–4，默认 1，同时缩放 viewBox、width/height、内容 transform 与线宽/字号）；`/api/export/schematic` 增加 `margin`、`scale` 两个 Query 参数（FastAPI `ge/le` 校验，越界返回 422），并原样回显在响应中；`stats` 不随缩放变化。
+- 前端请求层（新增 `frontend/app/export_request.ts`）：纯函数模块，定义 `ExportChoice`（renderer/style/mode/format/destination/route/includeValues/margin/scale/title/subtitle）、`ExportContext`、`EXPORT_MARGIN`（0–120，步进 1，初始 18）、`EXPORT_SCALE`（0.25–4，步进 0.05，初始 1）、`EXPORT_PREVIEW_HEADER = 'X-Netlab-Preview'`，以及 `clampMargin` / `clampScale` / `formatForMode` / `resolvedExportStyle` / `defaultExportChoice` / `schematicExportQuery`。查询串参数顺序固定（name、network、style、route、values、margin、scale）；`follow-project` 按工程当前符号风格解析为 gb 或 classic。
+- 导出窗口（`frontend/app/export_dialog.ts`、`frontend/style.css`）：改为两栏——左侧实时 SVG 预览（`data-role="preview"`，参数变化后 180 ms debounce 重新请求，过期响应按序号丢弃，带加载/错误占位；scene-data 模式不显示 SVG 预览），右侧表单：样式（跟随工程/GB/经典）、布线（正交绕障/直连）、显示参数值、图纸留白、缩放倍率、标题、副标题、格式（SVG/JSON）、目标（桌面保存对话框/浏览器下载）；底部摘要行实时列出当前全部选项，取消静默、确定才导出。
+- 预览与最终导出同源（`frontend/app/scene_actions.ts`）：新增 `exportContext()`、`previewSchematic()`，与 `exportSchematic()` / `performExport()` / `openExport()` 全部使用 `schematicExportQuery(choice, context)`；预览请求带 `X-Netlab-Preview: 1` 头走同一个 `/api/export/schematic`，最终导出不带该头。预览请求与最终保存的 URL 查询串逐字一致（E2E 断言）。
+- 测试：后端 `test_schematic_export_render.py` 新增 `test_decorate_svg_margin_and_scale_control_viewbox_and_physical_size`、`test_export_endpoint_passes_margin_and_scale`（含 margin=121 / scale=0.1 返回 422）；`test_schematic_export_routing.py` 的 `test_rotated_label_slots_are_used` 按修正后的旋转方向更新期望（R2 顺时针 90° 后 designator 在右、value 在左）；前端新增 `tests/export_request.test.mjs`（查询串、clamp、默认值、follow-project 解析、预览/导出同源）；E2E 更新 `export_save_ux.mjs`、`schematic_export_s7.mjs`、`analysis_ux.mjs` 适配新窗口，并新增 `e2e/export_dialog_preview.mjs`（两栏布局、实时预览、改样式/布线/数值/留白/缩放后预览更新、最终导出 URL 与预览一致、保存内容等于最后一次预览）。`frontend/tools/parity_body_allowlist.json` 登记本轮变更的函数体（textField / numberField / checkField / openExportDialog / exportSchematic / performExport / openExport）并写明原因。
+- 实测：后端 10 个 `netlab/tests/test_schematic*.py` 文件显式一起跑 **99 passed**；`npm run typecheck` 0 错；`node --test tests/*.test.mjs` **121/121 通过**；`npm run build` 通过；`node tools/verify_app_parity.js` 通过（base=HEAD，125 TS 文件，1302 顶层声明，115 运行时模块）；`node tools/check_app_sections.mjs` 通过。Playwright E2E 全部通过：`export_save_ux.mjs`、`schematic_export_s7.mjs`、`analysis_ux.mjs`、`export_dialog_preview.mjs`；截图 `reports/e2e/export_dialog_preview/export_dialog_default.png`（默认：跟随工程→经典、正交绕障、显示参数值、留白 18、缩放 1）与 `export_dialog_tuned.png`（GB、直连、隐藏参数值、留白 40、缩放 1.5），console/page error 均为空。
+- 边界：预览为服务端实时渲染的静态 SVG（非画布实时重绘）；`route=free` 即后端既有 free 语义（端点直连），不改其算法；标题栏文字（工程名/网络名）沿用既有 `_decorate_svg` 输出；画布侧交互（节点/导线/折点）属 M2，本轮未改。

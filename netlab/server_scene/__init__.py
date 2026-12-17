@@ -255,6 +255,8 @@ def build_router(
         style: str = Query("gb"),
         route: str = Query("orthogonal"),
         values: bool = Query(True),
+        margin: float = Query(18.0, ge=0.0, le=120.0),
+        scale: float = Query(1.0, ge=0.25, le=4.0),
     ) -> dict[str, Any]:
         """R18/R19 + S4：通过 IR 输出静态 SVG，并返回警告/不支持/统计。"""
         from ..core.compute.schematic_export import export_schematic_document
@@ -267,6 +269,8 @@ def build_router(
                 style=style,
                 route=route,
                 include_values=values,
+                margin=margin,
+                scale=scale,
             )
         except ValidationError:
             raise

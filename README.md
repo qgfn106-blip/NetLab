@@ -138,6 +138,10 @@ python -m netlab.desktop
 
 | 日期 | 更新内容 |
 |---|---|
+| 2026-12-18 | fix(frontend): review fixes for classic node disc and preview race; record review |
+| 2026-12-18 | feat(schematic-export): live export dialog, aligned GB pins, margin/scale (M3) |
+| 2026-12-18 | feat(frontend): GB schematic nodes, ground symbol and orthogonal wire routing (M2) |
+| 2026-12-18 | feat(frontend): draw circuit devices from gb.json symbols (M1) |
 | 2026-12-18 | test(solver): 覆盖表达式 AST 求值/微分与序列化 |
 | 2026-12-17 | test(solver): 添加 Phase 3 求解器影子报告 |
 | 2026-12-17 | feat(solver): 完成求解器架构 Phase 3 统一求解链路 |
@@ -154,10 +158,6 @@ python -m netlab.desktop
 | 2026-12-06 | docs: 全面更新架构、数学与插件文档 |
 | 2026-12-05 | docs(arch): 校正最终验收中的 wheel 记录与合并状态 |
 | 2026-12-05 | refactor(arch): converge NetLab to final layered architecture (#93) |
-| 2026-12-05 | refactor(arch): converge NetLab to final layered architecture |
-| 2026-12-05 | feat: 合并分析工作台 rad/s 与图表外观改进 (#91) |
-| 2026-12-05 | chore(reports): 生成 D-5 影子报告 |
-| 2026-12-05 | feat: 合并分析工作台 rad/s 与图表外观改进 |
 
 <!-- END LAST 20 UPDATES -->
 

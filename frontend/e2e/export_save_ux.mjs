@@ -231,7 +231,7 @@ try {
   await dialogItem.click();
   const dialog = page.locator('#modal:not(.hidden) #modalCard');
   await dialog.waitFor({ state: 'visible', timeout: 4000 });
-  assert(await dialog.locator('select').count() === 6, '导出窗口应有 6 个独立选择器');
+  assert(await dialog.locator('.export-form select').count() === 6, '导出窗口应有 6 个独立选择器');
   assert(await dialog.locator('select[data-role="renderer"]').isDisabled(), '渲染器应固定为 SchemDraw');
   assert(await dialog.locator('select[data-role="format"]').inputValue() === 'svg', '原理图默认格式应为 SVG');
   // 打开即自动生成实时预览，且预览在左、参数在右。

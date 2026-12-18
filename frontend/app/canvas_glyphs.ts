@@ -549,3 +549,101 @@ function pickGbLabelBox(
   }
   return best;
 }
+
+export function drawClassicDeviceNode(ctx: CanvasRenderingContext2D, node: NodeItem, rect: BoxRec, accent: string, isSelected: boolean, isHovered: boolean, k: number, appearance: AppearanceRec = {}) {
+    const color = appearance.strokeColor || (isSelected ? C('#a8541f') : isHovered ? tokens().edgeHover : accent);
+    const inactive = Boolean(state.sim?.running) && deviceInactive(node);
+    ctx.save();
+    ctx.strokeStyle = color;
+    ctx.lineWidth = isSelected ? 1.8 : 1.2;
+    ctx.fillStyle = appearance.fillColor || C('#faf8f2');
+    if (inactive) {
+      // R21/D43：运行中未参与求解的器件红色辉光（停止后恢复）。
+      ctx.save();
+      ctx.shadowColor = tokens().dangerShadow;
+      ctx.shadowBlur = 16 * k;
+      ctx.strokeStyle = C('#dc2626');
+      ctx.lineWidth = 2;
+      ctx.strokeRect(rect.x, rect.y, rect.w, rect.h);
+      ctx.restore();
+      ctx.strokeStyle = color;
+      ctx.lineWidth = isSelected ? 1.8 : 1.2;
+    }
+    ctx.beginPath();
+    ctx.rect(rect.x, rect.y, rect.w, rect.h);
+    ctx.fill();
+    ctx.stroke();
+    const spec = deviceElementSpec(node);
+    const cx = rect.cx as number;
+    const cy = rect.cy as number;
+    ctx.fillStyle = appearance.textColor || color;
+    ctx.textAlign = 'center';
+    ctx.textBaseline = 'middle';
+    ctx.font = `600 ${clamp(9 * k, 7, 12)}px "Cascadia Code", Consolas, monospace`;
+    ctx.fillText((spec?.label || node.params?.block_name || node.params?.element || '器件') as string, cx, cy);
+    const showNames = k > 0.55 && state.ui.showPins !== false;
+    for (const pin of devicePins(node)) {
+      const local = devicePinLocal(node, pin);
+      const px = cx + local.x * k;
+      const py = cy + local.y * k;
+      const inwardX = local.side === 'left' ? 1 : local.side === 'right' ? -1 : 0;
+      const inwardY = local.side === 'bottom' ? -1 : local.side === 'top' ? 1 : 0;
+      if (inwardX || inwardY) {
+        ctx.beginPath();
+        ctx.moveTo(px, py);
+        ctx.lineTo(px + inwardX * 8 * k, py + inwardY * 8 * k);
+        ctx.stroke();
+      }
+      ctx.beginPath();
+      ctx.arc(px, py, 2.8 * k, 0, Math.PI * 2);
+      ctx.fillStyle = pin.required ? color : tokens().pinFill;
+      ctx.fill();
+      if (showNames) {
+        const label = deviceSupplyLabel(node, pin);
+        ctx.fillStyle = C('#6f695f');
+        ctx.font = `${clamp(6.5 * k, 4.5, 9)}px "Cascadia Code", Consolas, monospace`;
+        if (local.side === 'left') {
+          ctx.textAlign = 'right';
+          ctx.fillText(label, px - 7 * k, py);
+        } else if (local.side === 'right') {
+          ctx.textAlign = 'left';
+          ctx.fillText(label, px + 7 * k, py);
+        } else if (local.side === 'top') {
+          ctx.textAlign = 'center';
+          ctx.fillText(label, px, py - 10 * k);
+        } else {
+          ctx.textAlign = 'center';
+          ctx.fillText(label, px, py + 10 * k);
+        }
+      }
+    }
+    const implicitPin = deviceImplicitGroundPin(node);
+    if (implicitPin) {
+      // R21/D43：单端电源的空脚画接地标记（可见，不是隐藏接地）。
+      const local = devicePinLocal(node, (devicePins(node).find((pin: PortSpec) => pin.name === implicitPin) as PortSpec));
+      const gx = cx + local.x * k;
+      const gy = cy + local.y * k;
+      const dir = local.side === 'top' ? -1 : 1;
+      ctx.strokeStyle = C('#6f695f');
+      ctx.lineWidth = 1.2;
+      ctx.beginPath();
+      ctx.moveTo(gx, gy);
+      ctx.lineTo(gx, gy + dir * 6 * k);
+      ctx.stroke();
+      for (let row = 0; row < 3; row += 1) {
+        const half = (5 - row * 1.4) * k;
+        const y = gy + dir * (6 + row * 4) * k;
+        ctx.beginPath();
+        ctx.moveTo(gx - half, y);
+        ctx.lineTo(gx + half, y);
+        ctx.stroke();
+      }
+      if (showNames) {
+        ctx.fillStyle = C('#6f695f');
+        ctx.font = `${clamp(6 * k, 4.2, 8.5)}px "Cascadia Code", Consolas, monospace`;
+        ctx.textAlign = 'center';
+        ctx.fillText('自动接地', gx, gy + dir * 22 * k);
+      }
+    }
+    ctx.restore();
+  }

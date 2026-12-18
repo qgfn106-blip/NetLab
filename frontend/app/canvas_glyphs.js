@@ -460,8 +460,104 @@ function pickGbLabelBox(ctx2, text, element, rotation, role, cx, cy, k, rect, fo
   }
   return best;
 }
+function drawClassicDeviceNode(ctx2, node, rect, accent, isSelected, isHovered, k, appearance = {}) {
+  const color = appearance.strokeColor || (isSelected ? C("#a8541f") : isHovered ? tokens().edgeHover : accent);
+  const inactive = Boolean(state.sim?.running) && deviceInactive(node);
+  ctx2.save();
+  ctx2.strokeStyle = color;
+  ctx2.lineWidth = isSelected ? 1.8 : 1.2;
+  ctx2.fillStyle = appearance.fillColor || C("#faf8f2");
+  if (inactive) {
+    ctx2.save();
+    ctx2.shadowColor = tokens().dangerShadow;
+    ctx2.shadowBlur = 16 * k;
+    ctx2.strokeStyle = C("#dc2626");
+    ctx2.lineWidth = 2;
+    ctx2.strokeRect(rect.x, rect.y, rect.w, rect.h);
+    ctx2.restore();
+    ctx2.strokeStyle = color;
+    ctx2.lineWidth = isSelected ? 1.8 : 1.2;
+  }
+  ctx2.beginPath();
+  ctx2.rect(rect.x, rect.y, rect.w, rect.h);
+  ctx2.fill();
+  ctx2.stroke();
+  const spec = deviceElementSpec(node);
+  const cx = rect.cx;
+  const cy = rect.cy;
+  ctx2.fillStyle = appearance.textColor || color;
+  ctx2.textAlign = "center";
+  ctx2.textBaseline = "middle";
+  ctx2.font = `600 ${clamp(9 * k, 7, 12)}px "Cascadia Code", Consolas, monospace`;
+  ctx2.fillText(spec?.label || node.params?.block_name || node.params?.element || "\u5668\u4EF6", cx, cy);
+  const showNames = k > 0.55 && state.ui.showPins !== false;
+  for (const pin of devicePins(node)) {
+    const local = devicePinLocal(node, pin);
+    const px = cx + local.x * k;
+    const py = cy + local.y * k;
+    const inwardX = local.side === "left" ? 1 : local.side === "right" ? -1 : 0;
+    const inwardY = local.side === "bottom" ? -1 : local.side === "top" ? 1 : 0;
+    if (inwardX || inwardY) {
+      ctx2.beginPath();
+      ctx2.moveTo(px, py);
+      ctx2.lineTo(px + inwardX * 8 * k, py + inwardY * 8 * k);
+      ctx2.stroke();
+    }
+    ctx2.beginPath();
+    ctx2.arc(px, py, 2.8 * k, 0, Math.PI * 2);
+    ctx2.fillStyle = pin.required ? color : tokens().pinFill;
+    ctx2.fill();
+    if (showNames) {
+      const label = deviceSupplyLabel(node, pin);
+      ctx2.fillStyle = C("#6f695f");
+      ctx2.font = `${clamp(6.5 * k, 4.5, 9)}px "Cascadia Code", Consolas, monospace`;
+      if (local.side === "left") {
+        ctx2.textAlign = "right";
+        ctx2.fillText(label, px - 7 * k, py);
+      } else if (local.side === "right") {
+        ctx2.textAlign = "left";
+        ctx2.fillText(label, px + 7 * k, py);
+      } else if (local.side === "top") {
+        ctx2.textAlign = "center";
+        ctx2.fillText(label, px, py - 10 * k);
+      } else {
+        ctx2.textAlign = "center";
+        ctx2.fillText(label, px, py + 10 * k);
+      }
+    }
+  }
+  const implicitPin = deviceImplicitGroundPin(node);
+  if (implicitPin) {
+    const local = devicePinLocal(node, devicePins(node).find((pin) => pin.name === implicitPin));
+    const gx = cx + local.x * k;
+    const gy = cy + local.y * k;
+    const dir = local.side === "top" ? -1 : 1;
+    ctx2.strokeStyle = C("#6f695f");
+    ctx2.lineWidth = 1.2;
+    ctx2.beginPath();
+    ctx2.moveTo(gx, gy);
+    ctx2.lineTo(gx, gy + dir * 6 * k);
+    ctx2.stroke();
+    for (let row = 0; row < 3; row += 1) {
+      const half = (5 - row * 1.4) * k;
+      const y = gy + dir * (6 + row * 4) * k;
+      ctx2.beginPath();
+      ctx2.moveTo(gx - half, y);
+      ctx2.lineTo(gx + half, y);
+      ctx2.stroke();
+    }
+    if (showNames) {
+      ctx2.fillStyle = C("#6f695f");
+      ctx2.font = `${clamp(6 * k, 4.2, 8.5)}px "Cascadia Code", Consolas, monospace`;
+      ctx2.textAlign = "center";
+      ctx2.fillText("\u81EA\u52A8\u63A5\u5730", gx, gy + dir * 22 * k);
+    }
+  }
+  ctx2.restore();
+}
 export {
   deviceValueText,
+  drawClassicDeviceNode,
   drawGbCircuitNode,
   drawGbDeviceNode,
   drawGbFunctionGlyph,

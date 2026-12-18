@@ -1,8 +1,9 @@
 // 统一导出窗口：左侧实时 SVG 预览、右侧参数。
 // 只负责表单状态与呈现；预览与最终导出由 orchestrator 注入，两者共用同一份 choice 与 URL 构造。
 import { el, div, button } from './ui.js';
-import { ui } from './state.js';
+import { state, ui } from './state.js';
 import { closeModal } from './dialogs_build.js';
+import { jsonRequest } from './net.js';
 import {
   EXPORT_MARGIN,
   EXPORT_SCALE,
@@ -58,6 +59,13 @@ interface InputField<T extends HTMLElement> {
 
 const PREVIEW_DEBOUNCE_MS = 180;
 const EXPORT_MODAL_CLASS = 'export-modal';
+
+/** 场景数据指纹：改过节点/连线或撤销重做后，即使 choice 没变预览也要重算。 */
+function scenePreviewKey(): string {
+  const scene = state.scene;
+  if (!scene) return '';
+  return JSON.stringify({ revision: scene.revision ?? null, nodes: scene.nodes, edges: scene.edges });
+}
 
 function selectField(label: string, values: Array<[string, string]>, current: string): SelectField {
   const select = el('select', 'export-select') as HTMLSelectElement;
@@ -148,6 +156,8 @@ export function openExportDialog(options: ExportDialogOptions): Promise<void> {
     let settled = false;
     let busy = false;
     let previewTimer: ReturnType<typeof setTimeout> | null = null;
+    let sceneWatch: ReturnType<typeof setInterval> | null = null;
+    let sceneWatchKey = '';
     let previewSeq = 0;
     let lastPreviewKey = '';
 
@@ -168,6 +178,10 @@ export function openExportDialog(options: ExportDialogOptions): Promise<void> {
       if (previewTimer !== null) {
         clearTimeout(previewTimer);
         previewTimer = null;
+      }
+      if (sceneWatch !== null) {
+        clearInterval(sceneWatch);
+        sceneWatch = null;
       }
       previewSeq += 1;
       document.removeEventListener('keydown', onKey, true);
@@ -196,6 +210,42 @@ export function openExportDialog(options: ExportDialogOptions): Promise<void> {
     previewSummary.dataset.role = 'preview-summary';
     preview.append(previewCanvas, previewSummary);
     previewPane.append(preview);
+
+    // 预览内快速编辑：选器件 → 改名称/参数 → 应用，预览由场景指纹自动重算。
+    const quickEdit = document.createElement('details');
+    quickEdit.className = 'export-quick-edit';
+    quickEdit.dataset.role = 'quick-edit';
+    quickEdit.append(el('summary', null, '快速修改电路数据（应用后预览自动刷新）'));
+    const quickBody = div('export-quick-body');
+    const quickSelect = document.createElement('select');
+    quickSelect.className = 'export-select';
+    quickSelect.dataset.role = 'quick-node';
+    const quickName = document.createElement('input');
+    quickName.className = 'export-text';
+    quickName.dataset.role = 'quick-name';
+    const quickParams = document.createElement('textarea');
+    quickParams.className = 'export-quick-params';
+    quickParams.dataset.role = 'quick-params';
+    quickParams.rows = 3;
+    quickParams.spellcheck = false;
+    const quickApply = button('应用修改', 'btn');
+    quickApply.dataset.role = 'quick-apply';
+    const quickStatus = el('span', 'export-quick-status', '');
+    quickStatus.dataset.role = 'quick-status';
+    const quickRow = (label: string, control: HTMLElement): HTMLDivElement => {
+      const row = div('export-row');
+      row.append(el('span', 'export-row-label', label), control);
+      return row;
+    };
+    quickBody.append(
+      quickRow('器件', quickSelect),
+      quickRow('名称', quickName),
+      quickRow('参数 JSON', quickParams),
+      quickRow('', quickApply),
+      quickStatus,
+    );
+    quickEdit.append(quickBody);
+    previewPane.append(quickEdit);
 
     const form = div('export-form');
     form.dataset.role = 'form';
@@ -270,6 +320,58 @@ export function openExportDialog(options: ExportDialogOptions): Promise<void> {
       subtitle: subtitle.input.value,
     });
 
+    const quickNodes = () => (state.scene?.nodes || []).filter((node) => node.kind === 'device');
+    const quickFill = () => {
+      const nodes = quickNodes();
+      const current = nodes.find((node) => node.id === quickSelect.value) || nodes[0];
+      if (!current) return;
+      quickSelect.value = current.id;
+      quickName.value = current.name || '';
+      quickParams.value = JSON.stringify(current.params || {});
+      quickStatus.textContent = '';
+    };
+    for (const node of quickNodes()) {
+      const option = document.createElement('option');
+      option.value = node.id;
+      option.textContent = `${node.name || node.id} · ${node.params?.element || node.kind}`;
+      quickSelect.append(option);
+    }
+    quickSelect.addEventListener('change', quickFill);
+    quickApply.addEventListener('click', () => {
+      void (async () => {
+        const node = (state.scene?.nodes || []).find((item) => item.id === quickSelect.value);
+        if (!node) return;
+        let params: unknown;
+        try {
+          params = JSON.parse(quickParams.value);
+        } catch {
+          quickStatus.textContent = '参数 JSON 格式错误';
+          return;
+        }
+        if (!params || typeof params !== 'object' || Array.isArray(params)) {
+          quickStatus.textContent = '参数必须是 JSON 对象';
+          return;
+        }
+        quickStatus.textContent = '正在应用…';
+        try {
+          const resp = (await jsonRequest(`/api/nodes/${encodeURIComponent(node.id)}`, 'PATCH', {
+            name: quickName.value,
+            params,
+          })) as { node?: typeof node; revision?: number } | null;
+          if (!resp?.node) throw new Error('后端未返回修改后的节点');
+          const index = state.scene?.nodes?.findIndex((item) => item.id === node.id) ?? -1;
+          if (state.scene?.nodes && index >= 0) state.scene.nodes[index] = resp.node;
+          if (state.scene) state.scene.revision = resp.revision ?? (state.scene.revision ?? 0) + 1;
+          quickStatus.textContent = '已应用，预览已刷新';
+          state.needsDraw = true;
+        } catch (error) {
+          quickStatus.textContent = `应用失败：${error instanceof Error ? error.message : String(error)}`;
+        }
+      })();
+    });
+    quickFill();
+    quickEdit.hidden = quickNodes().length === 0;
+
     const syncFormat = () => {
       const wanted: Array<[string, string]> = mode.select.value === 'schematic'
         ? [['svg', 'SVG']]
@@ -295,7 +397,7 @@ export function openExportDialog(options: ExportDialogOptions): Promise<void> {
     const runPreview = async (choiceForPreview: ExportChoice) => {
       if (!options.preview) return;
       const seq = ++previewSeq;
-      const key = JSON.stringify(choiceForPreview);
+      const key = JSON.stringify(choiceForPreview) + '|' + scenePreviewKey();
       if (key === lastPreviewKey && previewCanvas.dataset.state === 'ready') return;
       previewCanvas.dataset.state = 'loading';
       if (!previewCanvas.querySelector('svg')) renderPlaceholder('正在生成预览…', 'loading');
@@ -398,6 +500,14 @@ export function openExportDialog(options: ExportDialogOptions): Promise<void> {
     ui.modalCard.append(heading, help, layout, errorBox, actions);
     ui.modal.classList.remove('hidden');
     refresh(true);
+    sceneWatchKey = scenePreviewKey();
+    sceneWatch = setInterval(() => {
+      if (settled) return;
+      const key = scenePreviewKey();
+      if (key === sceneWatchKey) return;
+      sceneWatchKey = key;
+      schedulePreview();
+    }, 300);
     document.addEventListener('keydown', onKey, true);
   });
 }

@@ -1,6 +1,6 @@
 # 原理图导出与 GB 绘图方案（基于现有 SchemDraw/Canvas 的修订版）
 
-> 状态：**已批准实施（用户 2026-12-18 选择 A）· M1 → M2 → M3 均已实现，结果见 §15 实施结果**
+> 状态：**已批准实施（用户 2026-12-18 选择 A）· M1 → M2 → M3 均已实现，结果见 §15 实施结果；用户晚间反馈修复见 §16**
 > 基线：NetLab 当前工作树；现有前端绘图与后端 SchemDraw 导出代码已按真实源码核对。
 > 本版目标：不是另起一套绘图系统，而是让导出端复用现有场景几何、引脚和 GB 风格规则，同时保留 SchemDraw 作为 SVG 渲染器。
 
@@ -502,3 +502,29 @@ S0 真实 inventory/单位/fixture
 - 两轴复查（Standards / Spec 各一个子 agent，范围 `9c72a6b...HEAD`）。已修 2 个复查抓到的回归：`frontend/app/canvas_nodes.ts:195` 的经典兜底分支会把半透明圆盘画到 classic 器件上（条件改为 `!customLabel || (!gbStyle && !isDeviceNode)`）；`frontend/app/export_dialog.ts:336` 的 180 ms debounce 窗口内旧预览响应可覆盖新摘要（`schedulePreview` 入口先 `previewSeq += 1`）。修后 `tsc` 0 错、`node --test tests/*.test.mjs` 121/121 通过、`export_dialog_preview` / `export_save_ux` / `schematic_export_s7` E2E 全过；classic / GB 画布截图复核无圆盘。
 - 未闭环的 spec 口径项（如实留档，未改）：① 引脚未再加外伸 stub（gb.json 引线已到 pin，再加会越界，只画端帽 + 外侧引脚名）；② `routeWires` 只避让器件/节点障碍，未把已布线段折回障碍；③ 自动正交线（`route: 'orthogonal'`）无折点手柄，`waypointHitAt` 仅 `route === 'manual'`；④ 模型无 mirror 字段，仅按旋转变换。
 - Standards 轴无硬违规；7 条 judgement-call 级重复代码/数据型候选（如 `segmentHitsBox` vs `segmentHitsRect`）未改。
+
+## 16. 用户反馈修复（2026-12-18 晚）
+
+用户原话：「还是存在这种问题节点连线难以对齐的问题，并且导出时更改数据不会变化
+且非矩形模式请改回用方框表示元件，只有GB风格用元件图表图标
+再导出电路图预览时我希望能做成一个电路图绘制修改的界面，并且能实时刷新导出的样式」
+并以 `NetlabHome/MyProject/【控制工程实验2_闭环分析示范】.netlab` 为验收标准工程。
+
+### 根因
+
+- M1 的 gb.json 几何应用没有 `ui.symbol === 'gb'` 门控：`deviceWorldBBox` / `devicePinLocal` / `snapNodePosition` / `drawGbDeviceNode` 在 classic 模式也走 GB 符号包围盒、引脚偏移与 GB 图形 → classic 器件画成了大量圆形的 GB 图形、连线对不上旧方框几何。
+- 导出预览的 `lastPreviewKey` 只由 `ExportChoice` 组成，不含 `state.scene`；场景数据变了 key 不变，预览不重新请求。
+- 原导出窗口只有参数控件，没有可修改电路数据的界面。
+
+### 修复
+
+- `frontend/app/geometry.ts`：`deviceWorldBBox` 顶部 `if (state.scene?.mode !== 'circuit' || state.ui?.symbol !== 'gb') return null;`；`devicePinLocal` / `snapNodePosition` 的 GB 分支加同一条件（其余走旧几何）。
+- `frontend/app/canvas_nodes.ts`：`isDeviceNode` 分支按 `gbStyle && state.scene?.mode === 'circuit'` 调 `drawGbDeviceNode`，否则调用从 9c72a6b 恢复的 `drawClassicDeviceNode`（`frontend/app/canvas_glyphs.ts` 追加旧版方框绘制函数）。只有 GB 风格用元件图标。
+- `frontend/app/export_dialog.ts`：新增 `scenePreviewKey()`（`{revision, nodes, edges}` JSON）；`runPreview` 的 key 拼 `+'|'+scenePreviewKey()`；打开窗口设 300ms `setInterval` 比较场景指纹 → 变化即 `schedulePreview()`；`finish` 里 `clearInterval`。
+- 新增预览内「快速修改电路数据」details：器件下拉、名称、参数 JSON、「应用修改」；`jsonRequest('/api/nodes/{id}', 'PATCH', {name, params})` 成功后写回 `state.scene.nodes` 并更新 revision → 预览自动刷新。`frontend/style.css` 加对应样式；`export_save_ux.mjs` 选择器限定 `.export-form select`。
+
+### 测试与实测
+
+- 新增 `frontend/e2e/schematic_ux_feedback.mjs`：classic npn 方框几何 120x64 vs GB 不同；PATCH 后预览自动出现 `4321Ω`；快速编辑写入名称/参数并预览 `7777Ω`。截图 `reports/e2e/schematic_ux_feedback/schematic_ux_feedback.png`。
+- `frontend/tests/gb_symbols.test.mjs`：gb geometry 测试显式设 `ui.symbol='gb'` + `scene.mode='circuit'`。
+- `npm run typecheck` 0 错；`node --test tests/*.test.mjs` 121/121 通过；`npm run build` 通过；`node tools/verify_app_parity.js`、`node tools/check_app_sections.mjs` 通过；E2E：`schematic_ux_feedback`、`export_dialog_preview`、`export_save_ux`、`schematic_export_s7` 通过。`frontend/tools/parity_body_allowlist.json` 登记 `deviceWorldBBox` / `devicePinLocal` / `snapNodePosition` 本轮函数体变更。

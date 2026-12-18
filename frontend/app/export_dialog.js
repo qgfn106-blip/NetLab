@@ -1,6 +1,7 @@
 import { el, div, button } from "./ui.js";
-import { ui } from "./state.js";
+import { state, ui } from "./state.js";
 import { closeModal } from "./dialogs_build.js";
+import { jsonRequest } from "./net.js";
 import {
   EXPORT_MARGIN,
   EXPORT_SCALE,
@@ -11,6 +12,11 @@ import {
 } from "./export_request.js";
 const PREVIEW_DEBOUNCE_MS = 180;
 const EXPORT_MODAL_CLASS = "export-modal";
+function scenePreviewKey() {
+  const scene = state.scene;
+  if (!scene) return "";
+  return JSON.stringify({ revision: scene.revision ?? null, nodes: scene.nodes, edges: scene.edges });
+}
 function selectField(label, values, current) {
   const select = el("select", "export-select");
   for (const [value, text] of values) {
@@ -91,6 +97,8 @@ function openExportDialog(options) {
     let settled = false;
     let busy = false;
     let previewTimer = null;
+    let sceneWatch = null;
+    let sceneWatchKey = "";
     let previewSeq = 0;
     let lastPreviewKey = "";
     const context = {
@@ -109,6 +117,10 @@ function openExportDialog(options) {
       if (previewTimer !== null) {
         clearTimeout(previewTimer);
         previewTimer = null;
+      }
+      if (sceneWatch !== null) {
+        clearInterval(sceneWatch);
+        sceneWatch = null;
       }
       previewSeq += 1;
       document.removeEventListener("keydown", onKey, true);
@@ -135,6 +147,40 @@ function openExportDialog(options) {
     previewSummary.dataset.role = "preview-summary";
     preview.append(previewCanvas, previewSummary);
     previewPane.append(preview);
+    const quickEdit = document.createElement("details");
+    quickEdit.className = "export-quick-edit";
+    quickEdit.dataset.role = "quick-edit";
+    quickEdit.append(el("summary", null, "\u5FEB\u901F\u4FEE\u6539\u7535\u8DEF\u6570\u636E\uFF08\u5E94\u7528\u540E\u9884\u89C8\u81EA\u52A8\u5237\u65B0\uFF09"));
+    const quickBody = div("export-quick-body");
+    const quickSelect = document.createElement("select");
+    quickSelect.className = "export-select";
+    quickSelect.dataset.role = "quick-node";
+    const quickName = document.createElement("input");
+    quickName.className = "export-text";
+    quickName.dataset.role = "quick-name";
+    const quickParams = document.createElement("textarea");
+    quickParams.className = "export-quick-params";
+    quickParams.dataset.role = "quick-params";
+    quickParams.rows = 3;
+    quickParams.spellcheck = false;
+    const quickApply = button("\u5E94\u7528\u4FEE\u6539", "btn");
+    quickApply.dataset.role = "quick-apply";
+    const quickStatus = el("span", "export-quick-status", "");
+    quickStatus.dataset.role = "quick-status";
+    const quickRow = (label, control) => {
+      const row = div("export-row");
+      row.append(el("span", "export-row-label", label), control);
+      return row;
+    };
+    quickBody.append(
+      quickRow("\u5668\u4EF6", quickSelect),
+      quickRow("\u540D\u79F0", quickName),
+      quickRow("\u53C2\u6570 JSON", quickParams),
+      quickRow("", quickApply),
+      quickStatus
+    );
+    quickEdit.append(quickBody);
+    previewPane.append(quickEdit);
     const form = div("export-form");
     form.dataset.role = "form";
     const renderer = selectField("\u6E32\u67D3\u5668", [["schemdraw", "SchemDraw"]], "schemdraw");
@@ -209,6 +255,57 @@ function openExportDialog(options) {
       title: title.input.value,
       subtitle: subtitle.input.value
     });
+    const quickNodes = () => (state.scene?.nodes || []).filter((node) => node.kind === "device");
+    const quickFill = () => {
+      const nodes = quickNodes();
+      const current = nodes.find((node) => node.id === quickSelect.value) || nodes[0];
+      if (!current) return;
+      quickSelect.value = current.id;
+      quickName.value = current.name || "";
+      quickParams.value = JSON.stringify(current.params || {});
+      quickStatus.textContent = "";
+    };
+    for (const node of quickNodes()) {
+      const option = document.createElement("option");
+      option.value = node.id;
+      option.textContent = `${node.name || node.id} \xB7 ${node.params?.element || node.kind}`;
+      quickSelect.append(option);
+    }
+    quickSelect.addEventListener("change", quickFill);
+    quickApply.addEventListener("click", () => {
+      void (async () => {
+        const node = (state.scene?.nodes || []).find((item) => item.id === quickSelect.value);
+        if (!node) return;
+        let params;
+        try {
+          params = JSON.parse(quickParams.value);
+        } catch {
+          quickStatus.textContent = "\u53C2\u6570 JSON \u683C\u5F0F\u9519\u8BEF";
+          return;
+        }
+        if (!params || typeof params !== "object" || Array.isArray(params)) {
+          quickStatus.textContent = "\u53C2\u6570\u5FC5\u987B\u662F JSON \u5BF9\u8C61";
+          return;
+        }
+        quickStatus.textContent = "\u6B63\u5728\u5E94\u7528\u2026";
+        try {
+          const resp = await jsonRequest(`/api/nodes/${encodeURIComponent(node.id)}`, "PATCH", {
+            name: quickName.value,
+            params
+          });
+          if (!resp?.node) throw new Error("\u540E\u7AEF\u672A\u8FD4\u56DE\u4FEE\u6539\u540E\u7684\u8282\u70B9");
+          const index = state.scene?.nodes?.findIndex((item) => item.id === node.id) ?? -1;
+          if (state.scene?.nodes && index >= 0) state.scene.nodes[index] = resp.node;
+          if (state.scene) state.scene.revision = resp.revision ?? (state.scene.revision ?? 0) + 1;
+          quickStatus.textContent = "\u5DF2\u5E94\u7528\uFF0C\u9884\u89C8\u5DF2\u5237\u65B0";
+          state.needsDraw = true;
+        } catch (error) {
+          quickStatus.textContent = `\u5E94\u7528\u5931\u8D25\uFF1A${error instanceof Error ? error.message : String(error)}`;
+        }
+      })();
+    });
+    quickFill();
+    quickEdit.hidden = quickNodes().length === 0;
     const syncFormat = () => {
       const wanted = mode.select.value === "schematic" ? [["svg", "SVG"]] : [["json", "JSON"]];
       format.select.replaceChildren();
@@ -228,14 +325,14 @@ function openExportDialog(options) {
       title.input,
       subtitle.input
     ];
-    const renderPlaceholder = (text, state) => {
-      previewCanvas.dataset.state = state;
+    const renderPlaceholder = (text, state2) => {
+      previewCanvas.dataset.state = state2;
       previewCanvas.replaceChildren(el("div", "export-preview-placeholder", text));
     };
     const runPreview = async (choiceForPreview) => {
       if (!options.preview) return;
       const seq = ++previewSeq;
-      const key = JSON.stringify(choiceForPreview);
+      const key = JSON.stringify(choiceForPreview) + "|" + scenePreviewKey();
       if (key === lastPreviewKey && previewCanvas.dataset.state === "ready") return;
       previewCanvas.dataset.state = "loading";
       if (!previewCanvas.querySelector("svg")) renderPlaceholder("\u6B63\u5728\u751F\u6210\u9884\u89C8\u2026", "loading");
@@ -330,6 +427,14 @@ function openExportDialog(options) {
     ui.modalCard.append(heading, help, layout, errorBox, actions);
     ui.modal.classList.remove("hidden");
     refresh(true);
+    sceneWatchKey = scenePreviewKey();
+    sceneWatch = setInterval(() => {
+      if (settled) return;
+      const key = scenePreviewKey();
+      if (key === sceneWatchKey) return;
+      sceneWatchKey = key;
+      schedulePreview();
+    }, 300);
     document.addEventListener("keydown", onKey, true);
   });
 }

@@ -904,6 +904,31 @@ pre.json {
   font-size: calc(11px * var(--ui-font-scale, 1));
 }
 .export-check-label input { accent-color: var(--accent, #9b7247); }
+.export-quick-edit {
+  margin-top: 10px;
+  border: var(--ui-line, 1px) solid var(--line-strong);
+  background: var(--paper);
+}
+.export-quick-edit summary {
+  padding: 7px 9px;
+  cursor: pointer;
+  color: var(--text-secondary);
+  font-size: calc(11px * var(--ui-font-scale, 1));
+}
+.export-quick-body { display: flex; flex-direction: column; gap: 8px; padding: 0 9px 9px; }
+.export-quick-params {
+  width: 100%;
+  min-width: 0;
+  box-sizing: border-box;
+  padding: 6px 8px;
+  border: var(--ui-line, 1px) solid var(--line-strong);
+  background: var(--paper);
+  color: var(--text-primary);
+  font-family: var(--mono);
+  font-size: calc(10px * var(--ui-font-scale, 1));
+  resize: vertical;
+}
+.export-quick-status { color: var(--text-secondary); font-size: calc(10px * var(--ui-font-scale, 1)); }
 @media (max-width: 760px) {
   .export-layout { grid-template-columns: minmax(0, 1fr); }
 }

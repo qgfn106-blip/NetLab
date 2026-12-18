@@ -87,6 +87,7 @@ function deviceRotation(node) {
 }
 function deviceWorldBBox(node) {
   if (node?.kind !== "device") return null;
+  if (state.scene?.mode !== "circuit" || state.ui?.symbol !== "gb") return null;
   return gbSymbolWorldBBox(String(node.params?.element || ""), deviceRotation(node));
 }
 function deviceWorldSize(node) {
@@ -124,7 +125,7 @@ function deviceRect(node) {
   };
 }
 function devicePinLocal(node, pin) {
-  if (node?.kind === "device") {
+  if (node?.kind === "device" && state.scene?.mode === "circuit" && state.ui?.symbol === "gb") {
     const offset = gbSymbolPinOffset(
       String(node.params?.element || ""),
       pin?.name,
@@ -200,6 +201,7 @@ function snapWorld(x, y, alt = false) {
 function snapNodePosition(node, x, y, alt = false, movingIds) {
   const grid = Number(state.ui?.grid) || 20;
   if (!state.ui?.snap || alt || node?.kind !== "device") return snapWorld(x, y, alt);
+  if (state.scene?.mode !== "circuit" || state.ui?.symbol !== "gb") return snapWorld(x, y, alt);
   const pinsFor = (item) => {
     const declared = devicePins(item);
     if (declared.length) return declared.map((pin) => devicePinLocal(item, pin));

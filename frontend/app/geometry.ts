@@ -106,6 +106,7 @@ export function deviceRotation(node: NodeItem) {
 
 export function deviceWorldBBox(node: NodeItem) {
     if (node?.kind !== 'device') return null;
+    if (state.scene?.mode !== 'circuit' || state.ui?.symbol !== 'gb') return null;
     return gbSymbolWorldBBox(String(node.params?.element || ''), deviceRotation(node));
 }
 
@@ -143,7 +144,7 @@ export function deviceRect(node: NodeItem) {
   }
 
 export function devicePinLocal(node: NodeItem, pin: PortSpec) {
-    if (node?.kind === 'device') {
+    if (node?.kind === 'device' && state.scene?.mode === 'circuit' && state.ui?.symbol === 'gb') {
       const offset = gbSymbolPinOffset(
         String(node.params?.element || ''),
         pin?.name,
@@ -236,6 +237,7 @@ export function snapWorld(x: number, y: number, alt = false) {
 export function snapNodePosition(node: NodeItem, x: number, y: number, alt = false, movingIds?: Set<string>) {
     const grid = Number(state.ui?.grid) || 20;
     if (!state.ui?.snap || alt || node?.kind !== 'device') return snapWorld(x, y, alt);
+    if (state.scene?.mode !== 'circuit' || state.ui?.symbol !== 'gb') return snapWorld(x, y, alt);
     // catalog 尚未加载时（或测试里）以 gb.json 的引脚表兜底，保证几何来源一致。
     const pinsFor = (item: NodeItem) => {
         const declared = devicePins(item);

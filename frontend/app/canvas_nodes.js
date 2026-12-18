@@ -6,7 +6,7 @@ import { nodeRect, vectorForNode } from "./geometry.js";
 import { isPinNode } from "./device_pins.js";
 import { appearanceOf, selectedNode } from "./model.js";
 import { nodeColor, nodeKindLabel, nodeValueText } from "./canvas_base.js";
-import { drawGbCircuitNode, drawGbDeviceNode, drawGbFunctionGlyph, resetGbLabelPlacement } from "./canvas_glyphs.js";
+import { drawClassicDeviceNode, drawGbCircuitNode, drawGbDeviceNode, drawGbFunctionGlyph, resetGbLabelPlacement } from "./canvas_glyphs.js";
 import { normalizeCardFields, cardFieldOffsets } from "./card_fields.js";
 function drawNodes() {
   resetGbLabelPlacement();
@@ -55,7 +55,11 @@ function drawNodes() {
     let customLabel = false;
     if (isDeviceNode) {
       customLabel = true;
-      drawGbDeviceNode(ctx, node, rect, accent, isSelected, isHovered, k, ap);
+      if (gbStyle && state.scene?.mode === "circuit") {
+        drawGbDeviceNode(ctx, node, rect, accent, isSelected, isHovered, k, ap);
+      } else {
+        drawClassicDeviceNode(ctx, node, rect, accent, isSelected, isHovered, k, ap);
+      }
     } else if (gbStyle) {
       customLabel = true;
       const isCircuitTerminal = state.scene?.mode === "circuit" && (node.kind === "node" || node.kind === "ground");

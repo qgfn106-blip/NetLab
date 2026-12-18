@@ -118,6 +118,9 @@ test('geometry：旋转后的器件尺寸与引脚局部坐标来自 gb.json', a
     readyState: 'complete',
   };
   const geometry = await import('../app/geometry.js');
+  const stateModule = await import('../app/state.js');
+  stateModule.state.ui = Object.assign({}, stateModule.state.ui, { symbol: 'gb' });
+  stateModule.state.scene = { mode: 'circuit', nodes: [] };
   const resistor = (rotation) => ({ kind: 'device', params: { element: 'resistor', R: 1000 }, data: { rotation }, position: { x: 0, y: 0 } });
   assert.deepEqual(geometry.deviceWorldSize(resistor(0)), { w: 44, h: 20 });
   assert.deepEqual(geometry.deviceWorldSize(resistor(90)), { w: 20, h: 44 });
@@ -138,13 +141,13 @@ test('geometry：旋转后的器件尺寸与引脚局部坐标来自 gb.json', a
   // snapNodePosition: device pins align to grid; magnet to another pin
   const { state } = await import('../app/state.js');
   state.ui = Object.assign({}, state.ui, { snap: true, grid: 20 });
-  state.scene = { nodes: [] };
+  state.scene = { mode: 'circuit', nodes: [] };
   const snap = geometry.snapNodePosition(resistor(0), 13, 27);
   assert.ok(Math.abs(snap.x % 20) < 1e-9 && Math.abs(snap.y % 20) < 1e-9);
   const opampNode = { kind: 'device', params: { element: 'opamp' }, data: { rotation: 0 }, position: { x: 0, y: 0 } };
-  state.scene = { nodes: [opampNode] };
+  state.scene = { mode: 'circuit', nodes: [opampNode] };
   const near = geometry.snapNodePosition(resistor(0), -24 + 20 + 4, 6 + 3);
   assert.ok(Math.abs(near.x - (-4)) < 1e-9 && Math.abs(near.y - 6) < 1e-9);
-  state.scene = { nodes: [] };
+  state.scene = { mode: 'circuit', nodes: [] };
   state.ui.snap = false;
 });

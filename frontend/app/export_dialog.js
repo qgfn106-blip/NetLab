@@ -1,6 +1,16 @@
 import { el, div, button } from "./ui.js";
 import { ui } from "./state.js";
 import { closeModal } from "./dialogs_build.js";
+import {
+  EXPORT_MARGIN,
+  EXPORT_SCALE,
+  clampMargin,
+  clampScale,
+  defaultExportChoice,
+  resolvedExportStyle
+} from "./export_request.js";
+const PREVIEW_DEBOUNCE_MS = 180;
+const EXPORT_MODAL_CLASS = "export-modal";
 function selectField(label, values, current) {
   const select = el("select", "export-select");
   for (const [value, text] of values) {
@@ -13,6 +23,37 @@ function selectField(label, values, current) {
   row.append(el("span", "export-row-label", label), select);
   return { select, row };
 }
+function numberField(label, value, range) {
+  const input = el("input", "export-number");
+  input.type = "number";
+  input.min = String(range.min);
+  input.max = String(range.max);
+  input.step = String(range.step);
+  input.value = String(value);
+  const row = div("export-row");
+  row.append(el("span", "export-row-label", label), input);
+  return { input, row };
+}
+function textField(label, value, placeholder) {
+  const input = el("input", "export-text");
+  input.type = "text";
+  input.value = value;
+  input.placeholder = placeholder;
+  input.maxLength = 80;
+  const row = div("export-row");
+  row.append(el("span", "export-row-label", label), input);
+  return { input, row };
+}
+function checkField(label, checked, text) {
+  const input = el("input", "export-check");
+  input.type = "checkbox";
+  input.checked = checked;
+  const wrap = el("label", "export-check-label");
+  wrap.append(input, el("span", null, text));
+  const row = div("export-row");
+  row.append(el("span", "export-row-label", label), wrap);
+  return { input, row };
+}
 function styleText(style, projectStyle) {
   if (style === "follow-project") return `\u8DDF\u968F\u5DE5\u7A0B\uFF08\u5F53\u524D ${projectStyle === "classic" ? "\u7ECF\u5178" : "GB"}\uFF09`;
   return style === "classic" ? "\u7ECF\u5178" : "GB";
@@ -23,14 +64,55 @@ function modeText(mode) {
 function destinationText(destination) {
   return destination === "desktop-save-dialog" ? "\u684C\u9762\u4FDD\u5B58\u5BF9\u8BDD\u6846" : "\u6D4F\u89C8\u5668\u4E0B\u8F7D";
 }
+function routeText(route) {
+  return route === "free" ? "\u76F4\u8FDE" : "\u6B63\u4EA4\u7ED5\u969C";
+}
+function summaryText(choice, context) {
+  const resolved = resolvedExportStyle(choice.style, context);
+  const styleLabel = resolved === "classic" ? "\u7ECF\u5178" : "GB";
+  const parts = [
+    "SchemDraw",
+    choice.style === "follow-project" ? `\u8DDF\u968F\u5DE5\u7A0B\u2192${styleLabel}` : styleLabel,
+    modeText(choice.mode),
+    choice.format.toUpperCase(),
+    destinationText(choice.destination)
+  ];
+  if (choice.mode === "schematic") {
+    parts.push(routeText(choice.route));
+    parts.push(choice.includeValues ? "\u663E\u793A\u53C2\u6570\u503C" : "\u9690\u85CF\u53C2\u6570\u503C");
+    parts.push(`\u7559\u767D ${clampMargin(choice.margin)}`);
+    parts.push(`${clampScale(choice.scale)}\xD7`);
+  }
+  return parts.join(" \xB7 ");
+}
 function openExportDialog(options) {
   return new Promise((resolve) => {
     closeModal();
     let settled = false;
+    let busy = false;
+    let previewTimer = null;
+    let previewSeq = 0;
+    let lastPreviewKey = "";
+    const context = {
+      projectStyle: options.projectStyle === "gb" ? "gb" : "classic",
+      projectName: options.projectName || "",
+      networkName: options.networkName || ""
+    };
+    const initial = defaultExportChoice(
+      context,
+      options.initialMode === "scene-data" ? "scene-data" : "schematic",
+      options.desktopAvailable
+    );
     const finish = () => {
       if (settled) return;
       settled = true;
+      if (previewTimer !== null) {
+        clearTimeout(previewTimer);
+        previewTimer = null;
+      }
+      previewSeq += 1;
       document.removeEventListener("keydown", onKey, true);
+      ui.modalCard.classList.remove(EXPORT_MODAL_CLASS);
       ui.modal.classList.add("hidden");
       ui.modalCard.replaceChildren();
       resolve();
@@ -43,8 +125,18 @@ function openExportDialog(options) {
       }
     };
     const heading = el("h3", null, "\u5BFC\u51FA");
-    const help = el("p", "help", "\u6E32\u67D3\u5668\u3001\u6837\u5F0F\u3001\u6E32\u67D3\u6A21\u5F0F\u4E0E\u76EE\u6807\u5F7C\u6B64\u72EC\u7ACB\uFF1B\u539F\u7406\u56FE\u53EA\u8F93\u51FA SVG\uFF0C\u573A\u666F\u6570\u636E\u53EA\u8F93\u51FA JSON\u3002");
+    const help = el("p", "help", "\u5DE6\u4FA7\u662F\u5B9E\u65F6\u9884\u89C8\uFF0C\u53F3\u4FA7\u53C2\u6570\u6539\u52A8\u540E\u4F1A\u81EA\u52A8\u91CD\u7B97\uFF1B\u9884\u89C8\u4E0E\u6700\u7EC8\u5BFC\u51FA\u4F7F\u7528\u540C\u4E00\u63A5\u53E3\u3001\u540C\u4E00\u7EC4\u53C2\u6570\u3002\u6E32\u67D3\u5668\u3001\u6837\u5F0F\u3001\u6E32\u67D3\u6A21\u5F0F\u3001\u683C\u5F0F\u4E0E\u76EE\u6807\u5F7C\u6B64\u72EC\u7ACB\u3002");
+    const previewPane = div("export-preview-pane");
+    const preview = div("export-preview");
+    preview.dataset.role = "preview";
+    const previewCanvas = div("export-preview-canvas");
+    previewCanvas.dataset.role = "preview-canvas";
+    const previewSummary = div("export-preview-summary");
+    previewSummary.dataset.role = "preview-summary";
+    preview.append(previewCanvas, previewSummary);
+    previewPane.append(preview);
     const form = div("export-form");
+    form.dataset.role = "form";
     const renderer = selectField("\u6E32\u67D3\u5668", [["schemdraw", "SchemDraw"]], "schemdraw");
     renderer.select.dataset.role = "renderer";
     renderer.select.disabled = true;
@@ -52,20 +144,71 @@ function openExportDialog(options) {
       ["follow-project", "\u8DDF\u968F\u5DE5\u7A0B"],
       ["gb", "GB"],
       ["classic", "\u7ECF\u5178"]
-    ], "follow-project");
+    ], initial.style);
     style.select.dataset.role = "style";
-    const initialMode = options.initialMode === "scene-data" ? "scene-data" : "schematic";
     const mode = selectField("\u6E32\u67D3\u6A21\u5F0F", [
       ["schematic", "\u539F\u7406\u56FE"],
       ["scene-data", "\u573A\u666F\u6570\u636E"]
-    ], initialMode);
+    ], initial.mode);
     mode.select.dataset.role = "mode";
-    const initialFormats = initialMode === "schematic" ? [["svg", "SVG"]] : [["json", "JSON"]];
-    const format = selectField("\u683C\u5F0F", initialFormats, initialFormats[0][0]);
+    const format = selectField("\u683C\u5F0F", [["svg", "SVG"]], initial.format);
     format.select.dataset.role = "format";
-    const destination = selectField("\u76EE\u6807", options.desktopAvailable ? [["desktop-save-dialog", "\u684C\u9762\u4FDD\u5B58\u5BF9\u8BDD\u6846"], ["browser-download", "\u6D4F\u89C8\u5668\u4E0B\u8F7D"]] : [["browser-download", "\u6D4F\u89C8\u5668\u4E0B\u8F7D"]], options.desktopAvailable ? "desktop-save-dialog" : "browser-download");
+    const destination = selectField("\u76EE\u6807", options.desktopAvailable ? [["desktop-save-dialog", "\u684C\u9762\u4FDD\u5B58\u5BF9\u8BDD\u6846"], ["browser-download", "\u6D4F\u89C8\u5668\u4E0B\u8F7D"]] : [["browser-download", "\u6D4F\u89C8\u5668\u4E0B\u8F7D"]], initial.destination);
     destination.select.dataset.role = "destination";
     destination.select.disabled = !options.desktopAvailable;
+    const route = selectField("\u5BFC\u7EBF\u8D70\u7EBF", [
+      ["orthogonal", "\u6B63\u4EA4\u7ED5\u969C"],
+      ["free", "\u76F4\u8FDE"]
+    ], initial.route);
+    route.select.dataset.role = "route";
+    const values = checkField("\u53C2\u6570\u503C", initial.includeValues, "\u663E\u793A\u5143\u4EF6\u53C2\u6570\u503C");
+    values.input.dataset.role = "values";
+    const margin = numberField("\u56FE\u7EB8\u7559\u767D", initial.margin, EXPORT_MARGIN);
+    margin.input.dataset.role = "margin";
+    const scale = numberField("\u7F29\u653E", initial.scale, EXPORT_SCALE);
+    scale.input.dataset.role = "scale";
+    const title = textField("\u6807\u9898", initial.title, "\u5DE5\u7A0B\u540D");
+    title.input.dataset.role = "title";
+    const subtitle = textField("\u526F\u6807\u9898", initial.subtitle, "\u7F51\u7EDC\u540D");
+    subtitle.input.dataset.role = "subtitle";
+    form.append(
+      renderer.row,
+      style.row,
+      mode.row,
+      format.row,
+      destination.row,
+      route.row,
+      values.row,
+      margin.row,
+      scale.row,
+      title.row,
+      subtitle.row
+    );
+    const layout = div("export-layout");
+    layout.append(previewPane, form);
+    const errorBox = div("export-error hidden");
+    const actions = div("modal-actions");
+    const cancelBtn = button("\u53D6\u6D88", "btn", cancel);
+    const exportBtn = button("\u5BFC\u51FA", "btn primary");
+    actions.append(cancelBtn, exportBtn);
+    const readNumber = (input, fallback) => {
+      const raw = input.value.trim();
+      if (!raw) return fallback;
+      return Number(raw);
+    };
+    const readChoice = () => ({
+      renderer: "schemdraw",
+      style: style.select.value,
+      mode: mode.select.value,
+      format: format.select.value,
+      destination: destination.select.value,
+      route: route.select.value,
+      includeValues: values.input.checked,
+      margin: clampMargin(readNumber(margin.input, EXPORT_MARGIN.initial)),
+      scale: clampScale(readNumber(scale.input, EXPORT_SCALE.initial)),
+      title: title.input.value,
+      subtitle: subtitle.input.value
+    });
     const syncFormat = () => {
       const wanted = mode.select.value === "schematic" ? [["svg", "SVG"]] : [["json", "JSON"]];
       format.select.replaceChildren();
@@ -76,58 +219,117 @@ function openExportDialog(options) {
       }
       format.select.value = wanted[0][0];
     };
+    const schematicOnlyControls = [
+      style.select,
+      route.select,
+      values.input,
+      margin.input,
+      scale.input,
+      title.input,
+      subtitle.input
+    ];
+    const renderPlaceholder = (text, state) => {
+      previewCanvas.dataset.state = state;
+      previewCanvas.replaceChildren(el("div", "export-preview-placeholder", text));
+    };
+    const runPreview = async (choiceForPreview) => {
+      if (!options.preview) return;
+      const seq = ++previewSeq;
+      const key = JSON.stringify(choiceForPreview);
+      if (key === lastPreviewKey && previewCanvas.dataset.state === "ready") return;
+      previewCanvas.dataset.state = "loading";
+      if (!previewCanvas.querySelector("svg")) renderPlaceholder("\u6B63\u5728\u751F\u6210\u9884\u89C8\u2026", "loading");
+      try {
+        const svg = await options.preview(choiceForPreview);
+        if (seq !== previewSeq || settled) return;
+        if (typeof svg !== "string" || !/<svg[\s>]/i.test(svg)) throw new Error("\u540E\u7AEF\u672A\u8FD4\u56DE SVG \u9884\u89C8");
+        previewCanvas.innerHTML = svg;
+        previewCanvas.dataset.state = "ready";
+        lastPreviewKey = key;
+      } catch (error) {
+        if (seq !== previewSeq || settled) return;
+        const message = error instanceof Error ? error.message : String(error);
+        lastPreviewKey = "";
+        renderPlaceholder(`\u9884\u89C8\u751F\u6210\u5931\u8D25\uFF1A${message}`, "error");
+      }
+    };
+    const schedulePreview = (immediate = false) => {
+      const current = readChoice();
+      if (current.mode !== "schematic" || !options.preview) {
+        previewSeq += 1;
+        if (previewTimer !== null) {
+          clearTimeout(previewTimer);
+          previewTimer = null;
+        }
+        lastPreviewKey = "";
+        renderPlaceholder(
+          current.mode === "schematic" ? "\u5F53\u524D\u5165\u53E3\u672A\u63D0\u4F9B\u5B9E\u65F6\u9884\u89C8\u3002" : "\u573A\u666F\u6570\u636E\uFF1A\u5BFC\u51FA\u5F53\u524D\u573A\u666F\u7684 JSON \u5FEB\u7167\uFF0C\u4E0D\u751F\u6210\u539F\u7406\u56FE\u9884\u89C8\u3002",
+          "placeholder"
+        );
+        return;
+      }
+      if (previewTimer !== null) clearTimeout(previewTimer);
+      previewSeq += 1;
+      previewTimer = setTimeout(() => {
+        previewTimer = null;
+        void runPreview(readChoice());
+      }, immediate ? 0 : PREVIEW_DEBOUNCE_MS);
+    };
+    const refresh = (immediate = false) => {
+      const current = readChoice();
+      previewSummary.textContent = summaryText(current, context);
+      const schematic = current.mode === "schematic";
+      for (const control of schematicOnlyControls) control.disabled = !schematic;
+      schedulePreview(immediate);
+    };
+    style.select.addEventListener("change", () => refresh());
     mode.select.addEventListener("change", () => {
       syncFormat();
+      refresh(true);
+    });
+    format.select.addEventListener("change", () => refresh());
+    destination.select.addEventListener("change", () => refresh());
+    route.select.addEventListener("change", () => refresh());
+    values.input.addEventListener("change", () => refresh());
+    for (const input of [margin.input, scale.input, title.input, subtitle.input]) {
+      input.addEventListener("input", () => refresh());
+    }
+    margin.input.addEventListener("change", () => {
+      margin.input.value = String(clampMargin(readNumber(margin.input, EXPORT_MARGIN.initial)));
       refresh();
     });
-    style.select.addEventListener("change", () => refresh());
-    destination.select.addEventListener("change", () => refresh());
-    const preview = div("export-preview");
-    const errorBox = div("export-error hidden");
-    const refresh = () => {
-      const styleValue = style.select.value;
-      const modeValue = mode.select.value;
-      const formatValue = format.select.value;
-      const destinationValue = destination.select.value;
-      preview.textContent = `SchemDraw \xB7 ${styleText(styleValue, options.projectStyle)} \xB7 ${modeText(modeValue)} \xB7 ${formatValue.toUpperCase()} \xB7 ${destinationText(destinationValue)}`;
-    };
-    refresh();
-    form.append(renderer.row, style.row, mode.row, format.row, destination.row);
-    const actions = div("modal-actions");
-    const cancelBtn = button("\u53D6\u6D88", "btn", cancel);
-    const exportBtn = button("\u5BFC\u51FA", "btn primary", () => {
-      void submit();
+    scale.input.addEventListener("change", () => {
+      scale.input.value = String(clampScale(readNumber(scale.input, EXPORT_SCALE.initial)));
+      refresh();
     });
-    actions.append(cancelBtn, exportBtn);
-    async function submit() {
-      const choice = {
-        renderer: "schemdraw",
-        style: style.select.value,
-        mode: mode.select.value,
-        format: format.select.value,
-        destination: destination.select.value
-      };
-      errorBox.classList.add("hidden");
+    const submit = async () => {
+      if (busy) return;
+      busy = true;
       exportBtn.disabled = true;
       exportBtn.textContent = "\u5BFC\u51FA\u4E2D\u2026";
+      errorBox.classList.add("hidden");
+      errorBox.textContent = "";
       try {
-        await options.run(choice);
-        finish();
+        await options.run(readChoice());
+        if (!settled) finish();
       } catch (error) {
+        if (settled) return;
         const message = error instanceof Error ? error.message : String(error);
         errorBox.textContent = `\u5BFC\u51FA\u5931\u8D25\uFF1A${message}`;
         errorBox.classList.remove("hidden");
-      } finally {
         exportBtn.disabled = false;
         exportBtn.textContent = "\u5BFC\u51FA";
+        busy = false;
       }
-    }
-    ui.modalCard.append(heading, help, form, preview, errorBox, actions);
-    ui.modal.classList.remove("hidden");
-    setTimeout(() => exportBtn.focus(), 30);
-    ui.modal.onclick = (event) => {
-      if (event.target === ui.modal) cancel();
     };
+    exportBtn.addEventListener("click", () => {
+      void submit();
+    });
+    syncFormat();
+    ui.modalCard.classList.add(EXPORT_MODAL_CLASS);
+    ui.modalCard.append(heading, help, layout, errorBox, actions);
+    ui.modal.classList.remove("hidden");
+    refresh(true);
     document.addEventListener("keydown", onKey, true);
   });
 }

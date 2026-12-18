@@ -15,6 +15,7 @@ import { $$ } from "./dom.js";
 import { jsonRequest, api } from "./net.js";
 import { openConfirmModal as confirmModal } from "./dialogs_build.js";
 import { openExportDialog } from "./export_dialog.js";
+import { EXPORT_PREVIEW_HEADER, schematicExportQuery } from "./export_request.js";
 import { MAX_IMPORT_BYTES } from "./constants.js";
 import { updateScenePanelValues, applySimConfig } from "./scene_panel.js";
 let deps;
@@ -636,23 +637,37 @@ async function saveTextViaDesktop(text, defaultName, destination = "auto") {
   toast(`\u5DF2\u5BFC\u51FA\u5230 ${path}`, "ok", 6e3);
   return true;
 }
-async function exportSchematic(destination = "browser-download", style = "follow-project") {
+function exportContext() {
+  return {
+    projectStyle: String(state.ui?.symbol || "classic") === "gb" ? "gb" : "classic",
+    projectName: state.project?.name || "",
+    networkName: state.currentNetwork?.name || ""
+  };
+}
+async function previewSchematic(choice, context) {
+  if (state.scene?.mode !== "circuit") {
+    throw new Error("\u539F\u7406\u56FE\u9884\u89C8\u4EC5\u652F\u6301\u7535\u8DEF\u6A21\u5F0F");
+  }
+  const payload = await api(`/api/export/schematic?${schematicExportQuery(choice, context)}`, {
+    method: "GET",
+    headers: { [EXPORT_PREVIEW_HEADER]: "1" },
+    timeoutMs: 3e4
+  });
+  if (!payload?.svg) throw new Error("\u540E\u7AEF\u672A\u8FD4\u56DE\u539F\u7406\u56FE SVG \u9884\u89C8");
+  return String(payload.svg);
+}
+async function exportSchematic(choice, context) {
   if (state.scene?.mode !== "circuit") {
     throw new Error("\u539F\u7406\u56FE\u5BFC\u51FA\u4EC5\u652F\u6301\u7535\u8DEF\u6A21\u5F0F");
   }
-  const params = new URLSearchParams({
-    name: state.project?.name || "",
-    network: state.currentNetwork?.name || ""
-  });
-  if (style !== "follow-project") params.set("style", style);
   const payload = await deps.task(
-    () => jsonRequest(`/api/export/schematic?${params.toString()}`, "GET"),
+    () => jsonRequest(`/api/export/schematic?${schematicExportQuery(choice, context)}`, "GET"),
     { dirty: false }
   );
   if (!payload?.svg) throw new Error("\u540E\u7AEF\u672A\u8FD4\u56DE\u539F\u7406\u56FE SVG");
   const svg = String(payload.svg);
   const fileName = String(payload.filename || "schematic.svg");
-  if (await saveTextViaDesktop(svg, fileName, destination)) return;
+  if (await saveTextViaDesktop(svg, fileName, choice.destination)) return;
   const blob = new Blob([svg], { type: "image/svg+xml" });
   const url = URL.createObjectURL(blob);
   const link = el("a");
@@ -664,19 +679,23 @@ async function exportSchematic(destination = "browser-download", style = "follow
   setTimeout(() => URL.revokeObjectURL(url), 2e3);
   toast("\u539F\u7406\u56FE SVG \u5DF2\u4EA4\u7ED9\u6D4F\u89C8\u5668\u4E0B\u8F7D", "ok", 2400);
 }
-async function performExport(choice) {
+async function performExport(choice, context) {
   if (choice.mode === "scene-data") {
     await exportScene(choice.destination);
     return;
   }
-  await exportSchematic(choice.destination, choice.style);
+  await exportSchematic(choice, context);
 }
 async function openExport(initialMode = "schematic") {
+  const context = exportContext();
   await openExportDialog({
-    projectStyle: String(state.ui?.symbol || "classic") === "gb" ? "gb" : "classic",
+    projectStyle: context.projectStyle,
+    projectName: context.projectName,
+    networkName: context.networkName,
     initialMode,
     desktopAvailable: Boolean(desktopBridge()),
-    run: performExport
+    preview: (choice) => previewSchematic(choice, context),
+    run: (choice) => performExport(choice, context)
   });
 }
 async function importSceneFile(file) {

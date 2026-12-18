@@ -54,11 +54,30 @@ try {
   const item = page.locator('.menu.open .menu-item').filter({ hasText: '导出原理图 SVG…' });
   await item.waitFor({ state: 'visible', timeout: 3000 });
   await item.click();
-  const responsePromise = page.waitForResponse((response) => response.url().includes('/api/export/schematic'), { timeout: 15000 });
   await page.waitForSelector('#modal:not(.hidden) #modalCard .modal-actions .btn.primary', { timeout: 4000 });
+  // 打开即自动生成实时预览（默认跟随工程），随后切到 GB 再导出，并校验预览与导出的查询串一致。
+  await page.waitForSelector('#modalCard .export-preview-canvas svg', { timeout: 15000 });
+  const previewResponsePromise = page.waitForResponse(
+    (response) => response.url().includes('/api/export/schematic')
+      && Boolean(response.request().headers()['x-netlab-preview']),
+    { timeout: 15000 },
+  );
+  await page.locator('#modalCard select[data-role="style"]').selectOption('gb');
+  const previewResponse = await previewResponsePromise;
+  assert(previewResponse.ok(), `schematic preview failed: ${previewResponse.status()}`);
+  await page.waitForFunction(
+    () => document.querySelector('#modalCard .export-preview-summary')?.textContent?.includes('GB'),
+    null,
+    { timeout: 5000 },
+  );
+  const isSchematicExport = (response) => response.url().includes('/api/export/schematic')
+    && !response.request().headers()['x-netlab-preview'];
+  const responsePromise = page.waitForResponse(isSchematicExport, { timeout: 15000 });
   await page.locator('#modal:not(.hidden) #modalCard .modal-actions .btn.primary').click();
   const response = await responsePromise;
   assert(response.ok(), `schematic export failed: ${response.status()}`);
+  assert(new URL(response.url()).search === new URL(previewResponse.url()).search,
+    `预览与导出查询串不一致: ${new URL(previewResponse.url()).search} vs ${new URL(response.url()).search}`);
   await page.waitForFunction(() => (window.__saveTexts || []).length === 1, null, { timeout: 8000 });
   const saved = await page.evaluate(() => window.__saveTexts[0]);
   assert(saved.name.endsWith('.svg'), `unexpected filename: ${saved.name}`);

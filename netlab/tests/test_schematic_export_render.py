@@ -144,3 +144,65 @@ def test_rendered_svg_uses_physical_world_scale() -> None:
     font_sizes = [float(value) for value in re.findall(r"font-size:\s*([0-9.]+)px", svg)]
     assert font_sizes, svg[:300]
     assert 5.0 <= min(font_sizes) <= 6.0, font_sizes
+
+
+def test_decorate_svg_margin_and_scale_control_viewbox_and_physical_size() -> None:
+    from netlab.core.compute.schematic_export import _decorate_svg
+
+    raw = (
+        '<svg xmlns="http://www.w3.org/2000/svg" width="100pt" height="60pt" '
+        'viewBox="0 0 100 60"><g id="content"/></svg>'
+    )
+    base = _decorate_svg(raw, "标题", "meta")
+    root = ET.fromstring(base)
+    # 默认留白 18：左右各 18，上下为标题栏 16/12 + 18。
+    assert root.attrib["viewBox"] == "0 0 136 124"
+    assert root.attrib["width"] == "136pt"
+    assert root.attrib["height"] == "124pt"
+    assert 'transform="translate(18,34)"' in base
+
+    roomy = _decorate_svg(raw, "标题", "meta", margin=40, scale=2)
+    root = ET.fromstring(roomy)
+    # 留白 40：外框 (100+80) × (60+80+28) = 180 × 168；倍率 2 → 360 × 336。
+    assert root.attrib["viewBox"] == "0 0 360 336"
+    assert root.attrib["width"] == "360pt"
+    assert root.attrib["height"] == "336pt"
+    assert 'transform="scale(2)"' in roomy
+    assert 'transform="translate(40,56)"' in roomy
+    # 内容在 viewBox 内居中：左右各 40，上 56、下 52（上方多出标题栏）。
+    assert 'x="10" y="41"' in roomy
+    assert "NetLab" in roomy
+
+
+def test_export_endpoint_passes_margin_and_scale() -> None:
+    from fastapi.testclient import TestClient
+
+    from netlab.server import app
+
+    client = TestClient(app)
+    assert client.post("/api/scene", json=_fixture()).status_code == 200
+    baseline = client.get("/api/export/schematic", params={"name": "diag"})
+    assert baseline.status_code == 200, baseline.text
+    base_root = ET.fromstring(baseline.json()["svg"].encode("utf-8"))
+    base_w, base_h = (float(v) for v in base_root.attrib["viewBox"].split()[2:])
+
+    response = client.get(
+        "/api/export/schematic", params={"name": "diag", "margin": 36, "scale": 1.5}
+    )
+    assert response.status_code == 200, response.text
+    body = response.json()
+    assert body["margin"] == 36.0
+    assert body["scale"] == 1.5
+    root = ET.fromstring(body["svg"].encode("utf-8"))
+    width, height = (float(v) for v in root.attrib["viewBox"].split()[2:])
+    # 留白 +18 → 每边各多 18；再整体乘 1.5。
+    # viewBox/width/height 用 :g 输出（6 位有效数字），按 0.01pt 容差比较。
+    assert width == pytest.approx((base_w + 36.0) * 1.5, abs=0.01)
+    assert height == pytest.approx((base_h + 36.0) * 1.5, abs=0.01)
+    assert float(root.attrib["width"].removesuffix("pt")) == pytest.approx(width, abs=0.01)
+    assert float(root.attrib["height"].removesuffix("pt")) == pytest.approx(height, abs=0.01)
+    assert 'transform="scale(1.5)"' in body["svg"]
+    assert body["stats"] == baseline.json()["stats"]
+
+    assert client.get("/api/export/schematic", params={"margin": 121}).status_code == 422
+    assert client.get("/api/export/schematic", params={"scale": 0.1}).status_code == 422

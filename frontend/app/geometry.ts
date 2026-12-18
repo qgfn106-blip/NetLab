@@ -5,6 +5,7 @@ import { clamp, hashString } from '../app.utils.js';
 import { NODE_RADIUS } from './constants.js';
 import { isPinNode, devicePins } from './device_pins.js';
 import { nodeById, selectedEdge, nodeDisplayData } from './model.js';
+import { gbSymbolPinOffset, gbSymbolPins, gbSymbolWorldBBox } from './gb_symbols.js';
 
 type GeometryActions = {
   distance: (ax: number, ay: number, bx: number, by: number) => number;
@@ -97,7 +98,20 @@ export function devicePinGroups(node: NodeItem) {
     return { left, right, top, bottom };
   }
 
+// M1：器件旋转（node.data.rotation，度；正值在屏幕上顺时针）。
+export function deviceRotation(node: NodeItem) {
+    const raw = Number(node?.data?.rotation);
+    return Number.isFinite(raw) ? raw : 0;
+}
+
+export function deviceWorldBBox(node: NodeItem) {
+    if (node?.kind !== 'device') return null;
+    return gbSymbolWorldBBox(String(node.params?.element || ''), deviceRotation(node));
+}
+
 export function deviceWorldSize(node: NodeItem) {
+    const bbox = deviceWorldBBox(node);
+    if (bbox) return { w: bbox.w, h: bbox.h };
     const groups = devicePinGroups(node);
     const maxSide = Math.max(
       groups.left.length, groups.right.length,
@@ -109,14 +123,16 @@ export function deviceWorldSize(node: NodeItem) {
   }
 
 export function deviceRect(node: NodeItem) {
-    const { w: worldW, h: worldH } = deviceWorldSize(node);
     const k = state.view.k;
     const center = worldToScreen(node.position || { x: 0, y: 0 });
-    const w = worldW * k;
-    const h = worldH * k;
+    const bbox = deviceWorldBBox(node);
+    const w = (bbox ? bbox.w : deviceWorldSize(node).w) * k;
+    const h = (bbox ? bbox.h : deviceWorldSize(node).h) * k;
+    const x = bbox ? center.x + bbox.x * k : center.x - w / 2;
+    const y = bbox ? center.y + bbox.y * k : center.y - h / 2;
     return {
-      x: center.x - w / 2,
-      y: center.y - h / 2,
+      x,
+      y,
       w,
       h,
       r: Math.min(w, h) / 2,
@@ -127,6 +143,19 @@ export function deviceRect(node: NodeItem) {
   }
 
 export function devicePinLocal(node: NodeItem, pin: PortSpec) {
+    if (node?.kind === 'device') {
+      const offset = gbSymbolPinOffset(
+        String(node.params?.element || ''),
+        pin?.name,
+        deviceRotation(node),
+      );
+      if (offset) {
+        const side = Math.abs(offset.dx) >= Math.abs(offset.dy)
+          ? (offset.dx < 0 ? 'left' : 'right')
+          : (offset.dy < 0 ? 'top' : 'bottom');
+        return { x: offset.dx, y: offset.dy, side };
+      }
+    }
     const { w, h } = deviceWorldSize(node);
     const groups = devicePinGroups(node);
     const leftIndex = groups.left.findIndex((item) => item.name === pin.name);
@@ -200,7 +229,54 @@ export function snapWorld(x: number, y: number, alt = false) {
     const grid = Number(state.ui?.grid) || 20;
     if (!state.ui?.snap || alt) return { x, y };
     return { x: Math.round(x / grid) * grid, y: Math.round(y / grid) * grid };
-  }
+}
+
+// 拖拽吸附：器件按「引脚落在网格上」对齐（符号引脚偏移常常不是网格整数倍），
+// 并在阈值内磁吸到其它节点中心或其它器件的引脚，方便把引脚对到已有连接点。
+export function snapNodePosition(node: NodeItem, x: number, y: number, alt = false, movingIds?: Set<string>) {
+    const grid = Number(state.ui?.grid) || 20;
+    if (!state.ui?.snap || alt || node?.kind !== 'device') return snapWorld(x, y, alt);
+    // catalog 尚未加载时（或测试里）以 gb.json 的引脚表兜底，保证几何来源一致。
+    const pinsFor = (item: NodeItem) => {
+        const declared = devicePins(item);
+        if (declared.length) return declared.map((pin) => devicePinLocal(item, pin));
+        return (gbSymbolPins(String(item?.params?.element || '')) || []).map((pin) => devicePinLocal(item, { name: pin.name } as PortSpec));
+    };
+    const pins = pinsFor(node);
+    if (!pins.length) return snapWorld(x, y, alt);
+    const threshold = Math.max(6, grid * 0.6);
+    let magnet: { d: number; x: number; y: number } | null = null;
+    const targets: Array<{ x: number; y: number }> = [];
+    for (const other of state.scene?.nodes || []) {
+        if (!other || other === node || (node.id && other.id === node.id) || movingIds?.has(other.id)) continue;
+        const pos = other.position;
+        if (!pos) continue;
+        if (other.kind === 'device') {
+            for (const local of pinsFor(other)) targets.push({ x: pos.x + local.x, y: pos.y + local.y });
+        } else if (other.kind === 'node' || other.kind === 'ground') {
+            targets.push({ x: pos.x, y: pos.y });
+        }
+    }
+    for (const pin of pins) {
+        const px = x + pin.x;
+        const py = y + pin.y;
+        for (const target of targets) {
+            const d = Math.hypot(target.x - px, target.y - py);
+            if (d <= threshold && (!magnet || d < magnet.d)) {
+                magnet = { d, x: target.x - pin.x, y: target.y - pin.y };
+            }
+        }
+    }
+    if (magnet) return { x: magnet.x, y: magnet.y };
+    let best: { d: number; x: number; y: number } | null = null;
+    for (const pin of pins) {
+        const cx = Math.round((x + pin.x) / grid) * grid - pin.x;
+        const cy = Math.round((y + pin.y) / grid) * grid - pin.y;
+        const d = Math.hypot(cx - x, cy - y);
+        if (!best || d < best.d) best = { d, x: cx, y: cy };
+    }
+    return best ? { x: best.x, y: best.y } : snapWorld(x, y, alt);
+}
 
 export function portOut(node: NodeItem) {
     const rect = nodeRect(node);

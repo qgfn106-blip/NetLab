@@ -342,12 +342,18 @@ def _needs_migration(payload: dict[str, Any]) -> bool:
 
 
 def _rotate(dx: float, dy: float, degrees: float) -> tuple[float, float]:
-    if not degrees:
-        return dx, dy
+    """把符号局部坐标（y 向上）旋到场景坐标（y 向下）。
+
+    与渲染路径保持同一变换：SchemDraw 以 ``theta=-degrees`` 绘制符号，
+    再翻到 y 向下的世界坐标，即
+    ``x' = x cos + y sin, y' = x sin - y cos``。旧的 ``x cos - y sin``
+    是它关于 x 轴的镜像，会让非对称符号（BJT、运放等）的引脚锚点
+    与画出来的符号错位。
+    """
     rad = math.radians(degrees)
     cos_a = math.cos(rad)
     sin_a = math.sin(rad)
-    return dx * cos_a - dy * sin_a, dx * sin_a + dy * cos_a
+    return dx * cos_a + dy * sin_a, dx * sin_a - dy * cos_a
 
 
 def _anchor_offset(side: str, radius: float) -> tuple[float, float]:

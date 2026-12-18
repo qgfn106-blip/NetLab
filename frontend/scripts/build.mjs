@@ -3,8 +3,13 @@
 import { build } from 'esbuild';
 import { readFileSync, readdirSync, rmSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
+import { GB_SYMBOL_MODULE, renderGbSymbolsModule } from './gen_gb_symbols.mjs';
 
 const root = process.cwd();
+// M1：gb_symbols_data.ts 必须与后端 gb.json 同源；不一致直接拒绝构建。
+if (readFileSync(GB_SYMBOL_MODULE, 'utf8') !== renderGbSymbolsModule().source) {
+  throw new Error('app/gb_symbols_data.ts 与 gb.json 不一致，请先运行：npm run gen:symbols');
+}
 // D-2 / N-21：版本唯一来源是 netlab/__init__.py；构建时注入 __NETLAB_BUILD__。
 const versionSource = readFileSync(path.join(root, '..', 'netlab', '__init__.py'), 'utf8');
 const versionMatch = versionSource.match(/^__version__\s*=\s*"([^"]+)"/m);

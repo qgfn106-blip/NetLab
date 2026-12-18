@@ -839,6 +839,75 @@ pre.json {
 .export-select { width: 100%; padding: 6px 8px; border: var(--ui-line, 1px) solid var(--line-strong); background: var(--paper); color: var(--text-primary); font: inherit; font-size: calc(11px * var(--ui-font-scale, 1)); }
 .export-select:disabled { opacity: .6; }
 
+/* 导出窗口：左预览、右参数 */
+.modal-card.export-modal { width: min(980px, calc(100vw - 48px)); }
+.export-layout {
+  display: grid;
+  grid-template-columns: minmax(0, 1.25fr) minmax(300px, .9fr);
+  gap: 18px;
+  align-items: start;
+  margin-top: 14px;
+}
+.export-preview-pane { min-width: 0; }
+.export-preview {
+  padding: 0;
+  border: var(--ui-line, 1px) solid var(--line-strong);
+  background: var(--paper);
+  overflow: hidden;
+}
+.export-preview-canvas {
+  display: grid;
+  place-items: center;
+  min-height: 300px;
+  max-height: min(58vh, 560px);
+  padding: 10px;
+  overflow: auto;
+  background: #ffffff;
+}
+.export-preview-canvas svg { display: block; max-width: 100%; height: auto; }
+.export-preview-placeholder {
+  padding: 24px 12px;
+  color: #6b6457;
+  font-family: var(--mono);
+  font-size: calc(10px * var(--ui-font-scale, 1));
+  line-height: 1.7;
+  text-align: center;
+}
+.export-preview-canvas[data-state="error"] .export-preview-placeholder { color: var(--red); }
+.export-preview-summary {
+  padding: 7px 9px;
+  border-top: var(--ui-line, 1px) solid var(--line);
+  color: var(--text-secondary);
+  font-family: var(--mono);
+  font-size: calc(10px * var(--ui-font-scale, 1));
+  line-height: 1.6;
+  overflow-wrap: anywhere;
+}
+.export-form { margin: 0; }
+.export-number, .export-text {
+  width: 100%;
+  min-width: 0;
+  box-sizing: border-box;
+  padding: 6px 8px;
+  border: var(--ui-line, 1px) solid var(--line-strong);
+  background: var(--paper);
+  color: var(--text-primary);
+  font: inherit;
+  font-size: calc(11px * var(--ui-font-scale, 1));
+}
+.export-number:disabled, .export-text:disabled { opacity: .5; }
+.export-check-label {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  color: var(--text-primary);
+  font-size: calc(11px * var(--ui-font-scale, 1));
+}
+.export-check-label input { accent-color: var(--accent, #9b7247); }
+@media (max-width: 760px) {
+  .export-layout { grid-template-columns: minmax(0, 1fr); }
+}
+
 /* 分析子图图表设置 */
 .modal.awb-settings-modal { z-index: 1200; }
 .modal-card.awb-settings-card {
@@ -892,7 +961,6 @@ pre.json {
 .awb-settings-check input { accent-color: var(--accent, #9b7247); }
 .awb-settings-curves { display: grid; gap: 8px; padding-top: 2px; }
 .awb-settings-curves .awb-settings-row { grid-template-columns: 148px minmax(0, 1fr); }
-.export-preview { padding: 7px 9px; border: 1px dashed var(--line-strong); color: var(--text-tertiary); font-family: var(--mono); font-size: calc(10px * var(--ui-font-scale, 1)); }
 .export-error { margin-top: 9px; padding: 7px 9px; border-left: 3px solid var(--red); background: rgba(var(--paper-2-rgb), .9); color: var(--red); font-size: calc(11px * var(--ui-font-scale, 1)); }
 .export-error.hidden { display: none; }
 @keyframes toast-in { from { opacity: 0; transform: translateY(5px); } to { opacity: 1; transform: none; } }

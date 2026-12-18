@@ -18,6 +18,8 @@ import type { ApiOptions } from './net.js';
 import { openConfirmModal as confirmModal } from './dialogs_build.js';
 import type { ExportDestination, ExportStyle, ExportChoice } from './export_dialog.js';
 import { openExportDialog } from './export_dialog.js';
+import { EXPORT_PREVIEW_HEADER, schematicExportQuery } from './export_request.js';
+import type { ExportContext } from './export_request.js';
 import { MAX_IMPORT_BYTES } from './constants.js';
 import { updateScenePanelValues, applySimConfig } from './scene_panel.js';
 import type { ScenePanelDeps } from './scene_panel.js';
@@ -652,26 +654,40 @@ export function initSceneActions(d: ScenePanelDeps): void { deps = d; }
     return true;
   }
 
-  async function exportSchematic(
-    destination: ExportDestination = 'browser-download',
-    style: ExportStyle = 'follow-project',
-  ) {
+  /** 打开导出窗口时的工程上下文；预览与最终导出共用同一份，保证 URL 参数逐字一致。 */
+  function exportContext(): ExportContext {
+    return {
+      projectStyle: String(state.ui?.symbol || 'classic') === 'gb' ? 'gb' : 'classic',
+      projectName: state.project?.name || '',
+      networkName: state.currentNetwork?.name || '',
+    };
+  }
+
+  async function previewSchematic(choice: ExportChoice, context: ExportContext): Promise<string> {
+    if (state.scene?.mode !== 'circuit') {
+      throw new Error('原理图预览仅支持电路模式');
+    }
+    const payload = await api(`/api/export/schematic?${schematicExportQuery(choice, context)}`, {
+      method: 'GET',
+      headers: { [EXPORT_PREVIEW_HEADER]: '1' },
+      timeoutMs: 30000,
+    });
+    if (!payload?.svg) throw new Error('后端未返回原理图 SVG 预览');
+    return String(payload.svg);
+  }
+
+  async function exportSchematic(choice: ExportChoice, context: ExportContext) {
     if (state.scene?.mode !== 'circuit') {
       throw new Error('原理图导出仅支持电路模式');
     }
-    const params = new URLSearchParams({
-      name: state.project?.name || '',
-      network: state.currentNetwork?.name || '',
-    });
-    if (style !== 'follow-project') params.set('style', style);
     const payload = await deps.task(
-      () => jsonRequest(`/api/export/schematic?${params.toString()}`, 'GET'),
+      () => jsonRequest(`/api/export/schematic?${schematicExportQuery(choice, context)}`, 'GET'),
       { dirty: false },
     );
     if (!payload?.svg) throw new Error('后端未返回原理图 SVG');
     const svg = String(payload.svg);
     const fileName = String(payload.filename || 'schematic.svg');
-    if (await saveTextViaDesktop(svg, fileName, destination)) return;
+    if (await saveTextViaDesktop(svg, fileName, choice.destination)) return;
     const blob = new Blob([svg], { type: 'image/svg+xml' });
     const url = URL.createObjectURL(blob);
     const link = el('a');
@@ -684,20 +700,24 @@ export function initSceneActions(d: ScenePanelDeps): void { deps = d; }
     toast('原理图 SVG 已交给浏览器下载', 'ok', 2400);
   }
 
-  async function performExport(choice: ExportChoice): Promise<void> {
+  async function performExport(choice: ExportChoice, context: ExportContext): Promise<void> {
     if (choice.mode === 'scene-data') {
       await exportScene(choice.destination);
       return;
     }
-    await exportSchematic(choice.destination, choice.style);
+    await exportSchematic(choice, context);
   }
 
   export async function openExport(initialMode: 'schematic' | 'scene-data' = 'schematic'): Promise<void> {
+    const context = exportContext();
     await openExportDialog({
-      projectStyle: String(state.ui?.symbol || 'classic') === 'gb' ? 'gb' : 'classic',
+      projectStyle: context.projectStyle,
+      projectName: context.projectName,
+      networkName: context.networkName,
       initialMode,
       desktopAvailable: Boolean(desktopBridge()),
-      run: performExport,
+      preview: (choice) => previewSchematic(choice, context),
+      run: (choice) => performExport(choice, context),
     });
   }
 
@@ -772,4 +792,3 @@ export function initSceneActions(d: ScenePanelDeps): void { deps = d; }
     renderScenePanel();
     toast(enabled ? '已开启信号流代数环直接求解' : '已关闭代数环直接求解', 'ok', 2000);
   }
-

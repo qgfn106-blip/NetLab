@@ -2700,3 +2700,18 @@ html[data-density="loose"] .setwin-nav button { padding-top: calc(8px * var(--ui
   .pc-main { padding: 10px 4px 16px; }
   .pc-graph { grid-template-columns: 1fr; }
 }
+
+/* 独立原理图绘制编辑器 */
+.modal-card.schematic-studio-modal { width: min(1500px, 96vw); max-width: 1500px; max-height: 94vh; overflow: auto; }
+.schematic-studio { display: flex; flex-direction: column; gap: 8px; }
+.schematic-studio-body { display: grid; grid-template-columns: minmax(0, 1fr) 300px; gap: 12px; min-height: 0; }
+.schematic-studio-canvas { min-height: 420px; max-height: 68vh; overflow: auto; border: 1px solid var(--line-strong); border-radius: 6px; background: #fff; padding: 8px; }
+.schematic-studio-canvas svg { width: 100%; height: auto; display: block; }
+.schematic-studio-panel { display: flex; flex-direction: column; gap: 5px; font-size: 12px; }
+.schematic-studio-panel h4 { margin: 8px 0 2px; }
+.studio-toolbar { display: flex; align-items: center; gap: 6px; }
+.studio-scale-label { min-width: 42px; font-family: var(--mono); font-size: 11px; }
+.studio-label { color: var(--muted); font-size: 11px; }
+.studio-input { width: 100%; box-sizing: border-box; }
+.studio-textarea { min-height: 70px; font-family: var(--mono); }
+.studio-status { color: var(--accent); font-size: 11px; min-height: 16px; }

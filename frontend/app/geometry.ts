@@ -104,6 +104,14 @@ export function deviceRotation(node: NodeItem) {
     return Number.isFinite(raw) ? raw : 0;
 }
 
+export type DeviceMirror = '' | 'x' | 'y' | 'xy';
+
+/** 器件引脚镜像：data.mirror = x | y | xy。用户可在原理图编辑器里切换。 */
+export function deviceMirror(node: NodeItem): DeviceMirror {
+    const raw = String(node?.data?.mirror || '');
+    return raw === 'x' || raw === 'y' || raw === 'xy' ? raw : '';
+}
+
 export function deviceWorldBBox(node: NodeItem) {
     if (node?.kind !== 'device') return null;
     if (state.scene?.mode !== 'circuit' || state.ui?.symbol !== 'gb') return null;
@@ -143,7 +151,7 @@ export function deviceRect(node: NodeItem) {
     };
   }
 
-export function devicePinLocal(node: NodeItem, pin: PortSpec) {
+function devicePinLocalBase(node: NodeItem, pin: PortSpec) {
     if (node?.kind === 'device' && state.scene?.mode === 'circuit' && state.ui?.symbol === 'gb') {
       const offset = gbSymbolPinOffset(
         String(node.params?.element || ''),
@@ -176,6 +184,17 @@ export function devicePinLocal(node: NodeItem, pin: PortSpec) {
       return { x: -w / 2 + (topIndex + 1) * w / (groups.top.length + 1), y: -h / 2, side: 'top' };
     }
     return { x: 0, y: 0, side: 'center' };
+  }
+
+export function devicePinLocal(node: NodeItem, pin: PortSpec) {
+    const local = devicePinLocalBase(node, pin);
+    const mirror = deviceMirror(node);
+    if (!mirror) return local;
+    let { x, y } = local;
+    let side = local.side;
+    if (mirror.includes('x')) { x = -x; if (side === 'left') side = 'right'; else if (side === 'right') side = 'left'; }
+    if (mirror.includes('y')) { y = -y; if (side === 'top') side = 'bottom'; else if (side === 'bottom') side = 'top'; }
+    return { x, y, side };
   }
 
 export function devicePinWired(node: NodeItem, pinName: string) {
@@ -237,7 +256,7 @@ export function snapWorld(x: number, y: number, alt = false) {
 export function snapNodePosition(node: NodeItem, x: number, y: number, alt = false, movingIds?: Set<string>) {
     const grid = Number(state.ui?.grid) || 20;
     if (!state.ui?.snap || alt || node?.kind !== 'device') return snapWorld(x, y, alt);
-    if (state.scene?.mode !== 'circuit' || state.ui?.symbol !== 'gb') return snapWorld(x, y, alt);
+    if (state.scene?.mode !== 'circuit') return snapWorld(x, y, alt);
     // catalog 尚未加载时（或测试里）以 gb.json 的引脚表兜底，保证几何来源一致。
     const pinsFor = (item: NodeItem) => {
         const declared = devicePins(item);

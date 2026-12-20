@@ -150,4 +150,18 @@ test('geometry：旋转后的器件尺寸与引脚局部坐标来自 gb.json', a
   assert.ok(Math.abs(near.x - (-4)) < 1e-9 && Math.abs(near.y - 6) < 1e-9);
   state.scene = { mode: 'circuit', nodes: [] };
   state.ui.snap = false;
+
+  // 2026-12-21 反馈：classic 模式下也要走引脚磁吸对齐（不再因 symbol!=='gb' 早退）。
+  state.ui = Object.assign({}, state.ui, { snap: true, grid: 20, symbol: 'classic' });
+  const classicResistor = resistor(0);
+  const classicSnapped = geometry.snapNodePosition(classicResistor, 13, 27);
+  const classicPin = geometry.devicePinLocal(classicResistor, { name: '1' });
+  assert.ok(Math.abs((classicSnapped.x + classicPin.x) % 20) < 1e-9);
+  state.ui.snap = false;
+  state.ui.symbol = 'gb';
+
+  // 引脚镜像：data.mirror 翻转引脚坐标与 side（正负极/接口位置切换）。
+  const mirrored = Object.assign({}, resistor(0), { data: { rotation: 0, mirror: 'x' } });
+  const mirroredPin = geometry.devicePinLocal(mirrored, { name: '1' });
+  assert.deepEqual({ x: mirroredPin.x, y: mirroredPin.y, side: mirroredPin.side }, { x: 20, y: 0, side: 'right' });
 });

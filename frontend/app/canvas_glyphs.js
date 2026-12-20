@@ -1,7 +1,7 @@
 import { C, tokens } from "./colors.js";
 import { state } from "./state.js";
 import { clamp } from "../app.utils.js";
-import { deviceImplicitGroundPin, deviceInactive, devicePinLocal, deviceRotation, deviceSupplyLabel, edgePathPoints, nodeRect } from "./geometry.js";
+import { deviceImplicitGroundPin, deviceInactive, deviceMirror, devicePinLocal, deviceRotation, deviceSupplyLabel, edgePathPoints, nodeRect } from "./geometry.js";
 import { deviceElementSpec, devicePins } from "./device_pins.js";
 import { nodeKindLabel } from "./canvas_base.js";
 import { drawGbSymbol, gbSymbolLabelOffset } from "./gb_symbols.js";
@@ -189,7 +189,8 @@ function drawGbDeviceNode(ctx2, node, rect, accent, isSelected, isHovered, k, ap
   const drew = drawGbSymbol(ctx2, element, style, cx, cy, k, rotation, {
     color,
     textColor,
-    lineWidth: strokeWidth
+    lineWidth: strokeWidth,
+    mirror: deviceMirror(node)
   });
   if (!drew) {
     ctx2.beginPath();

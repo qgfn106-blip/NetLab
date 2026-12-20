@@ -74,7 +74,8 @@ function drawGbSymbol(ctx, kind, style, cx, cy, k, rotationDeg, draw) {
   ctx.save();
   ctx.translate(cx, cy);
   ctx.rotate(rotationDeg * Math.PI / 180);
-  ctx.scale(k, -k);
+  const mirror = draw.mirror || "";
+  ctx.scale(k * (mirror.includes("x") ? -1 : 1), -k * (mirror.includes("y") ? -1 : 1));
   ctx.strokeStyle = draw.color;
   ctx.fillStyle = draw.color;
   ctx.lineWidth = draw.lineWidth / Math.max(k, 1e-4);

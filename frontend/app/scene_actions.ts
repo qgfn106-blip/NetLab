@@ -18,8 +18,9 @@ import type { ApiOptions } from './net.js';
 import { openConfirmModal as confirmModal } from './dialogs_build.js';
 import type { ExportDestination, ExportStyle, ExportChoice } from './export_dialog.js';
 import { openExportDialog } from './export_dialog.js';
-import { EXPORT_PREVIEW_HEADER, schematicExportQuery } from './export_request.js';
+import { EXPORT_PREVIEW_HEADER, defaultExportChoice, schematicExportQuery } from './export_request.js';
 import type { ExportContext } from './export_request.js';
+import { annotateSvg, openSchematicStudio, sceneAnnotations } from './schematic_studio.js';
 import { MAX_IMPORT_BYTES } from './constants.js';
 import { updateScenePanelValues, applySimConfig } from './scene_panel.js';
 import type { ScenePanelDeps } from './scene_panel.js';
@@ -673,7 +674,7 @@ export function initSceneActions(d: ScenePanelDeps): void { deps = d; }
       timeoutMs: 30000,
     });
     if (!payload?.svg) throw new Error('后端未返回原理图 SVG 预览');
-    return String(payload.svg);
+    return annotateSvg(String(payload.svg), sceneAnnotations());
   }
 
   async function exportSchematic(choice: ExportChoice, context: ExportContext) {
@@ -685,7 +686,7 @@ export function initSceneActions(d: ScenePanelDeps): void { deps = d; }
       { dirty: false },
     );
     if (!payload?.svg) throw new Error('后端未返回原理图 SVG');
-    const svg = String(payload.svg);
+    const svg = annotateSvg(String(payload.svg), sceneAnnotations());
     const fileName = String(payload.filename || 'schematic.svg');
     if (await saveTextViaDesktop(svg, fileName, choice.destination)) return;
     const blob = new Blob([svg], { type: 'image/svg+xml' });
@@ -718,6 +719,11 @@ export function initSceneActions(d: ScenePanelDeps): void { deps = d; }
       desktopAvailable: Boolean(desktopBridge()),
       preview: (choice) => previewSchematic(choice, context),
       run: (choice) => performExport(choice, context),
+      openEditor: () => {
+        void openSchematicStudio({
+          preview: () => previewSchematic(defaultExportChoice(context, 'schematic', Boolean(desktopBridge())), context),
+        });
+      },
     });
   }
 

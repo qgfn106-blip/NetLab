@@ -85,6 +85,10 @@ function deviceRotation(node) {
   const raw = Number(node?.data?.rotation);
   return Number.isFinite(raw) ? raw : 0;
 }
+function deviceMirror(node) {
+  const raw = String(node?.data?.mirror || "");
+  return raw === "x" || raw === "y" || raw === "xy" ? raw : "";
+}
 function deviceWorldBBox(node) {
   if (node?.kind !== "device") return null;
   if (state.scene?.mode !== "circuit" || state.ui?.symbol !== "gb") return null;
@@ -124,7 +128,7 @@ function deviceRect(node) {
     shape: "rect"
   };
 }
-function devicePinLocal(node, pin) {
+function devicePinLocalBase(node, pin) {
   if (node?.kind === "device" && state.scene?.mode === "circuit" && state.ui?.symbol === "gb") {
     const offset = gbSymbolPinOffset(
       String(node.params?.element || ""),
@@ -155,6 +159,24 @@ function devicePinLocal(node, pin) {
     return { x: -w / 2 + (topIndex + 1) * w / (groups.top.length + 1), y: -h / 2, side: "top" };
   }
   return { x: 0, y: 0, side: "center" };
+}
+function devicePinLocal(node, pin) {
+  const local = devicePinLocalBase(node, pin);
+  const mirror = deviceMirror(node);
+  if (!mirror) return local;
+  let { x, y } = local;
+  let side = local.side;
+  if (mirror.includes("x")) {
+    x = -x;
+    if (side === "left") side = "right";
+    else if (side === "right") side = "left";
+  }
+  if (mirror.includes("y")) {
+    y = -y;
+    if (side === "top") side = "bottom";
+    else if (side === "bottom") side = "top";
+  }
+  return { x, y, side };
 }
 function devicePinWired(node, pinName) {
   return (state.scene?.edges || []).some((edge) => {
@@ -201,7 +223,7 @@ function snapWorld(x, y, alt = false) {
 function snapNodePosition(node, x, y, alt = false, movingIds) {
   const grid = Number(state.ui?.grid) || 20;
   if (!state.ui?.snap || alt || node?.kind !== "device") return snapWorld(x, y, alt);
-  if (state.scene?.mode !== "circuit" || state.ui?.symbol !== "gb") return snapWorld(x, y, alt);
+  if (state.scene?.mode !== "circuit") return snapWorld(x, y, alt);
   const pinsFor = (item) => {
     const declared = devicePins(item);
     if (declared.length) return declared.map((pin) => devicePinLocal(item, pin));
@@ -507,6 +529,7 @@ export {
   curveFor,
   deviceImplicitGroundPin,
   deviceInactive,
+  deviceMirror,
   deviceMissingPins,
   devicePinGroups,
   devicePinLocal,

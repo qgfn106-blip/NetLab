@@ -70,7 +70,9 @@
     "openExport",
     "deviceWorldBBox",
     "devicePinLocal",
-    "snapNodePosition"
+    "snapNodePosition",
+    "drawGbSymbol",
+    "previewSchematic"
   ],
   "removed_declarations": [
     "_fmtPoly",
@@ -98,5 +100,6 @@
   ],
   "uncovered_files": [
     "desktop-shim.ts"
-  ]
+  ],
+  "exempt_reasons": {}
 }

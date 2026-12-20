@@ -3,7 +3,7 @@ import { C, tokens } from './colors.js';
 import { ctx } from './dom.js';
 import { state, ui } from './state.js';
 import { clamp } from '../app.utils.js';
-import { deviceImplicitGroundPin, deviceInactive, devicePinLocal, deviceRotation, deviceSupplyLabel, edgePathPoints, nodeRect } from './geometry.js';
+import { deviceImplicitGroundPin, deviceInactive, deviceMirror, devicePinLocal, deviceRotation, deviceSupplyLabel, edgePathPoints, nodeRect } from './geometry.js';
 import { deviceElementSpec, devicePins } from './device_pins.js';
 import { nodeKindLabel } from './canvas_base.js';
 import { drawGbSymbol, gbSymbolLabelOffset } from './gb_symbols.js';
@@ -207,6 +207,7 @@ export function drawGbDeviceNode(
       color,
       textColor,
       lineWidth: strokeWidth,
+      mirror: deviceMirror(node),
     });
 
     if (!drew) {

@@ -237,6 +237,8 @@ function openExportDialog(options) {
     const cancelBtn = button("\u53D6\u6D88", "btn", cancel);
     const exportBtn = button("\u5BFC\u51FA", "btn primary");
     actions.append(cancelBtn, exportBtn);
+    const openEditor = options.openEditor;
+    if (openEditor) actions.prepend(button("\u6253\u5F00\u7ED8\u5236\u7F16\u8F91\u5668", "btn", openEditor));
     const readNumber = (input, fallback) => {
       const raw = input.value.trim();
       if (!raw) return fallback;

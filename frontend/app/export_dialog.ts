@@ -43,6 +43,8 @@ export interface ExportDialogOptions {
   desktopAvailable: boolean;
   /** 实时预览：按当前选择返回 SVG 文本；失败只在预览区提示，不阻塞导出。 */
   preview?: (choice: ExportChoice) => Promise<string>;
+  /** 打开独立的原理图绘制编辑器（实时修改 + 添加文字）。 */
+  openEditor?: () => void;
   /** 统一导出执行器；抛错即表示失败，窗口会保留并显示原因。 */
   run: (choice: ExportChoice) => Promise<void>;
 }
@@ -299,6 +301,8 @@ export function openExportDialog(options: ExportDialogOptions): Promise<void> {
     const cancelBtn = button('取消', 'btn', cancel);
     const exportBtn = button('导出', 'btn primary');
     actions.append(cancelBtn, exportBtn);
+    const openEditor = options.openEditor;
+    if (openEditor) actions.prepend(button('打开绘制编辑器', 'btn', openEditor));
 
     const readNumber = (input: HTMLInputElement, fallback: number): number => {
       const raw = input.value.trim();

@@ -138,6 +138,9 @@ python -m netlab.desktop
 
 | 日期 | 更新内容 |
 |---|---|
+| 2026-12-21 | feat(frontend): 原理图第二轮反馈：classic 框符号、mirror 引脚、studio 实时编辑 |
+| 2026-12-19 | fix(frontend): restore classic schematic geometry, live export preview editing |
+| 2026-12-18 | feat(schematic): GB 原理图符号渲染、正交布线与导出预览（M1–M3） (#102) |
 | 2026-12-18 | fix(frontend): review fixes for classic node disc and preview race; record review |
 | 2026-12-18 | feat(schematic-export): live export dialog, aligned GB pins, margin/scale (M3) |
 | 2026-12-18 | feat(frontend): GB schematic nodes, ground symbol and orthogonal wire routing (M2) |
@@ -155,9 +158,6 @@ python -m netlab.desktop
 | 2026-12-06 | feat: complete A01-A18 architecture convergence and Windows release |
 | 2026-12-06 | refactor(arch): execute supported models through equation IR by default (A05) |
 | 2026-12-06 | refactor(arch): formalize equation IR, compute backend, runtime state boundary (A01-A03) |
-| 2026-12-06 | docs: 全面更新架构、数学与插件文档 |
-| 2026-12-05 | docs(arch): 校正最终验收中的 wheel 记录与合并状态 |
-| 2026-12-05 | refactor(arch): converge NetLab to final layered architecture (#93) |
 
 <!-- END LAST 20 UPDATES -->
 

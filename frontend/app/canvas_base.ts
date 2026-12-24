@@ -5,7 +5,7 @@ import { canvas, ctx } from './dom.js';
 import { state, ui } from './state.js';
 import { gridPrefsFromUi } from './grid_prefs.js';
 import { fmt } from '../app.utils.js';
-import { anchorPoint, devicePinLocal, devicePinScreen, deviceWorldBBox, edgePathPoints, nodeCenterScreen, worldToScreen } from './geometry.js';
+import { anchorPoint, devicePinLocal, devicePinScreen, deviceWorldBBox, edgePathPoints, effectiveGridStep, nodeCenterScreen, worldToScreen } from './geometry.js';
 import { edgeDisplayData, getNodeSpec, nodeById, nodeDisplayData } from './model.js';
 import { elementLayoutCenter, elementPins, elementRot, symbolScalePx } from './circuit_symbols.js';
 import { isPinNode } from './device_pins.js';
@@ -92,32 +92,68 @@ export function gridPattern(step: number, dpr: number, color: string) {
 export function drawGrid(width: number, height: number) {
     const prefs = gridPrefsFromUi(state.ui as unknown as Record<string, unknown>);
     if (prefs.show === false || state.ui?.drawingMode) return;
-    let step = prefs.spacing * state.view.k;
+    const gridWorld = Math.max(1, Number(state.ui?.grid) || prefs.spacing || 20);
+    const gridScreen = gridWorld * state.view.k;
+    let step = gridScreen;
     if (prefs.adaptiveZoom) {
       while (step < 12) step *= 2;
       while (step > 84) step /= 2;
     }
+    const adaptive = gridScreen > 0 ? step / gridScreen : 1;
+    const subStep = Math.min(step, effectiveGridStep() * state.view.k * adaptive);
+    const subFade = Math.max(0, Math.min(1, (subStep - 4) / 8));
+    const mainFade = Math.max(0, Math.min(1, (step - 4) / 8));
     const ox = ((state.view.x % step) + step) % step;
     const oy = ((state.view.y % step) + step) % step;
+    const subOx = ((state.view.x % subStep) + subStep) % subStep;
+    const subOy = ((state.view.y % subStep) + subStep) % subStep;
 
-    // 次级网格线：细分只在屏幕间距足够宽时绘制，避免低缩放时变成噪点。
-    const subdivisions = Math.max(1, Math.min(20, Math.round(prefs.subdivisions)));
-    const minor = step / subdivisions;
-    if (subdivisions > 1 && minor >= 8) {
+    // 细分辅助线按 effectiveGridStep() 绘制，并随缩放淡入淡出，避免低缩放时发黑。
+    if (subStep < step - 0.01 && subFade > 0) {
       ctx.save();
-      ctx.globalAlpha = 0.32;
+      ctx.globalAlpha = 0.32 * subFade;
       ctx.strokeStyle = tokens().gridDot;
       ctx.lineWidth = 0.5;
       ctx.beginPath();
-      for (let x = ox % minor; x < width; x += minor) {
+      for (let x = subOx; x < width; x += subStep) {
         ctx.moveTo(Math.round(x) + 0.5, 0);
         ctx.lineTo(Math.round(x) + 0.5, height);
       }
-      for (let y = oy % minor; y < height; y += minor) {
+      for (let y = subOy; y < height; y += subStep) {
         ctx.moveTo(0, Math.round(y) + 0.5);
         ctx.lineTo(width, Math.round(y) + 0.5);
       }
       ctx.stroke();
+      ctx.restore();
+    }
+
+    // 交点圆点：细分网格 r=0.95px（subFade 控制淡入淡出），主网格 r=2px（mainFade 单独控制，不能被 subFade 连坐）。
+    if (subFade > 0) {
+      ctx.save();
+      ctx.fillStyle = tokens().gridAxis;
+      ctx.globalAlpha = 0.55 * subFade;
+      ctx.beginPath();
+      for (let x = subOx; x < width; x += subStep) {
+        for (let y = subOy; y < height; y += subStep) {
+          ctx.moveTo(x + 0.95, y);
+          ctx.arc(x, y, 0.95, 0, Math.PI * 2);
+        }
+      }
+      ctx.fill();
+      ctx.restore();
+    }
+    if (mainFade > 0) {
+      ctx.save();
+      ctx.fillStyle = tokens().gridAxis;
+      ctx.globalAlpha = 0.9 * mainFade;
+      ctx.beginPath();
+      for (let x = ox; x < width; x += step) {
+        for (let y = oy; y < height; y += step) {
+          ctx.moveTo(x + 2, y);
+          ctx.arc(x, y, 2, 0, Math.PI * 2);
+        }
+      }
+      ctx.fill();
       ctx.restore();
     }
 
@@ -126,17 +162,21 @@ export function drawGrid(width: number, height: number) {
     const pattern = gridPattern(step, state.canvasSize?.dpr || 1, tokens().gridDot);
     if (pattern) {
       ctx.save();
+      if (mainFade < 1) ctx.globalAlpha = mainFade;
       ctx.translate(Math.round(ox), Math.round(oy));
       ctx.fillStyle = pattern;
       ctx.fillRect(-1, -1, width + 2, height + 2);
       ctx.restore();
-    } else {
+    } else if (mainFade > 0) {
+      ctx.save();
       ctx.fillStyle = tokens().gridDot;
+      ctx.globalAlpha = mainFade;
       for (let x = ox; x < width; x += step) {
         for (let y = oy; y < height; y += step) {
           ctx.fillRect(Math.round(x), Math.round(y), 1, 1);
         }
       }
+      ctx.restore();
     }
 
     if (prefs.showOrigin !== false && state.view.x > 0 && state.view.x < width) {

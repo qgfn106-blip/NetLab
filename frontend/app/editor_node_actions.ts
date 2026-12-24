@@ -307,8 +307,8 @@ export async function addNodeAt(kind: string, screenX: number, screenY: number) 
       ? (state.mode === 'vector' ? { x: 1.0, y: 0.0 } : { voltage: 1.0 })
       : {},
     position: {
-      x: clamp(Math.round(snapped.x), -10000, 10000),
-      y: clamp(Math.round(snapped.y), -10000, 10000),
+      x: clamp(Math.round(snapped.x * 1000) / 1000, -10000, 10000),
+      y: clamp(Math.round(snapped.y * 1000) / 1000, -10000, 10000),
     },
   };
   const response = await task(() => jsonRequest(ENDPOINTS.nodes, 'POST', payload));
@@ -330,16 +330,27 @@ export async function addDeviceAt(element: string, screenX: number, screenY: num
     return;
   }
   const world = screenToWorld(screenX, screenY);
-  const snapped = snapWorld(world.x, world.y);
+  const tempDevice = {
+    id: '__new__',
+    name: '__new__',
+    kind: 'device',
+    type: 'device',
+    x: world.x,
+    y: world.y,
+    params: { element, ...specDefaults(spec) },
+    data: { rotation: 0 },
+    position: { x: world.x, y: world.y },
+  } as NodeItem;
+  const snapped = snapNodePosition(tempDevice, world.x, world.y);
   const name = uniqueNodeName(element.replace(/[^a-z0-9]/gi, '') || 'dev');
   const payload = {
     name,
     kind: 'device',
     params: { element, ...specDefaults(spec) },
-    data: {},
+    data: { rotation: 0 },
     position: {
-      x: clamp(Math.round(snapped.x), -10000, 10000),
-      y: clamp(Math.round(snapped.y), -10000, 10000),
+      x: clamp(Math.round(snapped.x * 1000) / 1000, -10000, 10000),
+      y: clamp(Math.round(snapped.y * 1000) / 1000, -10000, 10000),
     },
   };
   const response = await task(() => jsonRequest(ENDPOINTS.nodes, 'POST', payload));
@@ -662,4 +673,49 @@ export async function autoLayout() {
     requestDraw();
     toast(`自动布局失败：${(error as Error).message}`, 'error', 6000);
   }
+}
+
+/** 在指定导线上插入中心/分支节点（自动打断原导线并重连为两段）。 */
+export async function insertJunctionOnEdge(edgeId: string, screenX?: number, screenY?: number) {
+  const edge = edgeById(edgeId);
+  if (!edge || edge.kind !== 'wire') {
+    toast('请选择一条导线以建立中心节点', 'info', 2400);
+    return;
+  }
+  const source = nodeById(edge.source);
+  const target = nodeById(edge.target);
+  if (!source || !target) return;
+  const spec = getNodeSpec('node');
+  if (!spec) {
+    toast('当前模式不支持建立中心节点', 'error', 2600);
+    return;
+  }
+  const rawPos = (typeof screenX === 'number' && typeof screenY === 'number')
+    ? screenToWorld(screenX, screenY)
+    : {
+      x: ((source.position?.x || 0) + (target.position?.x || 0)) / 2,
+      y: ((source.position?.y || 0) + (target.position?.y || 0)) / 2,
+    };
+  const snapped = snapWorld(rawPos.x, rawPos.y);
+  await pushUndoSnapshot();
+  const nodeName = uniqueNodeName('n');
+  const nodeResp = await task(() => jsonRequest(ENDPOINTS.nodes, 'POST', {
+    name: nodeName,
+    kind: 'node',
+    params: specDefaults(spec),
+    data: { junction: true },
+    position: {
+      x: clamp(Math.round(snapped.x * 1000) / 1000, -10000, 10000),
+      y: clamp(Math.round(snapped.y * 1000) / 1000, -10000, 10000),
+    },
+  }));
+  if (!nodeResp?.node) return;
+  const junctionId = nodeResp.node.id;
+  applySnapshot(nodeResp);
+  await task(() => jsonRequest(ENDPOINTS.edge(edge.id), 'DELETE'), { history: false });
+  await createWireBetween(edge.source, junctionId, edge.source_pin || '', '');
+  await createWireBetween(junctionId, edge.target, '', edge.target_pin || '');
+  await refreshState(true);
+  await selectEntity('node', junctionId, true);
+  toast(`已在导线上建立中心节点 ${nodeName}`, 'ok', 2200);
 }

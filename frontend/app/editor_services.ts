@@ -32,6 +32,7 @@ export let selectWireNetwork: typeof import('./editor_node_actions.js').selectWi
 export let toggleEdgeDelay: typeof import('./editor_node_actions.js').toggleEdgeDelay;
 export let addDeviceAt: typeof import('./editor_node_actions.js').addDeviceAt;
 export let addNodeAt: typeof import('./editor_node_actions.js').addNodeAt;
+export let insertJunctionOnEdge: typeof import('./editor_node_actions.js').insertJunctionOnEdge;
 export let createEdge: typeof import('./editor_node_actions.js').createEdge;
 export let openWireDialog: typeof import('./editor_node_actions.js').openWireDialog;
 export let hitTest: typeof import('./editor_base.js').hitTest;
@@ -92,6 +93,7 @@ export interface EditorServices {
   toggleEdgeDelay: typeof import('./editor_node_actions.js').toggleEdgeDelay;
   addDeviceAt: typeof import('./editor_node_actions.js').addDeviceAt;
   addNodeAt: typeof import('./editor_node_actions.js').addNodeAt;
+  insertJunctionOnEdge: typeof import('./editor_node_actions.js').insertJunctionOnEdge;
   createEdge: typeof import('./editor_node_actions.js').createEdge;
   openWireDialog: typeof import('./editor_node_actions.js').openWireDialog;
   hitTest: typeof import('./editor_base.js').hitTest;
@@ -153,6 +155,7 @@ export function setEditorServices(values: EditorServices): void {
   toggleEdgeDelay = values.toggleEdgeDelay;
   addDeviceAt = values.addDeviceAt;
   addNodeAt = values.addNodeAt;
+  insertJunctionOnEdge = values.insertJunctionOnEdge;
   createEdge = values.createEdge;
   openWireDialog = values.openWireDialog;
   hitTest = values.hitTest;

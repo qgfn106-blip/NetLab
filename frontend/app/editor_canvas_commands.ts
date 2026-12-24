@@ -74,7 +74,7 @@ import { createNetworkHandlers } from './handlers.js';
 import { initRouter } from './router.js';
 import { SHELL_KEYS, MODULE_DIR_GLYPH, MODULE_DIR_LABEL, PORT_DIRECTION_CHOICES } from './editor_consts.js';
 import { switchTab, bindPanelNavigation, fetchNetworks, switchNetwork, addNetwork, renameNetwork, deleteNetwork, openNetworkMenu, renderAnalysisPanel, renderBlocksPanel, renderModuleSide, syncChromeEdges, applyNetCollapsed, toggleNetworks, initNetworkSidebar } from './editor_runtime.js';
-import { addWireWaypoint, alignSelection, autoLayout, batchResizeSelection, clearWireWaypoints, createWireBetween, deleteEdge, deleteNode, deleteSelection, distributeSelection, renderInspector, selectEntity, selectWireNetwork, toggleEdgeDelay, control, refreshState, colorForKey, fitView, hitTest, task, buildAddMenuItems, openGenericMenu } from './editor_services.js';
+import { addWireWaypoint, alignSelection, autoLayout, batchResizeSelection, clearWireWaypoints, createWireBetween, deleteEdge, deleteNode, deleteSelection, distributeSelection, insertJunctionOnEdge, renderInspector, selectEntity, selectWireNetwork, toggleEdgeDelay, control, refreshState, colorForKey, fitView, hitTest, task, buildAddMenuItems, openGenericMenu } from './editor_services.js';
 
 
 
@@ -298,6 +298,11 @@ export function onContextMenu(event: MouseEvent) {
     });
     items.push({ label: '复制', hint: 'Ctrl+C', action: () => copySelection(false) });
     if (hit.edge!.kind === 'wire') {
+      items.push({
+        label: '在此建立中心节点',
+        hint: '在导线上插入分支节点',
+        action: () => void insertJunctionOnEdge(hit.id, point.x, point.y),
+      });
       items.push({
         label: '添加拐点（中点）',
         action: () => void addWireWaypoint((hit.edge as EdgeItem)),

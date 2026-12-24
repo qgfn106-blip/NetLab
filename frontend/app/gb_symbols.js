@@ -1,4 +1,10 @@
 import { GB_SYMBOLS } from "./gb_symbols_data.js";
+function snapCoordToGrid(value, step) {
+  const safeStep = Number.isFinite(step) && step > 0 ? step : 1;
+  const snapped = Math.round(value / safeStep) * safeStep;
+  const cleaned = Math.round(snapped * 1e6) / 1e6;
+  return Object.is(cleaned, -0) ? 0 : cleaned;
+}
 function gbSymbolSpec(kind) {
   if (typeof kind !== "string" || !kind) return null;
   return Object.prototype.hasOwnProperty.call(GB_SYMBOLS, kind) ? GB_SYMBOLS[kind] : null;
@@ -29,6 +35,18 @@ function gbSymbolPinOffset(kind, pinName, rotationDeg, mirror = "") {
   const ly = mirror.includes("y") ? -pin.y : pin.y;
   const offset = gbSymbolOffset(lx, ly, rotationDeg);
   return { dx: offset.x, dy: offset.y };
+}
+function gbSymbolPinGridSnapOffset(kind, pinName, rotationDeg, mirror = "", step = 10) {
+  const raw = gbSymbolPinOffset(kind, pinName, rotationDeg, mirror);
+  if (!raw) return null;
+  const dx = snapCoordToGrid(raw.dx, step);
+  const dy = snapCoordToGrid(raw.dy, step);
+  return {
+    dx,
+    dy,
+    residualX: Math.round((dx - raw.dx) * 1e6) / 1e6,
+    residualY: Math.round((dy - raw.dy) * 1e6) / 1e6
+  };
 }
 function gbSymbolWorldBBox(kind, rotationDeg) {
   const bbox = gbSymbolBBox(kind);
@@ -142,9 +160,11 @@ export {
   gbSymbolBBox,
   gbSymbolLabelOffset,
   gbSymbolOffset,
+  gbSymbolPinGridSnapOffset,
   gbSymbolPinOffset,
   gbSymbolPins,
   gbSymbolSpec,
   gbSymbolTextAlign,
-  gbSymbolWorldBBox
+  gbSymbolWorldBBox,
+  snapCoordToGrid
 };

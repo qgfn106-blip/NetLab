@@ -88,18 +88,18 @@ try {
   // 4) 拖动一段导线（改 manual 后保留；同样挑一个中心可见的线段）
   const wirePick = await page.evaluate(() => {
     const r = document.querySelector('.studio-svg-stage').getBoundingClientRect();
-    const els = [...document.querySelectorAll('.studio-svg-stage [data-wire-id]')];
+    const els = [...document.querySelectorAll('.studio-svg-stage [data-wire-id], .studio-svg-stage [data-wire-hit-id]')];
     return els.findIndex((el) => {
       const b = el.getBoundingClientRect();
       const cx = b.x + b.width / 2, cy = b.y + b.height / 2;
       return cx > r.left + 20 && cx < r.right - 20 && cy > r.top + 20 && cy < r.bottom - 20
-        && document.elementFromPoint(cx, cy)?.closest('[data-wire-id]') === el;
+        && document.elementFromPoint(cx, cy)?.closest('[data-wire-id],[data-wire-hit-id]') === el;
     });
   });
   console.log('visible wire index', wirePick);
   if (wirePick < 0) throw new Error('no visible wire to drag');
-  const firstWire = page.locator('.studio-svg-stage [data-wire-id]').nth(wirePick);
-  const wireId = await firstWire.getAttribute('data-wire-id');
+  const firstWire = page.locator('.studio-svg-stage [data-wire-id], .studio-svg-stage [data-wire-hit-id]').nth(wirePick);
+  const wireId = (await firstWire.getAttribute('data-wire-id')) || (await firstWire.getAttribute('data-wire-hit-id'));
   const seg = await firstWire.getAttribute('data-seg');
   const beforeWire = await firstWire.evaluate((el) => [el.getAttribute('x1'), el.getAttribute('y1'), el.getAttribute('x2'), el.getAttribute('y2')].join(','));
   const wb = await firstWire.boundingBox();

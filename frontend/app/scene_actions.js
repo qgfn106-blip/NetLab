@@ -320,10 +320,10 @@ function renderScenePanel() {
   subInput.min = "1";
   subInput.max = "20";
   subInput.step = "1";
-  subInput.value = String(Number(state.ui.gridSubdivisions) || 4);
+  subInput.value = String(Number(state.ui.gridSubdivisions) || 2);
   subInput.dataset.role = "grid-subdivisions";
   subInput.addEventListener("change", () => {
-    state.ui.gridSubdivisions = Math.max(1, Math.min(20, Math.round(Number(subInput.value) || 4)));
+    state.ui.gridSubdivisions = Math.max(1, Math.min(20, Math.round(Number(subInput.value) || 2)));
     markProjectDirty();
     requestDraw();
   });

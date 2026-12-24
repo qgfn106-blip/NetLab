@@ -20,7 +20,7 @@ function normaliseAngleSet(value) {
 function gridPrefsFromUi(ui) {
   const nested = ui.grid && typeof ui.grid === "object" && !Array.isArray(ui.grid) ? ui.grid : {};
   const spacing = numberIn(nested.spacing ?? nested.size ?? ui.grid, 20, 5, 80);
-  const subdivisions = Math.round(numberIn(nested.subdivisions ?? ui.gridSubdivisions, 4, 1, 20));
+  const subdivisions = Math.round(numberIn(nested.subdivisions ?? ui.gridSubdivisions, 2, 1, 20));
   return {
     spacing,
     subdivisions,

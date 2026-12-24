@@ -15,6 +15,14 @@ export interface GbDrawStyle {
   mirror?: string;
 }
 
+/** 将数值吸附到指定网格步长，消除浮点 -0 与极小误差。 */
+export function snapCoordToGrid(value: number, step: number): number {
+  const safeStep = Number.isFinite(step) && step > 0 ? step : 1;
+  const snapped = Math.round(value / safeStep) * safeStep;
+  const cleaned = Math.round(snapped * 1e6) / 1e6;
+  return Object.is(cleaned, -0) ? 0 : cleaned;
+}
+
 export function gbSymbolSpec(kind: unknown): GbSymbolSpec | null {
   if (typeof kind !== 'string' || !kind) return null;
   return Object.prototype.hasOwnProperty.call(GB_SYMBOLS, kind) ? GB_SYMBOLS[kind] : null;
@@ -59,6 +67,26 @@ export function gbSymbolPinOffset(
   const ly = mirror.includes('y') ? -pin.y : pin.y;
   const offset = gbSymbolOffset(lx, ly, rotationDeg);
   return { dx: offset.x, dy: offset.y };
+}
+
+/** 返回吸附到指定细分网格步长后的引脚偏移，用于跨模式对齐校核与预览。 */
+export function gbSymbolPinGridSnapOffset(
+  kind: unknown,
+  pinName: unknown,
+  rotationDeg: number,
+  mirror = '',
+  step = 10,
+): { dx: number; dy: number; residualX: number; residualY: number } | null {
+  const raw = gbSymbolPinOffset(kind, pinName, rotationDeg, mirror);
+  if (!raw) return null;
+  const dx = snapCoordToGrid(raw.dx, step);
+  const dy = snapCoordToGrid(raw.dy, step);
+  return {
+    dx,
+    dy,
+    residualX: Math.round((dx - raw.dx) * 1e6) / 1e6,
+    residualY: Math.round((dy - raw.dy) * 1e6) / 1e6,
+  };
 }
 
 // 旋转后符号包围盒（相对器件中心的偏移），用于命中测试与选择框。

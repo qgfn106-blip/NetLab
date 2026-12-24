@@ -138,6 +138,7 @@ python -m netlab.desktop
 
 | 日期 | 更新内容 |
 |---|---|
+| 2026-12-24 | fix(schematic): 拆分 studio 窗口处理以通过体积门禁 |
 | 2026-12-24 | feat(netlab): 落地 2026-12-24 源码复核优化包 |
 | 2026-12-24 | feat(schematic): ??????????????? (#103) |
 | 2026-12-24 | feat(schematic): 原理图编辑器网格对齐与交互升级 |
@@ -157,7 +158,6 @@ python -m netlab.desktop
 | 2026-12-12 | docs: 更新 README 最近更新条目 |
 | 2026-12-12 | fix(r05): 收敛技术复审遗留缺陷 |
 | 2026-12-06 | docs(release): correct published Windows asset sizes |
-| 2026-12-06 | fix(release): parse version robustly in portable packaging |
 
 <!-- END LAST 20 UPDATES -->
 

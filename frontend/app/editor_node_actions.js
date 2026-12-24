@@ -241,8 +241,8 @@ async function addNodeAt(kind, screenX, screenY) {
     params: specDefaults(spec),
     data: kind === "manual" ? state.mode === "vector" ? { x: 1, y: 0 } : { voltage: 1 } : {},
     position: {
-      x: clamp(Math.round(snapped.x), -1e4, 1e4),
-      y: clamp(Math.round(snapped.y), -1e4, 1e4)
+      x: clamp(Math.round(snapped.x * 1e3) / 1e3, -1e4, 1e4),
+      y: clamp(Math.round(snapped.y * 1e3) / 1e3, -1e4, 1e4)
     }
   };
   const response = await task(() => jsonRequest(ENDPOINTS.nodes, "POST", payload));
@@ -264,16 +264,27 @@ async function addDeviceAt(element, screenX, screenY) {
     return;
   }
   const world = screenToWorld(screenX, screenY);
-  const snapped = snapWorld(world.x, world.y);
+  const tempDevice = {
+    id: "__new__",
+    name: "__new__",
+    kind: "device",
+    type: "device",
+    x: world.x,
+    y: world.y,
+    params: { element, ...specDefaults(spec) },
+    data: { rotation: 0 },
+    position: { x: world.x, y: world.y }
+  };
+  const snapped = snapNodePosition(tempDevice, world.x, world.y);
   const name = uniqueNodeName(element.replace(/[^a-z0-9]/gi, "") || "dev");
   const payload = {
     name,
     kind: "device",
     params: { element, ...specDefaults(spec) },
-    data: {},
+    data: { rotation: 0 },
     position: {
-      x: clamp(Math.round(snapped.x), -1e4, 1e4),
-      y: clamp(Math.round(snapped.y), -1e4, 1e4)
+      x: clamp(Math.round(snapped.x * 1e3) / 1e3, -1e4, 1e4),
+      y: clamp(Math.round(snapped.y * 1e3) / 1e3, -1e4, 1e4)
     }
   };
   const response = await task(() => jsonRequest(ENDPOINTS.nodes, "POST", payload));
@@ -587,6 +598,47 @@ async function autoLayout() {
     toast(`\u81EA\u52A8\u5E03\u5C40\u5931\u8D25\uFF1A${error.message}`, "error", 6e3);
   }
 }
+async function insertJunctionOnEdge(edgeId, screenX, screenY) {
+  const edge = edgeById(edgeId);
+  if (!edge || edge.kind !== "wire") {
+    toast("\u8BF7\u9009\u62E9\u4E00\u6761\u5BFC\u7EBF\u4EE5\u5EFA\u7ACB\u4E2D\u5FC3\u8282\u70B9", "info", 2400);
+    return;
+  }
+  const source = nodeById(edge.source);
+  const target = nodeById(edge.target);
+  if (!source || !target) return;
+  const spec = getNodeSpec("node");
+  if (!spec) {
+    toast("\u5F53\u524D\u6A21\u5F0F\u4E0D\u652F\u6301\u5EFA\u7ACB\u4E2D\u5FC3\u8282\u70B9", "error", 2600);
+    return;
+  }
+  const rawPos = typeof screenX === "number" && typeof screenY === "number" ? screenToWorld(screenX, screenY) : {
+    x: ((source.position?.x || 0) + (target.position?.x || 0)) / 2,
+    y: ((source.position?.y || 0) + (target.position?.y || 0)) / 2
+  };
+  const snapped = snapWorld(rawPos.x, rawPos.y);
+  await pushUndoSnapshot();
+  const nodeName = uniqueNodeName("n");
+  const nodeResp = await task(() => jsonRequest(ENDPOINTS.nodes, "POST", {
+    name: nodeName,
+    kind: "node",
+    params: specDefaults(spec),
+    data: { junction: true },
+    position: {
+      x: clamp(Math.round(snapped.x * 1e3) / 1e3, -1e4, 1e4),
+      y: clamp(Math.round(snapped.y * 1e3) / 1e3, -1e4, 1e4)
+    }
+  }));
+  if (!nodeResp?.node) return;
+  const junctionId = nodeResp.node.id;
+  applySnapshot(nodeResp);
+  await task(() => jsonRequest(ENDPOINTS.edge(edge.id), "DELETE"), { history: false });
+  await createWireBetween(edge.source, junctionId, edge.source_pin || "", "");
+  await createWireBetween(junctionId, edge.target, "", edge.target_pin || "");
+  await refreshState(true);
+  await selectEntity("node", junctionId, true);
+  toast(`\u5DF2\u5728\u5BFC\u7EBF\u4E0A\u5EFA\u7ACB\u4E2D\u5FC3\u8282\u70B9 ${nodeName}`, "ok", 2200);
+}
 export {
   addDeviceAt,
   addNodeAt,
@@ -602,6 +654,7 @@ export {
   deleteNode,
   deleteSelection,
   distributeSelection,
+  insertJunctionOnEdge,
   openWireDialog,
   renderInspector,
   selectEntity,

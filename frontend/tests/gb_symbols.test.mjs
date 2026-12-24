@@ -140,7 +140,7 @@ test('geometry：旋转后的器件尺寸与引脚局部坐标来自 gb.json', a
   assert.ok(geometry.deviceWorldSize(legacy).w >= 120);
   // snapNodePosition: device pins align to grid; magnet to another pin
   const { state } = await import('../app/state.js');
-  state.ui = Object.assign({}, state.ui, { snap: true, grid: 20 });
+  state.ui = Object.assign({}, state.ui, { snap: true, grid: 20, gridSubdivisions: 1 });
   state.scene = { mode: 'circuit', nodes: [] };
   const snap = geometry.snapNodePosition(resistor(0), 13, 27);
   assert.ok(Math.abs(snap.x % 20) < 1e-9 && Math.abs(snap.y % 20) < 1e-9);

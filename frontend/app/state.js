@@ -197,6 +197,7 @@ const state = {
   ui: {
     snap: true,
     grid: 20,
+    gridSubdivisions: 2,
     symbol: "classic",
     showGrid: true,
     snapMarkers: true,

@@ -46,6 +46,7 @@ export function installEditorServices(): void {
     toggleEdgeDelay: node_actions.toggleEdgeDelay,
     addDeviceAt: node_actions.addDeviceAt,
     addNodeAt: node_actions.addNodeAt,
+    insertJunctionOnEdge: node_actions.insertJunctionOnEdge,
     createEdge: node_actions.createEdge,
     openWireDialog: node_actions.openWireDialog,
     hitTest: base.hitTest,

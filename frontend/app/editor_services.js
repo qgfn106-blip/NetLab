@@ -31,6 +31,7 @@ let selectWireNetwork;
 let toggleEdgeDelay;
 let addDeviceAt;
 let addNodeAt;
+let insertJunctionOnEdge;
 let createEdge;
 let openWireDialog;
 let hitTest;
@@ -90,6 +91,7 @@ function setEditorServices(values) {
   toggleEdgeDelay = values.toggleEdgeDelay;
   addDeviceAt = values.addDeviceAt;
   addNodeAt = values.addNodeAt;
+  insertJunctionOnEdge = values.insertJunctionOnEdge;
   createEdge = values.createEdge;
   openWireDialog = values.openWireDialog;
   hitTest = values.hitTest;
@@ -142,6 +144,7 @@ export {
   hitTest,
   ingestFrame,
   initMenus,
+  insertJunctionOnEdge,
   nearestNodeWithin,
   onContextMenu,
   openAddMenu,

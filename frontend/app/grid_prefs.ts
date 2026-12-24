@@ -43,7 +43,7 @@ export function gridPrefsFromUi(ui: Record<string, unknown>): GridPrefs {
     ? ui.grid as Record<string, unknown>
     : {};
   const spacing = numberIn(nested.spacing ?? nested.size ?? ui.grid, 20, 5, 80);
-  const subdivisions = Math.round(numberIn(nested.subdivisions ?? ui.gridSubdivisions, 4, 1, 20));
+  const subdivisions = Math.round(numberIn(nested.subdivisions ?? ui.gridSubdivisions, 2, 1, 20));
   return {
     spacing,
     subdivisions,

@@ -118,16 +118,34 @@ export function deviceWorldBBox(node: NodeItem) {
     return gbSymbolWorldBBox(String(node.params?.element || ''), deviceRotation(node));
 }
 
+export function effectiveGridStep(): number {
+    const grid = Math.max(1, Number(state.ui?.grid) || 20);
+    const rawSub = Number(state.ui?.gridSubdivisions);
+    const subdivisions = Number.isFinite(rawSub) && rawSub >= 1 ? Math.min(20, Math.round(rawSub)) : 2;
+    const step = grid / subdivisions;
+    return Math.round(step * 1e6) / 1e6;
+  }
+
+export function snapToStep(value: number, step: number): number {
+    const safeStep = Number.isFinite(step) && step > 0 ? step : 1;
+    const snapped = Math.round(value / safeStep) * safeStep;
+    const cleaned = Math.round(snapped * 1e6) / 1e6;
+    return Object.is(cleaned, -0) ? 0 : cleaned;
+  }
+
 export function deviceWorldSize(node: NodeItem) {
     const bbox = deviceWorldBBox(node);
     if (bbox) return { w: bbox.w, h: bbox.h };
+    const step = Math.max(5, effectiveGridStep());
+    const evenStep = step * 2;
     const groups = devicePinGroups(node);
-    const maxSide = Math.max(
-      groups.left.length, groups.right.length,
-      groups.top.length, groups.bottom.length, 1,
-    );
-    const w = Number(node?.size?.w) || 120;
-    const h = Math.max(Number(node?.size?.h) || 0, Math.max(56, maxSide * 24 + 16));
+    const maxV = Math.max(groups.left.length, groups.right.length, 1);
+    const maxH = Math.max(groups.top.length, groups.bottom.length, 1);
+    const rawW = Math.max(Number(node?.size?.w) || 120, maxH * evenStep + evenStep);
+    const rawH = Math.max(Number(node?.size?.h) || 0, Math.max(60, (maxV + 1) * evenStep));
+    // 非 GB / Classic / Module / 其他模式器件尺寸按 2×细分步长取整，确保中心落格时边缘与引脚可对齐网格。
+    const w = Math.ceil(rawW / evenStep) * evenStep;
+    const h = Math.ceil(rawH / evenStep) * evenStep;
     return { w, h };
   }
 
@@ -167,22 +185,27 @@ function devicePinLocalBase(node: NodeItem, pin: PortSpec) {
       }
     }
     const { w, h } = deviceWorldSize(node);
+    const step = Math.max(5, effectiveGridStep());
     const groups = devicePinGroups(node);
     const leftIndex = groups.left.findIndex((item) => item.name === pin.name);
     if (leftIndex >= 0) {
-      return { x: -w / 2, y: -h / 2 + (leftIndex + 1) * h / (groups.left.length + 1), side: 'left' };
+      const rawY = -h / 2 + (leftIndex + 1) * h / (groups.left.length + 1);
+      return { x: snapToStep(-w / 2, step), y: snapToStep(rawY, step), side: 'left' };
     }
     const rightIndex = groups.right.findIndex((item) => item.name === pin.name);
     if (rightIndex >= 0) {
-      return { x: w / 2, y: -h / 2 + (rightIndex + 1) * h / (groups.right.length + 1), side: 'right' };
+      const rawY = -h / 2 + (rightIndex + 1) * h / (groups.right.length + 1);
+      return { x: snapToStep(w / 2, step), y: snapToStep(rawY, step), side: 'right' };
     }
     const bottomIndex = groups.bottom.findIndex((item) => item.name === pin.name);
     if (bottomIndex >= 0) {
-      return { x: -w / 2 + (bottomIndex + 1) * w / (groups.bottom.length + 1), y: h / 2, side: 'bottom' };
+      const rawX = -w / 2 + (bottomIndex + 1) * w / (groups.bottom.length + 1);
+      return { x: snapToStep(rawX, step), y: snapToStep(h / 2, step), side: 'bottom' };
     }
     const topIndex = groups.top.findIndex((item) => item.name === pin.name);
     if (topIndex >= 0) {
-      return { x: -w / 2 + (topIndex + 1) * w / (groups.top.length + 1), y: -h / 2, side: 'top' };
+      const rawX = -w / 2 + (topIndex + 1) * w / (groups.top.length + 1);
+      return { x: snapToStep(rawX, step), y: snapToStep(-h / 2, step), side: 'top' };
     }
     return { x: 0, y: 0, side: 'center' };
   }
@@ -252,17 +275,23 @@ export function devicePinScreen(node: NodeItem, pinName: string) {
   }
 
 export function snapWorld(x: number, y: number, alt = false) {
-    const grid = Number(state.ui?.grid) || 20;
     if (!state.ui?.snap || alt) return { x, y };
-    return { x: Math.round(x / grid) * grid, y: Math.round(y / grid) * grid };
+    const step = effectiveGridStep();
+    return { x: snapToStep(x, step), y: snapToStep(y, step) };
 }
 
-// 拖拽吸附：器件按「引脚落在网格上」对齐（符号引脚偏移常常不是网格整数倍），
-// 并在阈值内磁吸到其它节点中心或其它器件的引脚，方便把引脚对到已有连接点。
+function isOnGrid(value: number, step: number): boolean {
+    const mod = Math.abs(value - Math.round(value / step) * step);
+    return mod < 1e-4;
+}
+
+// 拖拽吸附：支持所有带引脚节点（circuit/classic/module 及其他模式），
+// 使用细分网格步长，优先磁吸其它引脚/中心节点，再选择命中最多引脚落格的候选位置。
 export function snapNodePosition(node: NodeItem, x: number, y: number, alt = false, movingIds?: Set<string>) {
-    const grid = Number(state.ui?.grid) || 20;
-    if (!state.ui?.snap || alt || node?.kind !== 'device') return snapWorld(x, y, alt);
-    if (state.scene?.mode !== 'circuit') return snapWorld(x, y, alt);
+    if (!state.ui?.snap || alt) return snapWorld(x, y, alt);
+    const hasPins = node?.kind === 'device' || node?.kind === 'module' || isPinNode(node);
+    if (!hasPins) return snapWorld(x, y, alt);
+    const step = effectiveGridStep();
     // catalog 尚未加载时（或测试里）以 gb.json 的引脚表兜底，保证几何来源一致。
     const pinsFor = (item: NodeItem) => {
         const declared = devicePins(item);
@@ -271,16 +300,16 @@ export function snapNodePosition(node: NodeItem, x: number, y: number, alt = fal
     };
     const pins = pinsFor(node);
     if (!pins.length) return snapWorld(x, y, alt);
-    const threshold = Math.max(6, grid * 0.6);
+    const threshold = Math.max(4, step * 0.65);
     let magnet: { d: number; x: number; y: number } | null = null;
     const targets: Array<{ x: number; y: number }> = [];
     for (const other of state.scene?.nodes || []) {
         if (!other || other === node || (node.id && other.id === node.id) || movingIds?.has(other.id)) continue;
         const pos = other.position;
         if (!pos) continue;
-        if (other.kind === 'device') {
+        if (other.kind === 'device' || other.kind === 'module' || isPinNode(other)) {
             for (const local of pinsFor(other)) targets.push({ x: pos.x + local.x, y: pos.y + local.y });
-        } else if (other.kind === 'node' || other.kind === 'ground') {
+        } else {
             targets.push({ x: pos.x, y: pos.y });
         }
     }
@@ -294,15 +323,23 @@ export function snapNodePosition(node: NodeItem, x: number, y: number, alt = fal
             }
         }
     }
-    if (magnet) return { x: magnet.x, y: magnet.y };
-    let best: { d: number; x: number; y: number } | null = null;
+    if (magnet) return { x: Math.round(magnet.x * 1e6) / 1e6, y: Math.round(magnet.y * 1e6) / 1e6 };
+    let best: { aligned: number; d: number; x: number; y: number } | null = null;
     for (const pin of pins) {
-        const cx = Math.round((x + pin.x) / grid) * grid - pin.x;
-        const cy = Math.round((y + pin.y) / grid) * grid - pin.y;
+        const cx = snapToStep(x + pin.x, step) - pin.x;
+        const cy = snapToStep(y + pin.y, step) - pin.y;
+        let aligned = 0;
+        for (const p of pins) {
+            if (isOnGrid(cx + p.x, step) && isOnGrid(cy + p.y, step)) aligned += 1;
+        }
         const d = Math.hypot(cx - x, cy - y);
-        if (!best || d < best.d) best = { d, x: cx, y: cy };
+        if (!best || aligned > best.aligned || (aligned === best.aligned && d < best.d)) {
+            best = { aligned, d, x: cx, y: cy };
+        }
     }
-    return best ? { x: best.x, y: best.y } : snapWorld(x, y, alt);
+    return best
+        ? { x: Math.round(best.x * 1e6) / 1e6, y: Math.round(best.y * 1e6) / 1e6 }
+        : snapWorld(x, y, alt);
 }
 
 export function portOut(node: NodeItem) {

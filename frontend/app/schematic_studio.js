@@ -1,172 +1,85 @@
 import { state, ui } from "./state.js";
+import { createStudioRenderKit } from "./schematic_studio_render.js";
+import { installStudioContextMenu } from "./schematic_studio_context_menu.js";
 import { closeModal } from "./dialogs_build.js";
 import { el, div, button } from "./ui.js";
-import { gbSymbolPins, gbSymbolSpec, gbSymbolOffset } from "./gb_symbols.js";
-import { normalisePoints, orthogonalPoints } from "./wire_route.js";
-const DEFAULT_GRID = 20;
-const SVG_NS = "http://www.w3.org/2000/svg";
-function snap(v, grid) {
-  return Math.round(v / grid) * grid;
-}
-function escapeXml(text) {
-  return text.replace(/[<>&"]/g, (ch) => ({ "<": "&lt;", ">": "&gt;", "&": "&amp;", '"': "&quot;" })[ch] || ch);
-}
-function transformPinLocal(px, py, rotationDeg, mirror) {
-  const mx = mirror.includes("x") ? -px : px;
-  const my = mirror.includes("y") ? -py : py;
-  return gbSymbolOffset(mx, my, rotationDeg);
-}
-function computeDevicePins(dev) {
-  const rawPins = gbSymbolPins(dev.kind);
-  return rawPins.map((p) => {
-    const off = transformPinLocal(p.x, p.y, dev.rotation, dev.mirror);
-    const len = Math.hypot(p.x, p.y) || 1;
-    const norm = transformPinLocal(p.x / len, p.y / len, dev.rotation, dev.mirror);
-    const nx = Math.abs(norm.x) >= Math.abs(norm.y) ? Math.sign(norm.x) : 0;
-    const ny = Math.abs(norm.x) >= Math.abs(norm.y) ? 0 : Math.sign(norm.y);
-    return {
-      name: p.name,
-      x: dev.x + off.x,
-      y: dev.y + off.y,
-      nx,
-      ny
-    };
-  });
-}
-function snapDeviceByAnchorPin(dev, rawX, rawY, grid) {
-  const rawPins = gbSymbolPins(dev.kind);
-  if (!rawPins.length) return { x: snap(rawX, grid), y: snap(rawY, grid) };
-  const off = transformPinLocal(rawPins[0].x, rawPins[0].y, dev.rotation, dev.mirror);
-  return {
-    x: snap(rawX + off.x, grid) - off.x,
-    y: snap(rawY + off.y, grid) - off.y
-  };
-}
-function formatDeviceValue(params) {
-  if (!params) return "";
-  const pairs = [["R", "\u03A9"], ["C", "F"], ["L", "H"], ["V", "V"], ["I", "A"]];
-  const out = [];
-  for (const [k, unit] of pairs) {
-    const v = Number(params[k]);
-    if (Number.isFinite(v)) out.push(`${Number(v.toPrecision(4))}${unit}`);
-  }
-  return out.join(" / ");
-}
-function routeWithStubs(a, na, b, nb, grid) {
-  const s1 = { x: a.x + na.x * grid, y: a.y + na.y * grid };
-  const s2 = { x: b.x + nb.x * grid, y: b.y + nb.y * grid };
-  const mid = orthogonalPoints(s1, s2);
-  return normalisePoints([a, s1, ...mid.slice(1, -1), s2, b], false);
-}
-function importDocFromCurrentScene(grid = DEFAULT_GRID) {
-  const scene = state.scene;
-  const devices = [];
-  const nodePosMap = /* @__PURE__ */ new Map();
-  for (const node of scene?.nodes || []) {
-    const pos = node.position || { x: 0, y: 0 };
-    nodePosMap.set(node.id, { x: snap(pos.x, grid), y: snap(pos.y, grid) });
-    if (node.kind !== "device") continue;
-    const rawMirror = String(node.data?.mirror || "");
-    const mirror = rawMirror === "x" || rawMirror === "y" || rawMirror === "xy" ? rawMirror : "";
-    const dev = {
-      id: node.id,
-      kind: String(node.params?.element || ""),
-      name: String(node.name || node.id),
-      value: formatDeviceValue(node.params),
-      x: pos.x,
-      y: pos.y,
-      rotation: Number(node.data?.rotation) || 0,
-      mirror,
-      pins: [],
-      labelOffset: { x: 0, y: -26 },
-      valueOffset: { x: 0, y: 28 }
-    };
-    const snapped = snapDeviceByAnchorPin(dev, dev.x, dev.y, grid);
-    dev.x = snapped.x;
-    dev.y = snapped.y;
-    dev.pins = computeDevicePins(dev);
-    devices.push(dev);
-  }
-  const findEndpoint = (nodeId, pinName) => {
-    const dev = devices.find((d) => d.id === nodeId);
-    if (dev) {
-      const pin = dev.pins.find((p) => p.name === pinName) || dev.pins[0];
-      if (pin) return { pt: { x: pin.x, y: pin.y }, n: { x: pin.nx, y: pin.ny } };
-      return { pt: { x: dev.x, y: dev.y }, n: { x: 1, y: 0 } };
-    }
-    const np = nodePosMap.get(nodeId) || { x: 0, y: 0 };
-    return { pt: np, n: { x: 0, y: 0 } };
-  };
-  const wires = [];
-  for (const edge of scene?.edges || []) {
-    if (edge.kind !== "wire") continue;
-    const a = findEndpoint(edge.source, String(edge.source_pin || ""));
-    const b = findEndpoint(edge.target, String(edge.target_pin || ""));
-    wires.push({
-      id: edge.id,
-      fromNodeId: edge.source,
-      fromPin: String(edge.source_pin || ""),
-      toNodeId: edge.target,
-      toPin: String(edge.target_pin || ""),
-      points: routeWithStubs(a.pt, a.n, b.pt, b.n, grid),
-      manual: false
-    });
-  }
-  return {
-    schema: "netlab-studio-doc/1",
-    grid,
-    layers: [
-      { id: "frame", name: "\u56FE\u6846\u4E0E\u7F51\u683C", visible: true, locked: true },
-      { id: "wires", name: "\u5BFC\u7EBF", visible: true, locked: false },
-      { id: "symbols", name: "\u5143\u4EF6\u7B26\u53F7", visible: true, locked: false },
-      { id: "labels", name: "\u4F4D\u53F7\u4E0E\u53C2\u6570", visible: true, locked: false },
-      { id: "annotations", name: "\u81EA\u7531\u6587\u5B57\u6807\u6CE8", visible: true, locked: false }
-    ],
-    devices,
-    wires,
-    texts: []
-  };
-}
+import { normalisePoints } from "./wire_route.js";
+import { DEFAULT_GRID, DEFAULT_SUBDIVISIONS, SVG_NS, FALLBACK_SYMBOLS, effectiveGridStep, snap, uid, computeDevicePins, snapDeviceByBestPin, routeWithStubs, importDocFromCurrentScene, ensureStudioStyles } from "./schematic_studio_core.js";
 function openStandaloneSchematicStudio(options = {}) {
   closeModal();
-  const doc = importDocFromCurrentScene(Number(state.ui?.grid) || DEFAULT_GRID);
+  ensureStudioStyles();
+  const initialGrid = Number(state.ui?.grid) || DEFAULT_GRID;
+  const initialSub = Number(state.ui?.gridSubdivisions) || DEFAULT_SUBDIVISIONS;
+  const doc = importDocFromCurrentScene(initialGrid, initialSub);
   const undoStack = [];
   const redoStack = [];
+  let tool = "select";
   let selectedDevId = null;
   let selectedWireId = null;
+  let selectedJunctionId = null;
+  let selectedTextId = null;
   let zoom = 1;
   let pan = { x: 0, y: 0 };
+  let cursorWorld = { x: 0, y: 0 };
+  let spaceDown = false;
+  let ctxMenuEl = null;
+  let dragState = null;
+  const step = () => effectiveGridStep(doc.grid, doc.subdivisions);
   const pushHistory = () => {
     undoStack.push(JSON.stringify(doc));
-    if (undoStack.length > 50) undoStack.shift();
+    if (undoStack.length > 60) undoStack.shift();
     redoStack.length = 0;
   };
   const restore = (raw) => {
     const parsed = JSON.parse(raw);
-    doc.layers = parsed.layers;
-    doc.devices = parsed.devices;
-    doc.wires = parsed.wires;
-    doc.texts = parsed.texts;
+    doc.grid = parsed.grid || DEFAULT_GRID;
+    doc.subdivisions = parsed.subdivisions || DEFAULT_SUBDIVISIONS;
+    doc.snapEnabled = parsed.snapEnabled !== false;
+    doc.showGrid = parsed.showGrid !== false;
+    doc.junctions = parsed.junctions || [];
+    doc.layers = parsed.layers || [];
+    doc.devices = parsed.devices || [];
+    doc.wires = parsed.wires || [];
+    doc.texts = parsed.texts || [];
+    rebuildLayers();
     render();
+    refreshInspector();
   };
   const isEditable = (layerId) => {
     const layer = doc.layers.find((l) => l.id === layerId);
     return !!layer && layer.visible && !layer.locked;
   };
   const isVisible = (layerId) => !!doc.layers.find((l) => l.id === layerId)?.visible;
-  const findPin = (nodeId, pinName) => {
-    const dev = doc.devices.find((d) => d.id === nodeId);
-    if (!dev) return null;
-    const pin = dev.pins.find((p) => p.name === pinName) || dev.pins[0];
-    return pin ? { pt: { x: pin.x, y: pin.y }, n: { x: pin.nx, y: pin.ny } } : null;
+  const clearSelection = () => {
+    selectedDevId = null;
+    selectedWireId = null;
+    selectedJunctionId = null;
+    selectedTextId = null;
   };
-  const updateWiresForDevice = (devId) => {
+  const closeContextMenu = () => {
+    if (ctxMenuEl) {
+      ctxMenuEl.remove();
+      ctxMenuEl = null;
+    }
+  };
+  const findEndpoint = (nodeId, pinName) => {
+    const dev = doc.devices.find((d) => d.id === nodeId);
+    if (dev) {
+      const pin = dev.pins.find((p) => p.name === pinName) || dev.pins[0];
+      return pin ? { pt: { x: pin.x, y: pin.y }, n: { x: pin.nx, y: pin.ny } } : null;
+    }
+    const jn = doc.junctions.find((j) => j.id === nodeId);
+    if (jn) return { pt: { x: jn.x, y: jn.y }, n: { x: 0, y: 0 } };
+    return null;
+  };
+  const updateWiresForNode = (nodeId) => {
+    const s = step();
     for (const w of doc.wires) {
-      if (w.fromNodeId !== devId && w.toNodeId !== devId) continue;
-      const a = findPin(w.fromNodeId, w.fromPin) || { pt: w.points[0], n: { x: 0, y: 0 } };
-      const b = findPin(w.toNodeId, w.toPin) || { pt: w.points[w.points.length - 1], n: { x: 0, y: 0 } };
+      if (w.fromNodeId !== nodeId && w.toNodeId !== nodeId) continue;
+      const a = findEndpoint(w.fromNodeId, w.fromPin) || { pt: w.points[0], n: { x: 0, y: 0 } };
+      const b = findEndpoint(w.toNodeId, w.toPin) || { pt: w.points[w.points.length - 1], n: { x: 0, y: 0 } };
       if (!w.manual) {
-        w.points = routeWithStubs(a.pt, a.n, b.pt, b.n, doc.grid);
+        w.points = routeWithStubs(a.pt, a.n, b.pt, b.n, s);
       } else if (w.points.length >= 2) {
         const pts = w.points.map((p) => ({ ...p }));
         pts[0] = { ...a.pt };
@@ -175,7 +88,209 @@ function openStandaloneSchematicStudio(options = {}) {
       }
     }
   };
+  const findNearestWireEndpoint = (worldPt, excludeNodeId, excludePin) => {
+    const threshold = Math.max(8, step() * 0.9);
+    let best = null;
+    for (const dev of doc.devices) {
+      for (const p of dev.pins) {
+        if (dev.id === excludeNodeId && p.name === excludePin) continue;
+        const d = Math.hypot(p.x - worldPt.x, p.y - worldPt.y);
+        if (d <= threshold && (!best || d < best.d)) {
+          best = { d, nodeId: dev.id, pin: p.name, pt: { x: p.x, y: p.y } };
+        }
+      }
+    }
+    for (const jn of doc.junctions) {
+      if (jn.id === excludeNodeId && !excludePin) continue;
+      const d = Math.hypot(jn.x - worldPt.x, jn.y - worldPt.y);
+      if (d <= threshold && (!best || d < best.d)) {
+        best = { d, nodeId: jn.id, pin: "", pt: { x: jn.x, y: jn.y } };
+      }
+    }
+    return best ? { nodeId: best.nodeId, pin: best.pin, pt: best.pt } : null;
+  };
+  const addDeviceAtWorld = (kind, wx, wy) => {
+    if (!isEditable("symbols")) return;
+    pushHistory();
+    const s = step();
+    const fb = FALLBACK_SYMBOLS[kind];
+    const prefix = fb?.prefix || kind.slice(0, 1).toUpperCase() || "U";
+    const existing = doc.devices.filter((d) => d.kind === kind).length + 1;
+    const temp = { kind, rotation: 0, mirror: "" };
+    const pos = snapDeviceByBestPin(temp, wx, wy, s, doc.snapEnabled);
+    const dev = {
+      id: uid("dev"),
+      kind,
+      name: `${prefix}${existing}`,
+      value: "",
+      x: pos.x,
+      y: pos.y,
+      rotation: 0,
+      mirror: "",
+      pins: [],
+      labelOffset: { x: 0, y: -26 },
+      valueOffset: { x: 0, y: 28 }
+    };
+    dev.pins = computeDevicePins(dev);
+    doc.devices.push(dev);
+    clearSelection();
+    selectedDevId = dev.id;
+    render();
+    refreshInspector();
+  };
+  const addJunctionAtWorld = (wx, wy, kind = "junction") => {
+    pushHistory();
+    const s = step();
+    const pos = doc.snapEnabled ? { x: snap(wx, s), y: snap(wy, s) } : { x: wx, y: wy };
+    const jn = {
+      id: uid(kind === "ground" ? "gnd" : "junc"),
+      name: kind === "ground" ? "GND" : `N${doc.junctions.length + 1}`,
+      x: pos.x,
+      y: pos.y,
+      kind
+    };
+    doc.junctions.push(jn);
+    clearSelection();
+    selectedJunctionId = jn.id;
+    render();
+    refreshInspector();
+    return jn;
+  };
+  const insertJunctionOnWire = (wireId, wx, wy) => {
+    const idx = doc.wires.findIndex((w) => w.id === wireId);
+    if (idx < 0 || !isEditable("wires")) return;
+    const wire = doc.wires[idx];
+    pushHistory();
+    const s = step();
+    const jn = {
+      id: uid("junc"),
+      name: `N${doc.junctions.length + 1}`,
+      x: snap(wx, s),
+      y: snap(wy, s),
+      kind: "junction"
+    };
+    doc.junctions.push(jn);
+    const a = findEndpoint(wire.fromNodeId, wire.fromPin) || { pt: wire.points[0], n: { x: 0, y: 0 } };
+    const b = findEndpoint(wire.toNodeId, wire.toPin) || { pt: wire.points[wire.points.length - 1], n: { x: 0, y: 0 } };
+    const w1 = {
+      id: uid("wire"),
+      fromNodeId: wire.fromNodeId,
+      fromPin: wire.fromPin,
+      toNodeId: jn.id,
+      toPin: "",
+      points: routeWithStubs(a.pt, a.n, { x: jn.x, y: jn.y }, { x: 0, y: 0 }, s),
+      manual: false
+    };
+    const w2 = {
+      id: uid("wire"),
+      fromNodeId: jn.id,
+      fromPin: "",
+      toNodeId: wire.toNodeId,
+      toPin: wire.toPin,
+      points: routeWithStubs({ x: jn.x, y: jn.y }, { x: 0, y: 0 }, b.pt, b.n, s),
+      manual: false
+    };
+    doc.wires.splice(idx, 1, w1, w2);
+    clearSelection();
+    selectedJunctionId = jn.id;
+    render();
+    refreshInspector();
+    options.notify?.(`\u5DF2\u5EFA\u7ACB\u4E2D\u5FC3\u8282\u70B9 ${jn.name} \u5E76\u62C6\u5206\u5BFC\u7EBF`, "ok");
+  };
+  const deleteSelected = () => {
+    if (selectedDevId && isEditable("symbols")) {
+      const id = selectedDevId;
+      pushHistory();
+      doc.devices = doc.devices.filter((d) => d.id !== id);
+      doc.wires = doc.wires.filter((w) => w.fromNodeId !== id && w.toNodeId !== id);
+      selectedDevId = null;
+      render();
+      refreshInspector();
+    } else if (selectedWireId && isEditable("wires")) {
+      const id = selectedWireId;
+      pushHistory();
+      doc.wires = doc.wires.filter((w) => w.id !== id);
+      selectedWireId = null;
+      render();
+      refreshInspector();
+    } else if (selectedJunctionId && isEditable("symbols")) {
+      const id = selectedJunctionId;
+      pushHistory();
+      doc.junctions = doc.junctions.filter((j) => j.id !== id);
+      doc.wires = doc.wires.filter((w) => w.fromNodeId !== id && w.toNodeId !== id);
+      selectedJunctionId = null;
+      render();
+      refreshInspector();
+    } else if (selectedTextId && isEditable("annotations")) {
+      const id = selectedTextId;
+      pushHistory();
+      doc.texts = doc.texts.filter((t) => t.id !== id);
+      selectedTextId = null;
+      render();
+      refreshInspector();
+    }
+  };
+  const rotateSelected = () => {
+    const dev = doc.devices.find((d) => d.id === selectedDevId);
+    if (!dev || !isEditable("symbols")) return;
+    pushHistory();
+    dev.rotation = (dev.rotation + 90) % 360;
+    const snapped = snapDeviceByBestPin(dev, dev.x, dev.y, step(), doc.snapEnabled);
+    dev.x = snapped.x;
+    dev.y = snapped.y;
+    dev.pins = computeDevicePins(dev);
+    updateWiresForNode(dev.id);
+    render();
+    refreshInspector();
+  };
+  const mirrorSelected = (axis) => {
+    const dev = doc.devices.find((d) => d.id === selectedDevId);
+    if (!dev || !isEditable("symbols")) return;
+    pushHistory();
+    if (axis === "x") {
+      dev.mirror = dev.mirror === "x" ? "" : dev.mirror === "y" ? "xy" : dev.mirror === "xy" ? "y" : "x";
+    } else {
+      dev.mirror = dev.mirror === "y" ? "" : dev.mirror === "x" ? "xy" : dev.mirror === "xy" ? "x" : "y";
+    }
+    const snapped = snapDeviceByBestPin(dev, dev.x, dev.y, step(), doc.snapEnabled);
+    dev.x = snapped.x;
+    dev.y = snapped.y;
+    dev.pins = computeDevicePins(dev);
+    updateWiresForNode(dev.id);
+    render();
+    refreshInspector();
+  };
+  const fitView = () => {
+    const rect = svg.getBoundingClientRect();
+    const w = rect.width || 800;
+    const h = rect.height || 520;
+    const xs = doc.devices.flatMap((d) => d.pins.map((p) => p.x)).concat(doc.junctions.map((j) => j.x)).concat(doc.texts.map((t) => t.x));
+    const ys = doc.devices.flatMap((d) => d.pins.map((p) => p.y)).concat(doc.junctions.map((j) => j.y)).concat(doc.texts.map((t) => t.y));
+    if (!xs.length) {
+      zoom = 1;
+      pan = { x: w / 2, y: h / 2 };
+      render();
+      return;
+    }
+    const minX = Math.min(...xs) - 60;
+    const maxX = Math.max(...xs) + 60;
+    const minY = Math.min(...ys) - 60;
+    const maxY = Math.max(...ys) + 60;
+    const bw = Math.max(120, maxX - minX);
+    const bh = Math.max(120, maxY - minY);
+    zoom = Math.max(0.25, Math.min(2.5, Math.min(w / bw, h / bh) * 0.9));
+    pan = {
+      x: w / 2 - (minX + maxX) / 2 * zoom,
+      y: h / 2 - (minY + maxY) / 2 * zoom
+    };
+    render();
+  };
   const root = div("schematic-studio");
+  const header = div("studio-header");
+  header.append(
+    el("h3", null, "\u72EC\u7ACB\u539F\u7406\u56FE\u7F16\u8F91\u5668\uFF08GB \u6240\u89C1\u5373\u6240\u5F97\uFF09"),
+    el("span", "studio-badge", "\u72EC\u7ACB\u6A21\u5F0F \xB7 \u96F6\u5199\u56DE")
+  );
   const toolbar = div("studio-toolbar");
   const svg = document.createElementNS(SVG_NS, "svg");
   svg.setAttribute("class", "studio-svg-stage");
@@ -184,7 +299,27 @@ function openStandaloneSchematicStudio(options = {}) {
   svg.style.background = "#ffffff";
   svg.style.cursor = "default";
   const sidePanel = div("schematic-studio-panel");
-  const statusEl = el("p", "studio-status", "\u72EC\u7ACB\u6A21\u5F0F\uFF1A\u6240\u6709\u4FEE\u6539\u4EC5\u5F71\u54CD\u539F\u7406\u56FE\u5BFC\u51FA\uFF0C\u4E0D\u4F1A\u5199\u56DE\u56FE\u7F51\u7EDC\u3002");
+  const statusBar = div("studio-status-bar");
+  const statusLeft = el("span", null, "");
+  const statusRight = el("span", null, "");
+  statusBar.append(statusLeft, statusRight);
+  const statusEl = el("p", "studio-status", "\u63D0\u793A\uFF1A\u7A7A\u767D\u5904\u62D6\u62FD\u5E73\u79FB\uFF1B\u6EDA\u8F6E\u7F29\u653E\uFF1B\u5F15\u811A\u62D6\u51FA\u8FDE\u7EBF\uFF1B\u53F3\u952E\u753B\u5E03/\u5143\u4EF6/\u5BFC\u7EBF\u53EF\u5FEB\u901F\u6DFB\u52A0\u6216\u5220\u9664\u3002");
+  const toolButtons = {};
+  const setTool = (next) => {
+    tool = next;
+    ["select", "wire", "junction", "text"].forEach((t) => {
+      toolButtons[t]?.classList.toggle("active", t === tool);
+    });
+    svg.style.cursor = tool === "select" ? "default" : "crosshair";
+    updateStatus();
+  };
+  toolButtons.select = button("\u9009\u62E9 (V)", "btn active", () => setTool("select"));
+  toolButtons.wire = button("\u5BFC\u7EBF (W)", "btn", () => setTool("wire"));
+  toolButtons.junction = button("\u4E2D\u5FC3\u8282\u70B9 (J)", "btn", () => setTool("junction"));
+  toolButtons.text = button("\u6587\u5B57 (T)", "btn", () => setTool("text"));
+  const gTools = div("studio-tool-group");
+  gTools.append(toolButtons.select, toolButtons.wire, toolButtons.junction, toolButtons.text);
+  const gHist = div("studio-tool-group");
   const btnUndo = button("\u64A4\u9500", "btn", () => {
     const prev = undoStack.pop();
     if (!prev) return;
@@ -197,38 +332,47 @@ function openStandaloneSchematicStudio(options = {}) {
     undoStack.push(JSON.stringify(doc));
     restore(next);
   });
-  const btnRotate = button("\u65CB\u8F6C90\xB0 (R)", "btn", () => {
-    const dev = doc.devices.find((d) => d.id === selectedDevId);
-    if (!dev || !isEditable("symbols")) return;
-    pushHistory();
-    dev.rotation = (dev.rotation + 90) % 360;
-    const snapped = snapDeviceByAnchorPin(dev, dev.x, dev.y, doc.grid);
-    dev.x = snapped.x;
-    dev.y = snapped.y;
-    dev.pins = computeDevicePins(dev);
-    updateWiresForDevice(dev.id);
-    render();
+  gHist.append(btnUndo, btnRedo);
+  const gTransform = div("studio-tool-group");
+  const btnRotate = button("\u65CB\u8F6C90\xB0 (R)", "btn", rotateSelected);
+  const btnFlipX = button("\u955C\u50CFX (H)", "btn", () => mirrorSelected("x"));
+  const btnFlipY = button("\u955C\u50CFY", "btn", () => mirrorSelected("y"));
+  const btnDelete = button("\u5220\u9664 (Del)", "btn danger", deleteSelected);
+  gTransform.append(btnRotate, btnFlipX, btnFlipY, btnDelete);
+  const gGrid = div("studio-tool-group");
+  const subSelect = document.createElement("select");
+  subSelect.className = "studio-select";
+  subSelect.title = "\u7F51\u683C\u7EC6\u5206";
+  [1, 2, 4, 5].forEach((n) => {
+    const opt = document.createElement("option");
+    opt.value = String(n);
+    opt.textContent = `\u7EC6\u5206\xD7${n} (${doc.grid / n})`;
+    if (n === doc.subdivisions) opt.selected = true;
+    subSelect.appendChild(opt);
   });
-  const btnFlipX = button("\u955C\u50CFX (H)", "btn", () => {
-    const dev = doc.devices.find((d) => d.id === selectedDevId);
-    if (!dev || !isEditable("symbols")) return;
-    pushHistory();
-    dev.mirror = dev.mirror === "x" ? "" : dev.mirror === "y" ? "xy" : dev.mirror === "xy" ? "y" : "x";
-    const snapped = snapDeviceByAnchorPin(dev, dev.x, dev.y, doc.grid);
-    dev.x = snapped.x;
-    dev.y = snapped.y;
-    dev.pins = computeDevicePins(dev);
-    updateWiresForDevice(dev.id);
+  subSelect.addEventListener("change", () => {
+    doc.subdivisions = Number(subSelect.value) || DEFAULT_SUBDIVISIONS;
+    render();
+    updateStatus();
+  });
+  const btnSnapToggle = button("\u5438\u9644:\u5F00", "btn active", () => {
+    doc.snapEnabled = !doc.snapEnabled;
+    btnSnapToggle.textContent = doc.snapEnabled ? "\u5438\u9644:\u5F00" : "\u5438\u9644:\u5173";
+    btnSnapToggle.classList.toggle("active", doc.snapEnabled);
+    updateStatus();
+  });
+  gGrid.append(subSelect, btnSnapToggle);
+  const gView = div("studio-tool-group");
+  const btnZoomOut = button("\u2212", "btn", () => {
+    zoom = Math.max(0.25, zoom / 1.2);
     render();
   });
   const btnZoomIn = button("+", "btn", () => {
     zoom = Math.min(4, zoom * 1.2);
     render();
   });
-  const btnZoomOut = button("\u2212", "btn", () => {
-    zoom = Math.max(0.25, zoom / 1.2);
-    render();
-  });
+  const btnFit = button("\u9002\u5E94\u753B\u5E03", "btn", fitView);
+  gView.append(btnZoomOut, btnZoomIn, btnFit);
   const btnExportSvg = button("\u5BFC\u51FA SVG", "btn primary", () => {
     const blob = new Blob([buildCleanExportSvg()], { type: "image/svg+xml;charset=utf-8" });
     const url = URL.createObjectURL(blob);
@@ -239,7 +383,17 @@ function openStandaloneSchematicStudio(options = {}) {
     URL.revokeObjectURL(url);
     options.notify?.("\u5DF2\u5BFC\u51FA\u72EC\u7ACB\u539F\u7406\u56FE SVG\uFF08\u6240\u89C1\u5373\u6240\u5F97\uFF09", "ok");
   });
-  toolbar.append(btnUndo, btnRedo, btnRotate, btnFlipX, btnZoomOut, btnZoomIn, btnExportSvg);
+  const btnExportJson = button("\u5BFC\u51FA JSON", "btn", () => {
+    const blob = new Blob([JSON.stringify(doc, null, 2)], { type: "application/json;charset=utf-8" });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement("a");
+    a.href = url;
+    a.download = `${options.title || "schematic"}.studio.json`;
+    a.click();
+    URL.revokeObjectURL(url);
+    options.notify?.("\u5DF2\u5BFC\u51FA\u539F\u7406\u56FE JSON \u5FEB\u7167", "ok");
+  });
+  toolbar.append(gTools, gHist, gTransform, gGrid, gView, btnExportSvg, btnExportJson);
   const layerBox = div("studio-layers");
   const rebuildLayers = () => {
     layerBox.replaceChildren(el("h4", null, "\u56FE\u5C42\u63A7\u5236"));
@@ -264,30 +418,125 @@ function openStandaloneSchematicStudio(options = {}) {
       layerBox.appendChild(row);
     }
   };
+  const paletteBox = div("studio-palette");
+  paletteBox.appendChild(el("h4", null, "\u6DFB\u52A0\u5143\u4EF6\uFF08\u6216\u53F3\u952E\u753B\u5E03\uFF09"));
+  const paletteGrid = div("studio-palette-grid");
+  Object.entries(FALLBACK_SYMBOLS).forEach(([kind, def]) => {
+    const btn = button(def.label, "studio-palette-btn", () => {
+      const rect = svg.getBoundingClientRect();
+      const cx = ((rect.width || 600) / 2 - pan.x) / zoom;
+      const cy = ((rect.height || 400) / 2 - pan.y) / zoom;
+      addDeviceAtWorld(kind, cx, cy);
+    });
+    paletteGrid.appendChild(btn);
+  });
+  const btnAddJunc = button("\u25CF \u4E2D\u5FC3\u8282\u70B9", "studio-palette-btn", () => {
+    const rect = svg.getBoundingClientRect();
+    const cx = ((rect.width || 600) / 2 - pan.x) / zoom;
+    const cy = ((rect.height || 400) / 2 - pan.y) / zoom;
+    addJunctionAtWorld(cx, cy, "junction");
+  });
+  const btnAddGnd = button("\u23DA \u63A5\u5730\u8282\u70B9", "studio-palette-btn", () => {
+    const rect = svg.getBoundingClientRect();
+    const cx = ((rect.width || 600) / 2 - pan.x) / zoom;
+    const cy = ((rect.height || 400) / 2 - pan.y) / zoom;
+    addJunctionAtWorld(cx, cy, "ground");
+  });
+  paletteGrid.append(btnAddJunc, btnAddGnd);
+  paletteBox.appendChild(paletteGrid);
+  const inspectorBox = div("studio-inspector");
+  const refreshInspector = () => {
+    inspectorBox.replaceChildren(el("h4", null, "\u5C5E\u6027\u68C0\u67E5"));
+    const dev = doc.devices.find((d) => d.id === selectedDevId);
+    if (dev) {
+      const nameInput = el("input", "studio-input");
+      nameInput.value = dev.name;
+      nameInput.addEventListener("change", () => {
+        pushHistory();
+        dev.name = nameInput.value.trim() || dev.name;
+        render();
+      });
+      const valInput = el("input", "studio-input");
+      valInput.placeholder = "\u53C2\u6570\u503C\uFF08\u5982 10k\u03A9\uFF09";
+      valInput.value = dev.value;
+      valInput.addEventListener("change", () => {
+        pushHistory();
+        dev.value = valInput.value.trim();
+        render();
+      });
+      inspectorBox.append(
+        el("div", null, `\u5143\u4EF6\uFF1A${dev.kind} (${dev.x}, ${dev.y})`),
+        nameInput,
+        valInput,
+        el("div", null, `\u65CB\u8F6C ${dev.rotation}\xB0 \xB7 \u955C\u50CF ${dev.mirror || "\u65E0"}`),
+        button("\u5220\u9664\u6B64\u5143\u4EF6", "btn danger", deleteSelected)
+      );
+      return;
+    }
+    const jn = doc.junctions.find((j) => j.id === selectedJunctionId);
+    if (jn) {
+      inspectorBox.append(
+        el("div", null, `\u8282\u70B9\uFF1A${jn.name} (${jn.x}, ${jn.y})`),
+        button("\u5220\u9664\u6B64\u8282\u70B9", "btn danger", deleteSelected)
+      );
+      return;
+    }
+    const wire = doc.wires.find((w) => w.id === selectedWireId);
+    if (wire) {
+      inspectorBox.append(
+        el("div", null, `\u5BFC\u7EBF\uFF1A${wire.manual ? "\u624B\u52A8\u8D70\u7EBF" : "\u81EA\u52A8\u6B63\u4EA4"}`),
+        button("\u5728\u5BFC\u7EBF\u4E2D\u70B9\u5EFA\u7ACB\u4E2D\u5FC3\u8282\u70B9", "btn", () => {
+          const mid = wire.points[Math.floor(wire.points.length / 2)] || wire.points[0];
+          if (mid) insertJunctionOnWire(wire.id, mid.x, mid.y);
+        }),
+        button("\u5220\u9664\u6B64\u5BFC\u7EBF", "btn danger", deleteSelected)
+      );
+      return;
+    }
+    const txt = doc.texts.find((t) => t.id === selectedTextId);
+    if (txt) {
+      const contentIn = el("input", "studio-input");
+      contentIn.value = txt.content;
+      contentIn.addEventListener("change", () => {
+        pushHistory();
+        txt.content = contentIn.value;
+        render();
+      });
+      inspectorBox.append(el("div", null, `\u6587\u5B57 (${txt.x}, ${txt.y})`), contentIn, button("\u5220\u9664\u6587\u5B57", "btn danger", deleteSelected));
+      return;
+    }
+    inspectorBox.append(el("div", "studio-status", "\u672A\u9009\u4E2D\u5BF9\u8C61"));
+  };
   const textInput = el("input", "studio-input");
-  textInput.placeholder = "\u8F93\u5165\u6807\u6CE8\u6587\u5B57\uFF08\u53EF\u62D6\u52A8\u4F4D\u7F6E\uFF09";
+  textInput.placeholder = "\u8F93\u5165\u6807\u6CE8\u6587\u5B57\uFF08\u53EF\u62D6\u52A8/\u53CC\u51FB\u7F16\u8F91\uFF09";
   const btnAddText = button("\u6DFB\u52A0\u6587\u5B57", "btn", () => {
     const content = textInput.value.trim();
     if (!content) return;
     pushHistory();
+    const s = step();
     doc.texts.push({
-      id: `txt-${Date.now()}`,
+      id: uid("txt"),
       content,
-      x: snap(80 + doc.texts.length * 10, doc.grid),
-      y: snap(80 + doc.texts.length * 24, doc.grid),
+      x: snap(80 + doc.texts.length * 10, s),
+      y: snap(80 + doc.texts.length * 24, s),
       fontSize: 14,
       color: "#a8541f"
     });
     textInput.value = "";
     render();
+    refreshInspector();
   });
-  sidePanel.append(layerBox, el("h4", null, "\u81EA\u7531\u6587\u5B57\u6807\u6CE8"), textInput, btnAddText, statusEl);
+  sidePanel.append(layerBox, paletteBox, inspectorBox, el("h4", null, "\u81EA\u7531\u6587\u5B57\u6807\u6CE8"), textInput, btnAddText, statusEl);
   const canvasWrap = div("schematic-studio-canvas");
-  canvasWrap.style.height = "62vh";
   canvasWrap.append(svg);
   const bodyWrap = div("schematic-studio-body");
   bodyWrap.append(canvasWrap, sidePanel);
-  root.append(el("h3", null, "\u72EC\u7ACB\u539F\u7406\u56FE\u7F16\u8F91\u5668\uFF08GB \u6240\u89C1\u5373\u6240\u5F97\uFF09"), toolbar, bodyWrap);
+  root.append(header, toolbar, bodyWrap, statusBar);
+  const updateStatus = () => {
+    const toolLabel = { select: "\u9009\u62E9", wire: "\u5BFC\u7EBF\u8FDE\u7EBF", junction: "\u4E2D\u5FC3\u8282\u70B9", text: "\u653E\u7F6E\u6587\u5B57" }[tool];
+    statusLeft.textContent = `\u5DE5\u5177: ${toolLabel}  |  \u5750\u6807: (${Math.round(cursorWorld.x)}, ${Math.round(cursorWorld.y)})  |  \u7F51\u683C\u6B65\u957F: ${step()} (${doc.grid}\xF7${doc.subdivisions})  |  \u5438\u9644: ${doc.snapEnabled ? "\u5F00" : "\u5173"}`;
+    statusRight.textContent = `\u7F29\u653E: ${Math.round(zoom * 100)}%  |  \u5143\u4EF6 ${doc.devices.length} \xB7 \u8282\u70B9 ${doc.junctions.length} \xB7 \u5BFC\u7EBF ${doc.wires.length}`;
+  };
   const toWorld = (evt) => {
     const rect = svg.getBoundingClientRect();
     return {
@@ -295,25 +544,69 @@ function openStandaloneSchematicStudio(options = {}) {
       y: (evt.clientY - rect.top - pan.y) / zoom
     };
   };
-  let dragState = null;
-  svg.addEventListener("pointermove", (evt) => {
-    const active = dragState;
-    if (!active) return;
+  const showContextMenu = (clientX, clientY, items) => {
+    closeContextMenu();
+    const menu = div("studio-context-menu");
+    for (const item of items) {
+      if (item.sep) {
+        menu.appendChild(div("studio-ctx-sep"));
+        continue;
+      }
+      if (item.title) {
+        menu.appendChild(el("div", "studio-ctx-title", item.label));
+        continue;
+      }
+      const btn = el("button", `studio-ctx-item${item.danger ? " danger" : ""}`, item.label);
+      btn.type = "button";
+      btn.addEventListener("click", () => {
+        closeContextMenu();
+        item.action?.();
+      });
+      menu.appendChild(btn);
+    }
+    const maxW = (typeof window !== "undefined" ? window.innerWidth : 1200) - 200;
+    const maxH = (typeof window !== "undefined" ? window.innerHeight : 800) - 280;
+    menu.style.left = `${Math.max(8, Math.min(clientX, maxW))}px`;
+    menu.style.top = `${Math.max(8, Math.min(clientY, maxH))}px`;
+    document.body.appendChild(menu);
+    ctxMenuEl = menu;
+  };
+  const onWindowPointerMove = (evt) => {
     const w = toWorld(evt);
-    if (active.kind === "device") {
+    const s = step();
+    cursorWorld = doc.snapEnabled ? { x: snap(w.x, s), y: snap(w.y, s) } : w;
+    if (!dragState) {
+      updateStatus();
+      return;
+    }
+    const active = dragState;
+    if (active.kind === "pan") {
+      pan = {
+        x: active.startPanX + (evt.clientX - active.startClientX),
+        y: active.startPanY + (evt.clientY - active.startClientY)
+      };
+      render();
+    } else if (active.kind === "device") {
       const dev = doc.devices.find((d) => d.id === active.devId);
       if (!dev) return;
-      const snapped = snapDeviceByAnchorPin(dev, w.x - active.offsetX, w.y - active.offsetY, doc.grid);
+      const snapped = snapDeviceByBestPin(dev, w.x - active.offsetX, w.y - active.offsetY, s, doc.snapEnabled);
       dev.x = snapped.x;
       dev.y = snapped.y;
       dev.pins = computeDevicePins(dev);
-      updateWiresForDevice(dev.id);
+      updateWiresForNode(dev.id);
+      render();
+    } else if (active.kind === "junction") {
+      const jn = doc.junctions.find((j) => j.id === active.junctionId);
+      if (!jn) return;
+      jn.x = doc.snapEnabled ? snap(w.x - active.offsetX, s) : w.x - active.offsetX;
+      jn.y = doc.snapEnabled ? snap(w.y - active.offsetY, s) : w.y - active.offsetY;
+      updateWiresForNode(jn.id);
       render();
     } else if (active.kind === "text") {
       const t = doc.texts.find((item) => item.id === active.textId);
       if (!t) return;
-      t.x = snap(w.x - active.offsetX, doc.grid / 2);
-      t.y = snap(w.y - active.offsetY, doc.grid / 2);
+      t.x = doc.snapEnabled ? snap(w.x - active.offsetX, s) : w.x - active.offsetX;
+      t.y = doc.snapEnabled ? snap(w.y - active.offsetY, s) : w.y - active.offsetY;
       render();
     } else if (active.kind === "segment") {
       const wire = doc.wires.find((item) => item.id === active.wireId);
@@ -323,150 +616,272 @@ function openStandaloneSchematicStudio(options = {}) {
       const b = wire.points[idx + 1];
       if (!a || !b) return;
       if (active.horiz) {
-        const ny = snap(w.y, doc.grid);
+        const ny = doc.snapEnabled ? snap(w.y, s) : w.y;
         wire.points[idx] = { x: a.x, y: ny };
         wire.points[idx + 1] = { x: b.x, y: ny };
       } else {
-        const nx = snap(w.x, doc.grid);
+        const nx = doc.snapEnabled ? snap(w.x, s) : w.x;
         wire.points[idx] = { x: nx, y: a.y };
         wire.points[idx + 1] = { x: nx, y: b.y };
       }
       wire.manual = true;
       render();
+    } else if (active.kind === "wire-draw") {
+      const hover = findNearestWireEndpoint(w, active.fromNodeId, active.fromPin);
+      active.hoverTarget = hover;
+      active.currentPt = hover ? hover.pt : doc.snapEnabled ? { x: snap(w.x, s), y: snap(w.y, s) } : w;
+      render();
     }
-  });
-  svg.addEventListener("pointerup", () => {
+    updateStatus();
+  };
+  const onWindowPointerUp = () => {
+    const active = dragState;
     dragState = null;
+    if (active && active.kind === "wire-draw") {
+      if (active.hoverTarget) {
+        pushHistory();
+        const s = step();
+        const a = findEndpoint(active.fromNodeId, active.fromPin) || { pt: active.startPt, n: { x: 0, y: 0 } };
+        const b = findEndpoint(active.hoverTarget.nodeId, active.hoverTarget.pin) || { pt: active.hoverTarget.pt, n: { x: 0, y: 0 } };
+        doc.wires.push({
+          id: uid("wire"),
+          fromNodeId: active.fromNodeId,
+          fromPin: active.fromPin,
+          toNodeId: active.hoverTarget.nodeId,
+          toPin: active.hoverTarget.pin,
+          points: routeWithStubs(a.pt, a.n, b.pt, b.n, s),
+          manual: false
+        });
+        options.notify?.("\u5DF2\u8FDE\u63A5\u65B0\u5BFC\u7EBF", "ok");
+      }
+      render();
+      refreshInspector();
+    }
+  };
+  const onWindowKeyDown = (evt) => {
+    if (!document.body.contains(root)) {
+      cleanup();
+      return;
+    }
+    const target = evt.target;
+    if (target && (target.tagName === "INPUT" || target.tagName === "TEXTAREA" || target.tagName === "SELECT")) return;
+    if (evt.code === "Space") {
+      spaceDown = true;
+      svg.style.cursor = "grab";
+      return;
+    }
+    if ((evt.ctrlKey || evt.metaKey) && evt.key.toLowerCase() === "z") {
+      evt.preventDefault();
+      if (evt.shiftKey) btnRedo.click();
+      else btnUndo.click();
+      return;
+    }
+    if ((evt.ctrlKey || evt.metaKey) && evt.key.toLowerCase() === "y") {
+      evt.preventDefault();
+      btnRedo.click();
+      return;
+    }
+    const k = evt.key.toLowerCase();
+    if (k === "escape") {
+      closeContextMenu();
+      dragState = null;
+      setTool("select");
+      render();
+    } else if (k === "v") setTool("select");
+    else if (k === "w") setTool("wire");
+    else if (k === "j") setTool("junction");
+    else if (k === "t") setTool("text");
+    else if (k === "r") rotateSelected();
+    else if (k === "h") mirrorSelected("x");
+    else if (k === "g") btnSnapToggle.click();
+    else if (k === "delete" || k === "backspace") {
+      evt.preventDefault();
+      deleteSelected();
+    }
+  };
+  const onWindowKeyUp = (evt) => {
+    if (evt.code === "Space") {
+      spaceDown = false;
+      svg.style.cursor = tool === "select" ? "default" : "crosshair";
+    }
+  };
+  const cleanup = () => {
+    window.removeEventListener("pointermove", onWindowPointerMove);
+    window.removeEventListener("pointerup", onWindowPointerUp);
+    window.removeEventListener("keydown", onWindowKeyDown);
+    window.removeEventListener("keyup", onWindowKeyUp);
+    window.removeEventListener("click", closeContextMenu);
+    closeContextMenu();
+  };
+  window.addEventListener("pointermove", onWindowPointerMove);
+  window.addEventListener("pointerup", onWindowPointerUp);
+  window.addEventListener("keydown", onWindowKeyDown);
+  window.addEventListener("keyup", onWindowKeyUp);
+  window.addEventListener("click", closeContextMenu);
+  svg.addEventListener("wheel", (evt) => {
+    evt.preventDefault();
+    const rect = svg.getBoundingClientRect();
+    const mx = evt.clientX - rect.left;
+    const my = evt.clientY - rect.top;
+    const wx = (mx - pan.x) / zoom;
+    const wy = (my - pan.y) / zoom;
+    const factor = evt.deltaY < 0 ? 1.15 : 1 / 1.15;
+    zoom = Math.max(0.25, Math.min(4, zoom * factor));
+    pan = { x: mx - wx * zoom, y: my - wy * zoom };
+    render();
+    updateStatus();
+  }, { passive: false });
+  svg.addEventListener("pointerdown", (evt) => {
+    closeContextMenu();
+    if (evt.button === 1 || evt.button === 0 && spaceDown) {
+      evt.preventDefault();
+      dragState = { kind: "pan", startClientX: evt.clientX, startClientY: evt.clientY, startPanX: pan.x, startPanY: pan.y };
+      return;
+    }
+    if (evt.button !== 0) return;
+    const w = toWorld(evt);
+    if (tool === "junction") {
+      addJunctionAtWorld(w.x, w.y, "junction");
+      return;
+    }
+    if (tool === "text") {
+      const content = window.prompt("\u8BF7\u8F93\u5165\u6807\u6CE8\u6587\u5B57\uFF1A", "");
+      if (content && content.trim()) {
+        pushHistory();
+        const s = step();
+        doc.texts.push({
+          id: uid("txt"),
+          content: content.trim(),
+          x: doc.snapEnabled ? snap(w.x, s) : w.x,
+          y: doc.snapEnabled ? snap(w.y, s) : w.y,
+          fontSize: 14,
+          color: "#a8541f"
+        });
+        render();
+      }
+      return;
+    }
+    clearSelection();
+    refreshInspector();
+    dragState = { kind: "pan", startClientX: evt.clientX, startClientY: evt.clientY, startPanX: pan.x, startPanY: pan.y };
+    render();
   });
-  const renderPrimitives = (dev) => {
-    const spec = gbSymbolSpec(dev.kind);
-    const prims = spec?.variants?.gb?.primitives || [];
-    const fx = dev.mirror.includes("x") ? -1 : 1;
-    const fy = dev.mirror.includes("y") ? -1 : 1;
-    const inner = prims.map((p) => {
-      if (p.type === "line" || p.type === "polyline") {
-        const pts = (p.points || []).map((pt) => `${pt[0]},${pt[1]}`).join(" ");
-        return `<polyline points="${pts}" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"/>`;
-      }
-      if (p.type === "polygon") {
-        const pts = (p.points || []).map((pt) => `${pt[0]},${pt[1]}`).join(" ");
-        return `<polygon points="${pts}" fill="${p.fill ? "currentColor" : "none"}" stroke="currentColor" stroke-width="1.5"/>`;
-      }
-      if (p.type === "circle") {
-        const c = p.center || [0, 0];
-        return `<circle cx="${c[0]}" cy="${c[1]}" r="${p.radius || 0}" fill="none" stroke="currentColor" stroke-width="1.5"/>`;
-      }
-      return "";
-    }).join("");
-    return `<g transform="translate(${dev.x},${dev.y}) rotate(${dev.rotation}) scale(${fx},${-fy})">${inner}</g>`;
-  };
-  const buildContentMarkup = (includeGrid) => {
-    const parts = [];
-    if (includeGrid && isVisible("frame")) {
-      parts.push(`<defs><pattern id="studio-grid" width="${doc.grid}" height="${doc.grid}" patternUnits="userSpaceOnUse"><path d="M ${doc.grid} 0 L 0 0 0 ${doc.grid}" fill="none" stroke="#e5e7eb" stroke-width="0.6"/></pattern></defs>`);
-      parts.push(`<rect x="-2000" y="-2000" width="4000" height="4000" fill="url(#studio-grid)"/>`);
-    }
-    if (isVisible("wires")) {
-      for (const w of doc.wires) {
-        const color = w.id === selectedWireId ? "#2563eb" : "#111827";
-        for (let i = 0; i < w.points.length - 1; i++) {
-          const a = w.points[i];
-          const b = w.points[i + 1];
-          parts.push(`<line data-wire-id="${w.id}" data-seg="${i}" x1="${a.x}" y1="${a.y}" x2="${b.x}" y2="${b.y}" stroke="${color}" stroke-width="${w.id === selectedWireId ? 2.4 : 1.6}" stroke-linecap="round"/>`);
-        }
-      }
-    }
-    if (isVisible("symbols")) {
-      for (const dev of doc.devices) {
-        const color = dev.id === selectedDevId ? "#2563eb" : "#111827";
-        parts.push(`<g data-dev-id="${dev.id}" style="color:${color};cursor:move">${renderPrimitives(dev)}<rect x="${dev.x - 24}" y="${dev.y - 24}" width="48" height="48" fill="transparent"/></g>`);
-      }
-    }
-    if (isVisible("labels")) {
-      for (const dev of doc.devices) {
-        parts.push(`<text x="${dev.x + dev.labelOffset.x}" y="${dev.y + dev.labelOffset.y}" font-size="11" fill="#111827" text-anchor="middle">${escapeXml(dev.name)}</text>`);
-        if (dev.value) {
-          parts.push(`<text x="${dev.x + dev.valueOffset.x}" y="${dev.y + dev.valueOffset.y}" font-size="10" fill="#4b5563" text-anchor="middle">${escapeXml(dev.value)}</text>`);
-        }
-      }
-    }
-    if (isVisible("annotations")) {
-      for (const t of doc.texts) {
-        parts.push(`<text data-text-id="${t.id}" x="${t.x}" y="${t.y}" font-size="${t.fontSize}" fill="${t.color}" style="cursor:move">${escapeXml(t.content)}</text>`);
-      }
-    }
-    return parts.join("");
-  };
-  const buildCleanExportSvg = () => {
-    const xs = doc.devices.flatMap((d) => d.pins.map((p) => p.x)).concat(doc.texts.map((t) => t.x));
-    const ys = doc.devices.flatMap((d) => d.pins.map((p) => p.y)).concat(doc.texts.map((t) => t.y));
-    const minX = (xs.length ? Math.min(...xs) : 0) - 60;
-    const minY = (ys.length ? Math.min(...ys) : 0) - 60;
-    const maxX = (xs.length ? Math.max(...xs) : 400) + 60;
-    const maxY = (ys.length ? Math.max(...ys) : 300) + 60;
-    return `<svg xmlns="${SVG_NS}" viewBox="${minX} ${minY} ${maxX - minX} ${maxY - minY}" width="${maxX - minX}" height="${maxY - minY}">${buildContentMarkup(false)}</svg>`;
-  };
-  const render = () => {
-    svg.innerHTML = `<g transform="translate(${pan.x},${pan.y}) scale(${zoom})">${buildContentMarkup(true)}</g>`;
-    svg.querySelectorAll("[data-dev-id]").forEach((elNode) => {
-      elNode.addEventListener("pointerdown", (evt) => {
-        if (!isEditable("symbols")) return;
-        evt.stopPropagation();
-        const devId = elNode.getAttribute("data-dev-id");
-        const dev = doc.devices.find((d) => d.id === devId);
-        if (!dev) return;
-        selectedDevId = devId;
-        selectedWireId = null;
-        pushHistory();
-        const w = toWorld(evt);
-        dragState = { kind: "device", devId, offsetX: w.x - dev.x, offsetY: w.y - dev.y };
-        render();
-      });
-    });
-    svg.querySelectorAll("[data-text-id]").forEach((elNode) => {
-      elNode.addEventListener("pointerdown", (evt) => {
-        if (!isEditable("annotations")) return;
-        evt.stopPropagation();
-        const textId = elNode.getAttribute("data-text-id");
-        const t = doc.texts.find((item) => item.id === textId);
-        if (!t) return;
-        pushHistory();
-        const w = toWorld(evt);
-        dragState = { kind: "text", textId, offsetX: w.x - t.x, offsetY: w.y - t.y };
-      });
-    });
-    svg.querySelectorAll("[data-wire-id]").forEach((elNode) => {
-      elNode.addEventListener("pointerdown", (evt) => {
-        if (!isEditable("wires")) return;
-        evt.stopPropagation();
-        const wireId = elNode.getAttribute("data-wire-id");
-        const segIndex = Number(elNode.getAttribute("data-seg"));
-        const wire = doc.wires.find((item) => item.id === wireId);
-        if (!wire) return;
-        selectedWireId = wireId;
-        selectedDevId = null;
-        const a = wire.points[segIndex];
-        const b = wire.points[segIndex + 1];
-        if (!a || !b) return;
-        pushHistory();
-        dragState = { kind: "segment", wireId, segIndex, horiz: Math.abs(a.y - b.y) < 1e-6 };
-        render();
-      });
-    });
-  };
-  if (doc.devices.length) {
-    const cx = doc.devices.reduce((s, d) => s + d.x, 0) / doc.devices.length;
-    const cy = doc.devices.reduce((s, d) => s + d.y, 0) / doc.devices.length;
+  const renderKit = createStudioRenderKit({
+    doc,
+    step,
+    isVisible,
+    get selectedWireId() {
+      return selectedWireId;
+    },
+    set selectedWireId(v) {
+      selectedWireId = v;
+    },
+    get selectedDevId() {
+      return selectedDevId;
+    },
+    set selectedDevId(v) {
+      selectedDevId = v;
+    },
+    get selectedJunctionId() {
+      return selectedJunctionId;
+    },
+    set selectedJunctionId(v) {
+      selectedJunctionId = v;
+    },
+    get selectedTextId() {
+      return selectedTextId;
+    },
+    set selectedTextId(v) {
+      selectedTextId = v;
+    },
+    get dragState() {
+      return dragState;
+    },
+    set dragState(v) {
+      dragState = v;
+    },
+    svg,
+    get zoom() {
+      return zoom;
+    },
+    get pan() {
+      return pan;
+    },
+    get spaceDown() {
+      return spaceDown;
+    },
+    get tool() {
+      return tool;
+    },
+    toWorld,
+    clearSelection,
+    closeContextMenu,
+    findEndpoint,
+    isEditable,
+    pushHistory,
+    refreshInspector,
+    updateStatus
+  });
+  const { renderPrimitives, buildGridMarkup, buildContentMarkup, buildCleanExportSvg, render } = renderKit;
+  installStudioContextMenu({
+    svg,
+    doc,
+    toWorld,
+    clearSelection,
+    get selectedDevId() {
+      return selectedDevId;
+    },
+    set selectedDevId(v) {
+      selectedDevId = v;
+    },
+    get selectedWireId() {
+      return selectedWireId;
+    },
+    set selectedWireId(v) {
+      selectedWireId = v;
+    },
+    get selectedJunctionId() {
+      return selectedJunctionId;
+    },
+    set selectedJunctionId(v) {
+      selectedJunctionId = v;
+    },
+    get selectedTextId() {
+      return selectedTextId;
+    },
+    set selectedTextId(v) {
+      selectedTextId = v;
+    },
+    render,
+    refreshInspector,
+    rotateSelected,
+    mirrorSelected,
+    addDeviceAtWorld,
+    deleteSelected,
+    showContextMenu,
+    insertJunctionOnWire,
+    pushHistory,
+    addJunctionAtWorld,
+    fitView,
+    step,
+    snap
+  });
+  if (doc.devices.length || doc.junctions.length) {
+    const allPts = [
+      ...doc.devices.map((d) => ({ x: d.x, y: d.y })),
+      ...doc.junctions.map((j) => ({ x: j.x, y: j.y }))
+    ];
+    const cx = allPts.reduce((s, p) => s + p.x, 0) / allPts.length;
+    const cy = allPts.reduce((s, p) => s + p.y, 0) / allPts.length;
     pan = { x: 360 - cx, y: 240 - cy };
   }
   rebuildLayers();
+  refreshInspector();
   render();
   ui.modalCard.className = "modal-card schematic-studio-modal";
   ui.modalCard.replaceChildren(root);
   ui.modal.classList.remove("hidden");
 }
 export {
-  importDocFromCurrentScene,
-  openStandaloneSchematicStudio,
-  transformPinLocal
+  openStandaloneSchematicStudio
 };

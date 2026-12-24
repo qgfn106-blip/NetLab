@@ -14,7 +14,7 @@ import { drawInstruments } from "./instruments.js";
 import { selectAll, copySelection, pasteClipboard, undo, redo } from "./commands.js";
 import { MODULE_DIR_LABEL, PORT_DIRECTION_CHOICES } from "./editor_consts.js";
 import { switchTab } from "./editor_runtime.js";
-import { addWireWaypoint, alignSelection, autoLayout, batchResizeSelection, clearWireWaypoints, createWireBetween, deleteEdge, deleteNode, deleteSelection, distributeSelection, renderInspector, selectEntity, selectWireNetwork, toggleEdgeDelay, control, refreshState, colorForKey, fitView, hitTest, task, buildAddMenuItems, openGenericMenu } from "./editor_services.js";
+import { addWireWaypoint, alignSelection, autoLayout, batchResizeSelection, clearWireWaypoints, createWireBetween, deleteEdge, deleteNode, deleteSelection, distributeSelection, insertJunctionOnEdge, renderInspector, selectEntity, selectWireNetwork, toggleEdgeDelay, control, refreshState, colorForKey, fitView, hitTest, task, buildAddMenuItems, openGenericMenu } from "./editor_services.js";
 async function deleteDeviceWires(nodeId) {
   const wires = (state.scene?.edges || []).filter(
     (edge) => edge.kind === "wire" && (edge.source === nodeId || edge.target === nodeId)
@@ -229,6 +229,11 @@ function onContextMenu(event) {
     });
     items.push({ label: "\u590D\u5236", hint: "Ctrl+C", action: () => copySelection(false) });
     if (hit.edge.kind === "wire") {
+      items.push({
+        label: "\u5728\u6B64\u5EFA\u7ACB\u4E2D\u5FC3\u8282\u70B9",
+        hint: "\u5728\u5BFC\u7EBF\u4E0A\u63D2\u5165\u5206\u652F\u8282\u70B9",
+        action: () => void insertJunctionOnEdge(hit.id, point.x, point.y)
+      });
       items.push({
         label: "\u6DFB\u52A0\u62D0\u70B9\uFF08\u4E2D\u70B9\uFF09",
         action: () => void addWireWaypoint(hit.edge)

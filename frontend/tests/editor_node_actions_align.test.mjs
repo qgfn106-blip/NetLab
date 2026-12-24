@@ -49,7 +49,7 @@ test('alignSelection 后每个选中 device 至少有一个引脚落在 grid 上
   const geometry = await import('../app/geometry.js');
   const actions = await import('../app/editor_node_actions.js');
   const grid = 20;
-  state.ui = Object.assign({}, state.ui, { symbol: 'gb', snap: true, grid });
+  state.ui = Object.assign({}, state.ui, { symbol: 'gb', snap: true, grid, gridSubdivisions: 1 });
 
   const originalFetch = globalThis.fetch;
   const posts = [];

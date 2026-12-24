@@ -135,3 +135,68 @@ def test_ir_is_json_serializable_and_deterministic() -> None:
     assert first.to_dict() == second.to_dict()
     assert first.to_dict()["style"] == "classic"
     json.dumps(first.to_dict(), ensure_ascii=False)
+
+
+def test_rotate_and_mirror_consistency() -> None:
+    """16 种 rotation×mirror 组合都必须先镜像、再旋转（与前端 gbSymbolPinOffset 同序）。"""
+    import math
+
+    from netlab.core.compute.schematic_symbols import symbol_spec
+
+    base = _device()
+    source = next(node for node in base["nodes"] if node.get("kind") == "device")
+    element = str(source["params"]["element"])
+    pins = {pin["name"]: pin for pin in symbol_spec(element, "gb")["pins"]}
+    center = source["position"]
+
+    for rotation in (0, 90, 180, 270):
+        for mirror in ("", "x", "y", "xy"):
+            scene = copy.deepcopy(base)
+            target = next(node for node in scene["nodes"] if node.get("id") == source["id"])
+            target["data"] = {"rotation": rotation, "mirror": mirror}
+            data = build_schematic_export_ir(scene).to_dict()
+            device = next(item for item in data["devices"] if item["id"] == source["id"])
+
+            rad = math.radians(rotation)
+            cos, sin = math.cos(rad), math.sin(rad)
+            for pin in device["pins"]:
+                local = pins[pin["name"]]
+                lx = -local["x"] if "x" in mirror else local["x"]
+                ly = -local["y"] if "y" in mirror else local["y"]
+                expected_x = center["x"] + lx * cos + ly * sin
+                expected_y = center["y"] + lx * sin - ly * cos
+                assert abs(pin["x"] - expected_x) < 1e-6
+                assert abs(pin["y"] - expected_y) < 1e-6
+
+
+def test_export_from_studio_ir_does_not_mutate_scene() -> None:
+    """POST /api/export/schematic/from-ir 是只读渲染：revision 与场景内容哈希完全不变。"""
+    import hashlib
+
+    from fastapi.testclient import TestClient
+
+    from netlab.server import app
+
+    client = TestClient(app)
+    assert client.post("/api/scene", json=_device()).status_code == 200
+    before = client.get("/api/state").json()
+    before_hash = hashlib.sha256(
+        json.dumps(before["scene"], ensure_ascii=False, sort_keys=True).encode("utf-8")
+    ).hexdigest()
+    revision = before["scene"]["revision"]
+
+    snapshot = client.post("/api/schematic/ir/snapshot")
+    assert snapshot.status_code == 200, snapshot.text
+    ir = snapshot.json()["ir"]
+    rendered = client.post("/api/export/schematic/from-ir", json=ir)
+    assert rendered.status_code == 200, rendered.text
+    assert rendered.json()["ok"] is True
+    assert "<svg" in rendered.json()["svg"]
+
+    after = client.get("/api/state").json()
+    after_hash = hashlib.sha256(
+        json.dumps(after["scene"], ensure_ascii=False, sort_keys=True).encode("utf-8")
+    ).hexdigest()
+    assert after["scene"]["revision"] == revision
+    assert after_hash == before_hash
+    assert after == before

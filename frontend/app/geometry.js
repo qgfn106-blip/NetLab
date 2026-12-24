@@ -133,7 +133,8 @@ function devicePinLocalBase(node, pin) {
     const offset = gbSymbolPinOffset(
       String(node.params?.element || ""),
       pin?.name,
-      deviceRotation(node)
+      deviceRotation(node),
+      deviceMirror(node)
     );
     if (offset) {
       const side = Math.abs(offset.dx) >= Math.abs(offset.dy) ? offset.dx < 0 ? "left" : "right" : offset.dy < 0 ? "top" : "bottom";
@@ -164,6 +165,9 @@ function devicePinLocal(node, pin) {
   const local = devicePinLocalBase(node, pin);
   const mirror = deviceMirror(node);
   if (!mirror) return local;
+  if (node?.kind === "device" && state.scene?.mode === "circuit" && state.ui?.symbol === "gb" && gbSymbolPinOffset(String(node.params?.element || ""), pin?.name, deviceRotation(node), mirror)) {
+    return local;
+  }
   let { x, y } = local;
   let side = local.side;
   if (mirror.includes("x")) {

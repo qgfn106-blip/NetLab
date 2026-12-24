@@ -165,3 +165,43 @@ test('geometry：旋转后的器件尺寸与引脚局部坐标来自 gb.json', a
   const mirroredPin = geometry.devicePinLocal(mirrored, { name: '1' });
   assert.deepEqual({ x: mirroredPin.x, y: mirroredPin.y, side: mirroredPin.side }, { x: 20, y: 0, side: 'right' });
 });
+
+test('gbSymbolPinOffset 与 drawGbSymbol 的 Canvas 矩阵一致（rotation×mirror 16 组合）', () => {
+  const makeCtx = (calls) => ({
+    save: () => calls.push(['save']),
+    restore: () => calls.push(['restore']),
+    translate: (...a) => calls.push(['translate', ...a]),
+    rotate: (...a) => calls.push(['rotate', ...a]),
+    scale: (...a) => calls.push(['scale', ...a]),
+    beginPath: () => calls.push(['beginPath']),
+    moveTo: (...a) => calls.push(['moveTo', ...a]),
+    lineTo: (...a) => calls.push(['lineTo', ...a]),
+    closePath: () => calls.push(['closePath']),
+    arc: (...a) => calls.push(['arc', ...a]),
+    ellipse: (...a) => calls.push(['ellipse', ...a]),
+    rect: (...a) => calls.push(['rect', ...a]),
+    stroke: () => calls.push(['stroke']),
+    fill: () => calls.push(['fill']),
+    fillText: (...a) => calls.push(['fillText', ...a]),
+  });
+
+  for (const kind of ['opamp', 'diode']) {
+    for (const rotation of [0, 90, 180, 270]) {
+      for (const mirror of ['', 'x', 'y', 'xy']) {
+        const calls = [];
+        assert.equal(symbols.drawGbSymbol(makeCtx(calls), kind, 'gb', 0, 0, 1, rotation, { color: '#111', lineWidth: 1, mirror }), true);
+        const angle = calls.find((c) => c[0] === 'rotate')[1];
+        const [, sx, sy] = calls.find((c) => c[0] === 'scale');
+        const cos = Math.cos(angle);
+        const sin = Math.sin(angle);
+        for (const pin of symbols.gbSymbolPins(kind)) {
+          const got = symbols.gbSymbolPinOffset(kind, pin.name, rotation, mirror);
+          const wantX = cos * sx * pin.x - sin * sy * pin.y;
+          const wantY = sin * sx * pin.x + cos * sy * pin.y;
+          assert.ok(Math.abs(got.dx - wantX) < 1e-7, `${kind} ${rotation} ${mirror} ${pin.name} dx ${got.dx} != ${wantX}`);
+          assert.ok(Math.abs(got.dy - wantY) < 1e-7, `${kind} ${rotation} ${mirror} ${pin.name} dy ${got.dy} != ${wantY}`);
+        }
+      }
+    }
+  }
+});

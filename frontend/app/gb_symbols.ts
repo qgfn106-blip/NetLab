@@ -49,11 +49,15 @@ export function gbSymbolPinOffset(
   kind: unknown,
   pinName: unknown,
   rotationDeg: number,
+  mirror = '',
 ): { dx: number; dy: number } | null {
   const name = String(pinName ?? '');
   const pin = gbSymbolPins(kind).find((item) => item.name === name);
   if (!pin) return null;
-  const offset = gbSymbolOffset(pin.x, pin.y, rotationDeg);
+  // 与 drawGbSymbol 的 Canvas 变换同序：先在局部坐标镜像，再旋转到场景坐标。
+  const lx = mirror.includes('x') ? -pin.x : pin.x;
+  const ly = mirror.includes('y') ? -pin.y : pin.y;
+  const offset = gbSymbolOffset(lx, ly, rotationDeg);
   return { dx: offset.x, dy: offset.y };
 }
 

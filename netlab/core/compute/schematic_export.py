@@ -137,11 +137,12 @@ def _structure_layer(ir: SchematicExportIR) -> str:
         bbox = device.bbox or {}
         parts.append(
             '<g class="netlab-symbol" data-owner-id="%s" data-kind="%s" data-name="%s" '
-            'data-center-x="%s" data-center-y="%s" data-rotation="%s" '
+            'data-center-x="%s" data-center-y="%s" data-rotation="%s" data-mirror="%s" '
             'data-bbox-left="%s" data-bbox-top="%s" data-bbox-right="%s" data-bbox-bottom="%s">'
             % (
                 _attr(device.id), _attr(device.kind), _attr(device.name),
                 _attr(device.center["x"]), _attr(device.center["y"]), _attr(device.rotation_deg),
+                _attr(device.mirror),
                 _attr(bbox.get("left", "")), _attr(bbox.get("top", "")),
                 _attr(bbox.get("right", "")), _attr(bbox.get("bottom", "")),
             )
@@ -218,6 +219,11 @@ def render_schematic_svg(ir: SchematicExportIR) -> str:
         except (UnsupportedSymbolError, SymbolSpecError):
             _draw_unknown(drawing, el, device)
             continue
+        # 与前端 drawGbSymbol 同序：先局部镜像，再旋转（SchemDraw 在 theta 前应用 flip/reverse）。
+        if "x" in device.mirror:
+            element.reverse()
+        if "y" in device.mirror:
+            element.flip()
         drawing.add(
             element.at((float(device.center["x"]), -float(device.center["y"]))).theta(
                 -float(device.rotation_deg)
@@ -312,6 +318,203 @@ def export_schematic_document(
         "warnings": [item.to_dict() for item in ir.warnings],
         "unsupported": [item.to_dict() for item in ir.unsupported],
         "stats": ir.stats.to_dict(),
+    }
+
+
+def _studio_layer_visible(layers: Any, layer_id: str) -> bool:
+    """按 StudioDoc.layers 的 visible 标志决定某层是否导出。"""
+    if isinstance(layers, list):
+        for layer in layers:
+            if isinstance(layer, dict) and str(layer.get("id")) == layer_id:
+                return bool(layer.get("visible", True))
+    return True
+
+
+def _studio_num(value: Any) -> float:
+    try:
+        return float(value)
+    except (TypeError, ValueError):
+        return 0.0
+
+
+def _studio_primitive_markup(dev: dict[str, Any]) -> str:
+    """生成一个 StudioDevice 的 gb 符号图元（与前端 renderPrimitives 同形）。"""
+    from .schematic_symbols import SymbolSpecError, UnsupportedSymbolError, symbol_spec
+
+    try:
+        spec = symbol_spec(str(dev.get("kind", "")), "gb")
+    except (UnsupportedSymbolError, SymbolSpecError):
+        return ""
+    prims = (spec.get("variants", {}).get("gb", {}) or {}).get("primitives") or []
+    parts: list[str] = []
+    for primitive in prims:
+        if not isinstance(primitive, dict):
+            continue
+        ptype = primitive.get("type")
+        if ptype in ("line", "polyline"):
+            pts = " ".join(
+                "%g,%g" % (_studio_num(pt[0]), _studio_num(pt[1]))
+                for pt in (primitive.get("points") or [])
+                if isinstance(pt, (list, tuple)) and len(pt) >= 2
+            )
+            parts.append(
+                '<polyline points="%s" fill="none" stroke="currentColor" '
+                'stroke-width="1.6" stroke-linecap="round"/>' % _attr(pts)
+            )
+        elif ptype == "polygon":
+            pts = " ".join(
+                "%g,%g" % (_studio_num(pt[0]), _studio_num(pt[1]))
+                for pt in (primitive.get("points") or [])
+                if isinstance(pt, (list, tuple)) and len(pt) >= 2
+            )
+            fill = "currentColor" if primitive.get("fill") else "none"
+            parts.append(
+                '<polygon points="%s" fill="%s" stroke="currentColor" stroke-width="1.5"/>'
+                % (_attr(pts), fill)
+            )
+        elif ptype == "circle":
+            center = primitive.get("center") or [0, 0]
+            parts.append(
+                '<circle cx="%g" cy="%g" r="%g" fill="none" stroke="currentColor" stroke-width="1.5"/>'
+                % (_studio_num(center[0]), _studio_num(center[1]), _studio_num(primitive.get("radius")))
+            )
+    return "".join(parts)
+
+
+def render_studio_document_svg(payload: dict[str, Any]) -> dict[str, Any]:
+    """把独立原理图编辑器提交的 StudioDoc 确定性渲染为干净分层 SVG（零回写）。
+
+    直接消费前端传来的 devices / wires / texts / layers（顺序与 visible），
+    不读取也不修改 ``service.scene``；同一 payload 始终生成同一份 SVG。
+    """
+    if not isinstance(payload, dict):
+        raise ComputeError("StudioDoc 必须是 JSON 对象")
+    doc: dict[str, Any] = payload
+    if isinstance(payload.get("doc"), dict):
+        doc = payload["doc"]
+
+    devices = doc.get("devices") if isinstance(doc.get("devices"), list) else []
+    wires = doc.get("wires") if isinstance(doc.get("wires"), list) else []
+    texts = doc.get("texts") if isinstance(doc.get("texts"), list) else []
+    layers = doc.get("layers")
+
+    # 按 layers 声明顺序分层输出；未知 id 视作默认可见。frame 在干净导出中无网格内容。
+    order: list[str] = []
+    if isinstance(layers, list):
+        order = [str(item.get("id")) for item in layers if isinstance(item, dict) and item.get("id")]
+    if not order:
+        order = ["wires", "symbols", "labels", "annotations"]
+    for required in ("wires", "symbols", "labels", "annotations"):
+        if required not in order:
+            order.append(required)
+
+    layer_parts: dict[str, list[str]] = {key: [] for key in order}
+
+    if _studio_layer_visible(layers, "wires"):
+        for wire in wires:
+            if not isinstance(wire, dict):
+                continue
+            points = wire.get("points") or []
+            for index in range(0, max(0, len(points) - 1)):
+                a, b = points[index], points[index + 1]
+                layer_parts.setdefault("wires", []).append(
+                    '<line data-wire-id="%s" data-seg="%d" x1="%g" y1="%g" x2="%g" y2="%g" '
+                    'stroke="#111827" stroke-width="1.6" stroke-linecap="round"/>'
+                    % (
+                        _attr(wire.get("id", "")), index,
+                        _studio_num(a.get("x")), _studio_num(a.get("y")),
+                        _studio_num(b.get("x")), _studio_num(b.get("y")),
+                    )
+                )
+
+    if _studio_layer_visible(layers, "symbols"):
+        for dev in devices:
+            if not isinstance(dev, dict):
+                continue
+            fx = -1 if "x" in str(dev.get("mirror") or "") else 1
+            fy = -1 if "y" in str(dev.get("mirror") or "") else 1
+            inner = _studio_primitive_markup(dev)
+            layer_parts.setdefault("symbols", []).append(
+                '<g data-dev-id="%s" data-kind="%s" data-rotation="%g" data-mirror="%s" '
+                'transform="translate(%g,%g) rotate(%g) scale(%d,%d)">%s</g>'
+                % (
+                    _attr(dev.get("id", "")), _attr(dev.get("kind", "")),
+                    _studio_num(dev.get("rotation")),
+                    _attr(dev.get("mirror") or ""),
+                    _studio_num(dev.get("x")), _studio_num(dev.get("y")),
+                    _studio_num(dev.get("rotation")), fx, -fy,
+                    inner,
+                )
+            )
+
+    if _studio_layer_visible(layers, "labels"):
+        for dev in devices:
+            if not isinstance(dev, dict):
+                continue
+            lo = dev.get("labelOffset") or {}
+            vo = dev.get("valueOffset") or {}
+            layer_parts.setdefault("labels", []).append(
+                '<text x="%g" y="%g" font-size="11" fill="#111827" text-anchor="middle">%s</text>'
+                % (
+                    _studio_num(dev.get("x")) + _studio_num(lo.get("x")),
+                    _studio_num(dev.get("y")) + _studio_num(lo.get("y")),
+                    _attr(dev.get("name", "")),
+                )
+            )
+            if dev.get("value"):
+                layer_parts.setdefault("labels", []).append(
+                    '<text x="%g" y="%g" font-size="10" fill="#4b5563" text-anchor="middle">%s</text>'
+                    % (
+                        _studio_num(dev.get("x")) + _studio_num(vo.get("x")),
+                        _studio_num(dev.get("y")) + _studio_num(vo.get("y")),
+                        _attr(dev.get("value", "")),
+                    )
+                )
+
+    if _studio_layer_visible(layers, "annotations"):
+        for text in texts:
+            if not isinstance(text, dict):
+                continue
+            layer_parts.setdefault("annotations", []).append(
+                '<text data-text-id="%s" x="%g" y="%g" font-size="%g" fill="%s">%s</text>'
+                % (
+                    _attr(text.get("id", "")), _studio_num(text.get("x")),
+                    _studio_num(text.get("y")), _studio_num(text.get("fontSize")),
+                    _attr(text.get("color", "#111827")), _attr(text.get("content", "")),
+                )
+            )
+
+    xs = [ _studio_num(p.get("x")) for d in devices if isinstance(d, dict) for p in (d.get("pins") or []) if isinstance(p, dict)]
+    ys = [ _studio_num(p.get("y")) for d in devices if isinstance(d, dict) for p in (d.get("pins") or []) if isinstance(p, dict)]
+    xs += [_studio_num(t.get("x")) for t in texts if isinstance(t, dict)]
+    ys += [_studio_num(t.get("y")) for t in texts if isinstance(t, dict)]
+    min_x = (min(xs) if xs else 0.0) - 60.0
+    min_y = (min(ys) if ys else 0.0) - 60.0
+    max_x = (max(xs) if xs else 400.0) + 60.0
+    max_y = (max(ys) if ys else 300.0) + 60.0
+
+    chunks: list[str] = []
+    for layer_id in order:
+        if layer_id == "frame":
+            continue
+        if not _studio_layer_visible(layers, layer_id):
+            continue
+        chunks.append(
+            '<g class="studio-layer" data-layer="%s" id="studio-layer-%s">%s</g>'
+            % (_attr(layer_id), _attr(layer_id), "".join(layer_parts.get(layer_id, [])))
+        )
+
+    svg = (
+        '<svg xmlns="http://www.w3.org/2000/svg" viewBox="%g %g %g %g" width="%g" height="%g">%s</svg>'
+        % (min_x, min_y, max_x - min_x, max_y - min_y, max_x - min_x, max_y - min_y, "".join(chunks))
+    )
+    title = str(payload.get("title") or doc.get("title") or "netlab-schematic")
+    return {
+        "ok": True,
+        "svg": svg,
+        "filename": svg_filename(title),
+        "warnings": [],
+        "stats": {"devices": len(devices), "wires": len(wires), "texts": len(texts)},
     }
 
 

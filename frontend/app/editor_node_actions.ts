@@ -54,7 +54,7 @@ import { renderSpecPane, scheduleSpecRender, renderExtensionPanel, refreshExtens
 import { applyNumericProjectUi, AUTOSAVE_ENABLED_KEY, setProjectActions, setProjectFileInput, markProjectDirty, projectSaved, rememberRecent, loadRecent, updateProjectPanel, buildProjectPayload, projectDownloadText as downloadText, saveProject, importProjectText, openProject, openProjectPath, newProject, recoverAutosave, autosaveProject, maybeOfferRecovery, initProject } from './project.js';
 import { ACCENT_SWATCHES, PREF_CACHE_KEY, PREF_DEFAULTS, FONT_SCALES, RADIUS_STEPS, LINE_STEPS, CHART_MODES, activeAccent, computeRuntimeOverride, applyAppearance, resolveTheme, readPrefCache, writePrefCache, loadUiPrefs, PREF_SETTING_KEYS, setPref, syncPrefControls, setAppearanceActions } from './appearance.js';
 import { initAppearanceControls, resetAppearance, saveAutosaveSetting, TelemetryQuality, formatQualityNumber, setQualityText, refreshTelemetryQuality, setAppearanceControlActions } from './appearance_controls.js';
-import { setGeometryActions, worldToScreen, screenToWorld, nodeDiameter, nodeRect, isModuleNode, devicePinGroups, deviceWorldSize, deviceRect, devicePinLocal, devicePinWired, deviceSupplyLabel, deviceMissingPins, deviceImplicitGroundPin, deviceInactive, devicePinScreen, snapWorld, portOut, portIn, curveFor, nodeCenterScreen, anchorPoint, edgeEndpointHit, waypointHitAt, anchorSideFor, anchorScreenPoint, edgePathPoints, pathSegments, pathPointAt, pathMidpoint, pathEndAngle, distanceToPath, vectorForNode, bezierPoint } from './geometry.js';
+import { setGeometryActions, worldToScreen, screenToWorld, nodeDiameter, nodeRect, isModuleNode, devicePinGroups, deviceWorldSize, deviceRect, devicePinLocal, devicePinWired, deviceSupplyLabel, deviceMissingPins, deviceImplicitGroundPin, deviceInactive, devicePinScreen, snapWorld, snapNodePosition, portOut, portIn, curveFor, nodeCenterScreen, anchorPoint, edgeEndpointHit, waypointHitAt, anchorSideFor, anchorScreenPoint, edgePathPoints, pathSegments, pathPointAt, pathMidpoint, pathEndAngle, distanceToPath, vectorForNode, bezierPoint } from './geometry.js';
 import { analysisSignalKey, analysisGet, setAnalysisOutput, runAnalysisMetrics, runAnalysisSpectrum, runAnalysisPeriod, runAnalysisMath, runAnalysisTransfer, fmtComplex, analysisTFSummary, runAnalysisTF, drawAnalysisTF, tfRange, drawTFBode, tfBodeCursorFromEvent, attachTfCursor, drawTFStep, drawTFPoles, exportTFStateSpace, sendCurveToPlotKit, sendTFToPlotKit, phaseSeriesForPlotKit, sendPhaseToPlotKit, exportAnalysisCsv, drawAnalysisSpectrum, setAnalysisActions } from './analysis.js';
 import { analEscape, analNum, analToken, analysisWarn, openAnalysis, closeAnalysis, selectAnalTab, runOperatingPoint } from './ac_analysis.js';
 import { pkChannelCache, pkKeyShort, pkCheckedKeys, renderPkChannels, showPkChannelLoadError, refreshPkChannels, retryPlotkit, reloadPlotkitFrame, PrecomputeProgress, mountPrecomputeBar, paintPrecomputeBar, runPrecomputeWithProgress, syncAfterPrecompute, applyPkChannels, pkKeysForSelectedNode, initPlotkitDataBar, setPlotkitDataActions } from './plotkit_data.js';
@@ -141,6 +141,7 @@ export async function alignSelection(mode: string) {
   const maxX = Math.max(...xs);
   const minY = Math.min(...ys);
   const maxY = Math.max(...ys);
+  const movingIds = new Set(targets.map((node) => node!.id));
   const positions = targets.map((node) => {
     let x = node!.position!.x;
     let y = node!.position!.y;
@@ -150,7 +151,8 @@ export async function alignSelection(mode: string) {
     else if (mode === 'top') y = minY;
     else if (mode === 'bottom') y = maxY;
     else if (mode === 'centerY') y = (minY + maxY) / 2;
-    return { id: node!.id, position: { x: Math.round(x * 1000) / 1000, y: Math.round(y * 1000) / 1000 } };
+    const snapped = snapNodePosition(node!, x, y, false, movingIds);
+    return { id: node!.id, position: { x: Math.round(snapped.x * 1000) / 1000, y: Math.round(snapped.y * 1000) / 1000 } };
   });
   try {
     await jsonRequest(ENDPOINTS.positions, 'POST', { positions });
@@ -178,7 +180,8 @@ export async function distributeSelection(axis: string) {
       : first + step * index;
     const x = key === 'x' ? value : node!.position!.x;
     const y = key === 'y' ? value : node!.position!.y;
-    return { id: node!.id, position: { x: Math.round(x * 1000) / 1000, y: Math.round(y * 1000) / 1000 } };
+    const snapped = snapNodePosition(node!, x, y, false, multiSelection().nodes);
+    return { id: node!.id, position: { x: Math.round(snapped.x * 1000) / 1000, y: Math.round(snapped.y * 1000) / 1000 } };
   });
   try {
     await jsonRequest(ENDPOINTS.positions, 'POST', { positions });

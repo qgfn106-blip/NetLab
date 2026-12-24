@@ -15,7 +15,26 @@ const EXPORT_MODAL_CLASS = "export-modal";
 function scenePreviewKey() {
   const scene = state.scene;
   if (!scene) return "";
-  return JSON.stringify({ revision: scene.revision ?? null, nodes: scene.nodes, edges: scene.edges });
+  if (scene.revision !== void 0 && scene.revision !== null) return String(scene.revision);
+  let hash = 2166136261;
+  const mix = (value) => {
+    const text = String(value ?? "");
+    for (let i = 0; i < text.length; i++) {
+      hash ^= text.charCodeAt(i);
+      hash = Math.imul(hash, 16777619);
+    }
+  };
+  for (const node of scene.nodes ?? []) {
+    mix(node.id);
+    mix(node.x);
+    mix(node.y);
+  }
+  for (const edge of scene.edges ?? []) {
+    mix(edge.id);
+    mix(edge.source);
+    mix(edge.target);
+  }
+  return `${scene.nodes?.length ?? 0}:${scene.edges?.length ?? 0}:${(hash >>> 0).toString(36)}`;
 }
 function selectField(label, values, current) {
   const select = el("select", "export-select");

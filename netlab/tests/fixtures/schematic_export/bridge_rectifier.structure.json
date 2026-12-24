@@ -18,6 +18,7 @@
         "y": 80.0
       },
       "rotation_deg": 0.0,
+      "mirror": "",
       "bbox": {
         "left": 68.0,
         "top": 62.0,
@@ -51,6 +52,7 @@
         "y": 80.0
       },
       "rotation_deg": 0.0,
+      "mirror": "",
       "bbox": {
         "left": 248.0,
         "top": 62.0,
@@ -84,6 +86,7 @@
         "y": 200.0
       },
       "rotation_deg": 0.0,
+      "mirror": "",
       "bbox": {
         "left": 68.0,
         "top": 182.0,
@@ -117,6 +120,7 @@
         "y": 200.0
       },
       "rotation_deg": 0.0,
+      "mirror": "",
       "bbox": {
         "left": 248.0,
         "top": 182.0,
@@ -152,6 +156,7 @@
         "y": 140.0
       },
       "rotation_deg": 90.0,
+      "mirror": "",
       "bbox": {
         "left": 170.0,
         "top": 118.0,
@@ -190,6 +195,7 @@
         "y": 200.0
       },
       "rotation_deg": 90.0,
+      "mirror": "",
       "bbox": {
         "left": -12.0,
         "top": 178.0,

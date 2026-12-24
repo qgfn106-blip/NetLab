@@ -15,8 +15,8 @@ import { $$ } from "./dom.js";
 import { jsonRequest, api } from "./net.js";
 import { openConfirmModal as confirmModal } from "./dialogs_build.js";
 import { openExportDialog } from "./export_dialog.js";
-import { EXPORT_PREVIEW_HEADER, defaultExportChoice, schematicExportQuery } from "./export_request.js";
-import { annotateSvg, openSchematicStudio, sceneAnnotations } from "./schematic_studio.js";
+import { EXPORT_PREVIEW_HEADER, schematicExportQuery } from "./export_request.js";
+import { openStandaloneSchematicStudio } from "./schematic_studio.js";
 import { MAX_IMPORT_BYTES } from "./constants.js";
 import { updateScenePanelValues, applySimConfig } from "./scene_panel.js";
 let deps;
@@ -655,7 +655,7 @@ async function previewSchematic(choice, context) {
     timeoutMs: 3e4
   });
   if (!payload?.svg) throw new Error("\u540E\u7AEF\u672A\u8FD4\u56DE\u539F\u7406\u56FE SVG \u9884\u89C8");
-  return annotateSvg(String(payload.svg), sceneAnnotations());
+  return String(payload.svg);
 }
 async function exportSchematic(choice, context) {
   if (state.scene?.mode !== "circuit") {
@@ -666,7 +666,7 @@ async function exportSchematic(choice, context) {
     { dirty: false }
   );
   if (!payload?.svg) throw new Error("\u540E\u7AEF\u672A\u8FD4\u56DE\u539F\u7406\u56FE SVG");
-  const svg = annotateSvg(String(payload.svg), sceneAnnotations());
+  const svg = String(payload.svg);
   const fileName = String(payload.filename || "schematic.svg");
   if (await saveTextViaDesktop(svg, fileName, choice.destination)) return;
   const blob = new Blob([svg], { type: "image/svg+xml" });
@@ -698,9 +698,7 @@ async function openExport(initialMode = "schematic") {
     preview: (choice) => previewSchematic(choice, context),
     run: (choice) => performExport(choice, context),
     openEditor: () => {
-      void openSchematicStudio({
-        preview: () => previewSchematic(defaultExportChoice(context, "schematic", Boolean(desktopBridge())), context)
-      });
+      openStandaloneSchematicStudio({ notify: (message, kind) => toast(message, kind || "info") });
     }
   });
 }

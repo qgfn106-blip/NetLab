@@ -12,7 +12,7 @@ import { renderEmptyInspector } from "./inspector_shell.js";
 import { isPinNode, devicePins } from "./device_pins.js";
 import { renderNodeInspector, renderEdgeInspector, applyInspector } from "./inspector.js";
 import { scheduleSpecRender } from "./spec_panel.js";
-import { screenToWorld, snapWorld } from "./geometry.js";
+import { screenToWorld, snapWorld, snapNodePosition } from "./geometry.js";
 import { closeModal, openConfirmModal as confirmModal } from "./dialogs_build.js";
 import { clearSelection, multiSelection, pushUndoSnapshot } from "./commands.js";
 import { switchTab } from "./editor_runtime.js";
@@ -81,6 +81,7 @@ async function alignSelection(mode) {
   const maxX = Math.max(...xs);
   const minY = Math.min(...ys);
   const maxY = Math.max(...ys);
+  const movingIds = new Set(targets.map((node) => node.id));
   const positions = targets.map((node) => {
     let x = node.position.x;
     let y = node.position.y;
@@ -90,7 +91,8 @@ async function alignSelection(mode) {
     else if (mode === "top") y = minY;
     else if (mode === "bottom") y = maxY;
     else if (mode === "centerY") y = (minY + maxY) / 2;
-    return { id: node.id, position: { x: Math.round(x * 1e3) / 1e3, y: Math.round(y * 1e3) / 1e3 } };
+    const snapped = snapNodePosition(node, x, y, false, movingIds);
+    return { id: node.id, position: { x: Math.round(snapped.x * 1e3) / 1e3, y: Math.round(snapped.y * 1e3) / 1e3 } };
   });
   try {
     await jsonRequest(ENDPOINTS.positions, "POST", { positions });
@@ -116,7 +118,8 @@ async function distributeSelection(axis) {
     const value = index === 0 || index === sorted.length - 1 ? node.position[key] : first + step * index;
     const x = key === "x" ? value : node.position.x;
     const y = key === "y" ? value : node.position.y;
-    return { id: node.id, position: { x: Math.round(x * 1e3) / 1e3, y: Math.round(y * 1e3) / 1e3 } };
+    const snapped = snapNodePosition(node, x, y, false, multiSelection().nodes);
+    return { id: node.id, position: { x: Math.round(snapped.x * 1e3) / 1e3, y: Math.round(snapped.y * 1e3) / 1e3 } };
   });
   try {
     await jsonRequest(ENDPOINTS.positions, "POST", { positions });

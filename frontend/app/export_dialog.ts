@@ -66,7 +66,20 @@ const EXPORT_MODAL_CLASS = 'export-modal';
 function scenePreviewKey(): string {
   const scene = state.scene;
   if (!scene) return '';
-  return JSON.stringify({ revision: scene.revision ?? null, nodes: scene.nodes, edges: scene.edges });
+  // 大多数场景有递增 revision：直接当缓存键，避免每次轮询全量 JSON.stringify。
+  if (scene.revision !== undefined && scene.revision !== null) return String(scene.revision);
+  // 无 revision 的旧快照才回退到轻量指纹（不序列化整棵场景）。
+  let hash = 2166136261;
+  const mix = (value: unknown): void => {
+    const text = String(value ?? '');
+    for (let i = 0; i < text.length; i++) {
+      hash ^= text.charCodeAt(i);
+      hash = Math.imul(hash, 16777619);
+    }
+  };
+  for (const node of scene.nodes ?? []) { mix(node.id); mix(node.x); mix(node.y); }
+  for (const edge of scene.edges ?? []) { mix(edge.id); mix(edge.source); mix(edge.target); }
+  return `${scene.nodes?.length ?? 0}:${scene.edges?.length ?? 0}:${(hash >>> 0).toString(36)}`;
 }
 
 function selectField(label: string, values: Array<[string, string]>, current: string): SelectField {

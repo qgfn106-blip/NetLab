@@ -157,6 +157,7 @@ function devicePinLocalBase(node: NodeItem, pin: PortSpec) {
         String(node.params?.element || ''),
         pin?.name,
         deviceRotation(node),
+        deviceMirror(node),
       );
       if (offset) {
         const side = Math.abs(offset.dx) >= Math.abs(offset.dy)
@@ -190,6 +191,11 @@ export function devicePinLocal(node: NodeItem, pin: PortSpec) {
     const local = devicePinLocalBase(node, pin);
     const mirror = deviceMirror(node);
     if (!mirror) return local;
+    // GB 符号的 devicePinLocalBase 已按「先镜像 → 再旋转」算出最终偏移，不可再翻转一次。
+    if (node?.kind === 'device' && state.scene?.mode === 'circuit' && state.ui?.symbol === 'gb'
+        && gbSymbolPinOffset(String(node.params?.element || ''), pin?.name, deviceRotation(node), mirror)) {
+        return local;
+    }
     let { x, y } = local;
     let side = local.side;
     if (mirror.includes('x')) { x = -x; if (side === 'left') side = 'right'; else if (side === 'right') side = 'left'; }

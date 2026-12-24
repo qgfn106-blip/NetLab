@@ -11,7 +11,7 @@ from typing import Any, Literal
 from fastapi import APIRouter, Body, Query, Response
 from pydantic import BaseModel, ConfigDict, Field
 
-from ..core.common.limits import NotFoundError, ValidationError
+from ..core.common.limits import ComputeError, NotFoundError, ValidationError
 from ..core.model.project import migrate_scene_to_devices
 from ..core.model.templates import TEMPLATES, build_template, template_catalog
 
@@ -273,6 +273,36 @@ def build_router(
                 scale=scale,
             )
         except ValidationError:
+            raise
+        except Exception as exc:
+            raise ValidationError(str(exc)) from exc
+
+    @router.post("/api/schematic/ir/snapshot")
+    def schematic_ir_snapshot(
+        style: str = Query("gb"),
+        route: str = Query("orthogonal"),
+        values: bool = Query(True),
+    ) -> dict[str, Any]:
+        """单向导出当前图网络为可编辑的 SchematicExportIR，供独立前端载入。"""
+        from ..core.compute.schematic_export_ir import ExportOptions, build_schematic_export_ir
+
+        try:
+            ir = build_schematic_export_ir(
+                service.scene,
+                options=ExportOptions(style=style, route_mode=route, include_values=values),
+            )
+            return {"ok": True, "ir": ir.to_dict()}
+        except ValueError as exc:
+            raise ValidationError(str(exc)) from exc
+
+    @router.post("/api/export/schematic/from-ir")
+    def export_schematic_from_ir(payload: dict[str, Any] = Body(...)) -> dict[str, Any]:
+        """接收独立原理图编辑器提交的 IR / 图层 / 文本，确定性渲染 SVG，零回写图网络。"""
+        from ..core.compute.schematic_export import render_studio_document_svg
+
+        try:
+            return render_studio_document_svg(payload)
+        except ComputeError:
             raise
         except Exception as exc:
             raise ValidationError(str(exc)) from exc

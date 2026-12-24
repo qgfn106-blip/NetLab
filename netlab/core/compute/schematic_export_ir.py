@@ -94,6 +94,7 @@ class IRDevice:
     rotation_deg: float
     bbox: dict[str, float] | None
     pins: tuple[IRPin, ...] = field(default_factory=tuple)
+    mirror: str = ""
 
     def to_dict(self) -> dict[str, Any]:
         return {
@@ -103,6 +104,7 @@ class IRDevice:
             "params": copy.deepcopy(self.params),
             "center": {"x": float(self.center["x"]), "y": float(self.center["y"])},
             "rotation_deg": float(self.rotation_deg),
+            "mirror": self.mirror,
             "bbox": None if self.bbox is None else dict(self.bbox),
             "pins": [pin.to_dict() for pin in self.pins],
         }
@@ -296,6 +298,7 @@ class _DeviceInfo:
     supported: bool
     bbox: dict[str, float] | None
     label_slots: tuple[dict[str, Any], ...]
+    mirror: str = ""
 
 
 def _num(value: Any, default: float = 0.0) -> float:
@@ -341,7 +344,7 @@ def _needs_migration(payload: dict[str, Any]) -> bool:
     return True
 
 
-def _rotate(dx: float, dy: float, degrees: float) -> tuple[float, float]:
+def _rotate(dx: float, dy: float, degrees: float, mirror: str = "") -> tuple[float, float]:
     """把符号局部坐标（y 向上）旋到场景坐标（y 向下）。
 
     与渲染路径保持同一变换：SchemDraw 以 ``theta=-degrees`` 绘制符号，
@@ -350,6 +353,10 @@ def _rotate(dx: float, dy: float, degrees: float) -> tuple[float, float]:
     是它关于 x 轴的镜像，会让非对称符号（BJT、运放等）的引脚锚点
     与画出来的符号错位。
     """
+    if "x" in mirror:
+        dx = -dx
+    if "y" in mirror:
+        dy = -dy
     rad = math.radians(degrees)
     cos_a = math.cos(rad)
     sin_a = math.sin(rad)
@@ -392,14 +399,14 @@ def _coord(value: float) -> float:
 
 
 def _rotate_bbox(
-    bbox: Any, center: dict[str, float], degrees: float
+    bbox: Any, center: dict[str, float], degrees: float, mirror: str = ""
 ) -> dict[str, float] | None:
     if not isinstance(bbox, (list, tuple)) or len(bbox) != 4:
         return None
     x1, y1, x2, y2 = (float(value) for value in bbox)
     corners: list[tuple[float, float]] = []
     for x, y in ((x1, y1), (x2, y1), (x2, y2), (x1, y2)):
-        dx, dy = _rotate(x, y, degrees)
+        dx, dy = _rotate(x, y, degrees, mirror)
         corners.append((center["x"] + dx, center["y"] + dy))
     xs = [item[0] for item in corners]
     ys = [item[1] for item in corners]
@@ -488,8 +495,9 @@ def _label_candidates(
     slot_x: float,
     slot_y: float,
     bbox: dict[str, float] | None,
+    mirror: str = "",
 ) -> list[tuple[float, float]]:
-    base_dx, base_dy = _rotate(slot_x, slot_y, rotation)
+    base_dx, base_dy = _rotate(slot_x, slot_y, rotation, mirror)
     if abs(base_dx) < EPSILON and abs(base_dy) < EPSILON:
         base_dx, base_dy = 0.0, _LABEL_OFFSET
     length = math.hypot(base_dx, base_dy) or _LABEL_OFFSET
@@ -535,10 +543,11 @@ def _place_label(
     device_rects: list[tuple[float, float, float, float]],
     wire_segments: list[tuple[float, float, float, float]],
     placed_rects: list[tuple[float, float, float, float]],
+    mirror: str = "",
 ) -> tuple[dict[str, float], str]:
     slot_x = float(slot.get("x", 0.0)) if isinstance(slot, dict) else 0.0
     slot_y = float(slot.get("y", 0.0)) if isinstance(slot, dict) else 0.0
-    candidates = _label_candidates(center, rotation, slot_x, slot_y, bbox)
+    candidates = _label_candidates(center, rotation, slot_x, slot_y, bbox, mirror)
     seen: set[tuple[float, float]] = set()
     best: tuple[float, dict[str, float], str] | None = None
     for x, y in candidates:
@@ -670,11 +679,22 @@ def _detour_points(
     obstacles: list[dict[str, float]] | None,
 ) -> list[dict[str, float]] | None:
     """在器件 bbox 外侧做 Manhattan 最短路；失败时返回 None 交由旧折弯兜底。"""
-    rects = _obstacle_rects(obstacles)
-    if not rects:
-        return None
     start_escape = _escape_point(start, start_bbox)
     end_escape = _escape_point(end, end_bbox)
+    rects = [
+        rect
+        for rect in _obstacle_rects(obstacles)
+        if not (
+            rect[0] - 1e-7 <= start_escape["x"] <= rect[2] + 1e-7
+            and rect[1] - 1e-7 <= start_escape["y"] <= rect[3] + 1e-7
+        )
+        and not (
+            rect[0] - 1e-7 <= end_escape["x"] <= rect[2] + 1e-7
+            and rect[1] - 1e-7 <= end_escape["y"] <= rect[3] + 1e-7
+        )
+    ]
+    if not rects:
+        return None
     xs = {_coord(start_escape["x"]), _coord(end_escape["x"])}
     ys = {_coord(start_escape["y"]), _coord(end_escape["y"])}
     for left, top, right, bottom in rects:
@@ -873,6 +893,8 @@ def build_schematic_export_ir(scene: Any, *, options: ExportOptions | None = Non
         center = _node_position(node)
         data = node.get("data") if isinstance(node.get("data"), dict) else {}
         rotation = _num(data.get("rotation"))
+        raw_mirror = str(data.get("mirror") or "")
+        mirror = raw_mirror if raw_mirror in ("x", "y", "xy") else ""
         pin_map: dict[str, IRPin] = {}
         bbox: dict[str, float] | None = None
         label_slots: tuple[dict[str, Any], ...] = ()
@@ -893,6 +915,7 @@ def build_schematic_export_ir(scene: Any, *, options: ExportOptions | None = Non
                         float(symbol_pin.get("x", 0.0)),
                         float(symbol_pin.get("y", 0.0)),
                         rotation,
+                        mirror,
                     )
                     pin_map[spec.name] = IRPin(
                         name=spec.name,
@@ -901,7 +924,7 @@ def build_schematic_export_ir(scene: Any, *, options: ExportOptions | None = Non
                         x=_coord(center["x"] + dx),
                         y=_coord(center["y"] + dy),
                     )
-                bbox = _rotate_bbox(symbol.get("bbox"), center, rotation)
+                bbox = _rotate_bbox(symbol.get("bbox"), center, rotation, mirror)
                 label_slots = tuple(copy.deepcopy(symbol.get("label_slots") or ()))
         else:
             unsupported.append(
@@ -923,6 +946,7 @@ def build_schematic_export_ir(scene: Any, *, options: ExportOptions | None = Non
             supported=element in PINS,
             bbox=bbox,
             label_slots=label_slots,
+            mirror=mirror,
         )
 
     # 兼容垫片：迁移后仍未转换的旧元件边，显式记为不支持，不静默丢弃。
@@ -1130,6 +1154,7 @@ def build_schematic_export_ir(scene: Any, *, options: ExportOptions | None = Non
                 params={key: copy.deepcopy(value) for key, value in params.items() if key != "element"},
                 center=dict(info.center),
                 rotation_deg=info.rotation,
+                mirror=info.mirror,
                 bbox=dict(info.bbox) if info.bbox is not None else None,
                 pins=tuple(info.pins.values()),
             )
@@ -1227,6 +1252,7 @@ def build_schematic_export_ir(scene: Any, *, options: ExportOptions | None = Non
                 device_rects,
                 wire_segments,
                 placed_rects,
+                info.mirror,
             )
             labels.append(
                 IRLabel(

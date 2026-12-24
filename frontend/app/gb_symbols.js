@@ -21,11 +21,13 @@ function gbSymbolOffset(dx, dy, rotationDeg) {
   };
   return { x: clean(x), y: clean(y) };
 }
-function gbSymbolPinOffset(kind, pinName, rotationDeg) {
+function gbSymbolPinOffset(kind, pinName, rotationDeg, mirror = "") {
   const name = String(pinName ?? "");
   const pin = gbSymbolPins(kind).find((item) => item.name === name);
   if (!pin) return null;
-  const offset = gbSymbolOffset(pin.x, pin.y, rotationDeg);
+  const lx = mirror.includes("x") ? -pin.x : pin.x;
+  const ly = mirror.includes("y") ? -pin.y : pin.y;
+  const offset = gbSymbolOffset(lx, ly, rotationDeg);
   return { dx: offset.x, dy: offset.y };
 }
 function gbSymbolWorldBBox(kind, rotationDeg) {

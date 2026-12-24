@@ -15,6 +15,7 @@ from ..core.common.limits import ConflictError, ValidationError
 from ..core.model.project import project_current_network
 from ..core.model.workspace import (
     create_project,
+    delete_snapshot,
     list_snapshots,
     load_settings,
     load_snapshot,
@@ -69,6 +70,14 @@ class WorkspaceRestoreRequest(BaseModel):
     path: str
     snapshot: str
     trust_extensions: bool = False
+    library_root: str | None = None
+
+
+class WorkspaceDeleteSnapshotRequest(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    path: str
+    snapshot: str
     library_root: str | None = None
 
 
@@ -201,5 +210,18 @@ def build_router(
         result["workspace"] = workspace.as_dict()
         result["restored_from"] = request.snapshot
         return result
+
+    @router.post("/api/workspace/snapshot/delete")
+    def workspace_snapshot_delete(
+        request: WorkspaceDeleteSnapshotRequest,
+    ) -> dict[str, Any]:
+        workspace = workspace_for(request.path, library_root=request.library_root)
+        deleted = delete_snapshot(workspace, request.snapshot)
+        return {
+            "workspace": workspace.as_dict(),
+            "deleted": deleted,
+            "snapshot": request.snapshot,
+            "snapshots": list_snapshots(workspace),
+        }
 
     return router

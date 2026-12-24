@@ -10,6 +10,7 @@ import pytest
 from netlab.core.compute.assembly import create_equation_compute_backend
 from netlab.core.equation import EquationCompiler, EquationSolveError
 from netlab.core.model import Model
+from netlab.core.model.scene import Scene
 from netlab.core.model.templates import build_template
 
 
@@ -127,6 +128,41 @@ def test_equation_gear2_resets_history_on_dt_change() -> None:
     assert backend._history_dt == pytest.approx(2.0e-4)
     assert not any(key.startswith("v1:") for key in backend._state_values)
     assert not any(key.startswith("v2:") for key in backend._state_values)
+
+
+@pytest.mark.parametrize("template", ["rc_step", "rlc_series"])
+@pytest.mark.parametrize("method", ["backward_euler", "trapezoidal", "gear2"])
+def test_equation_backend_matches_legacy_engine_for_all_integrations(
+    template: str, method: str
+) -> None:
+    """双积分实现交叉对拍：Equation 后端与 legacy Engine 逐节点一致。"""
+    payload = build_template(template)
+    payload["integration"] = method
+    compiled = Model.from_payload(payload).compile()
+    backend = create_equation_compute_backend(compiled)
+    backend.initialize(compiled)
+
+    scene = Scene("circuit")
+    scene.load_payload(build_template(template))
+    scene.set_integration(method)
+    engine = scene.ensure_engine()
+
+    if template == "rc_step":
+        dt, steps = 1.0e-4, 10
+    else:
+        dt, steps = 1.0e-5, 200
+    stats = None
+    for _ in range(steps):
+        stats = backend.step(dt)
+        engine.step(dt)
+    assert stats is not None
+    for node in scene.nodes.values():
+        if node.name == "gnd":
+            continue
+        key = f"V({node.id})"
+        assert float(stats["values"][key]) == pytest.approx(
+            float(node.data.get("voltage", 0.0)), abs=1.0e-9
+        )
 
 
 def test_unsupported_circuit_element_is_diagnosed() -> None:

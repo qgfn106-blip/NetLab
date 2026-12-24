@@ -62,6 +62,134 @@ function initAppearanceControls() {
     const seconds = Number($("#selAutosaveInterval").value);
     if (Number.isFinite(seconds)) void saveAutosaveSetting({ autosave_interval_seconds: seconds });
   });
+  $("#segMapScale")?.addEventListener("click", (event) => {
+    const btn = event.target?.closest("button[data-value]");
+    if (!btn) return;
+    const val = Number(btn.dataset.value);
+    if (!Number.isFinite(val) || val <= 0) return;
+    void setPref("mapScale", val);
+    toast(`\u56FE\u7F51\u7EDC\u6620\u5C04\u6BD4\u4F8B\u5DF2\u8BBE\u4E3A ${val}\xD7`, "ok", 1800);
+  });
+  $("#segNodeShape")?.addEventListener("click", (event) => {
+    const btn = event.target?.closest("button[data-value]");
+    if (!btn || !state.ui) return;
+    state.ui.nodeStyle = btn.dataset.value;
+    const stBtn = $("#stNodeStyle");
+    if (stBtn) stBtn.textContent = btn.dataset.value === "dot" ? "\u8282\u70B9\xB7\u70B9" : btn.dataset.value === "box" ? "\u8282\u70B9\xB7\u6846" : "\u8282\u70B9\xB7\u5706";
+    syncPrefControls();
+    requestDraw();
+  });
+  $("#segSymbolStyle")?.addEventListener("click", (event) => {
+    const btn = event.target?.closest("button[data-value]");
+    if (!btn) return;
+    void setPref("symbolStyle", btn.dataset.value || "gb");
+  });
+  const pinRange = $("#rngPinSize");
+  if (pinRange) {
+    pinRange.addEventListener("input", () => {
+      const val = Number(pinRange.value);
+      const lbl = $("#rngPinSizeVal");
+      if (lbl) lbl.textContent = String(val);
+      state.prefs.pinSize = val;
+      requestDraw();
+    });
+    pinRange.addEventListener("change", () => {
+      void setPref("pinSize", Number(pinRange.value));
+    });
+  }
+  $("#selGridSpacing")?.addEventListener("change", () => {
+    const sel = $("#selGridSpacing");
+    if (!sel || !state.ui) return;
+    state.ui.grid = Math.max(5, Math.min(80, Number(sel.value) || 20));
+    requestDraw();
+    toast(`\u7F51\u683C\u95F4\u8DDD\u5DF2\u8C03\u6574\u4E3A ${state.ui.grid} px`, "ok", 1600);
+  });
+  $("#selGridSubdiv")?.addEventListener("change", () => {
+    const sel = $("#selGridSubdiv");
+    if (!sel || !state.ui) return;
+    state.ui.gridSubdivisions = Math.max(1, Math.min(20, Number(sel.value) || 2));
+    requestDraw();
+  });
+  $("#btnSetGridToggle")?.addEventListener("click", () => {
+    $("#stGrid")?.click();
+  });
+  $("#btnSetSnapToggle")?.addEventListener("click", () => {
+    $("#stSnap")?.click();
+  });
+  $("#btnSetSnapMarkToggle")?.addEventListener("click", () => {
+    $("#stSnapMark")?.click();
+  });
+  $("#btnSetOrthoToggle")?.addEventListener("click", () => {
+    $("#stOrtho")?.click();
+  });
+  $("#inpAutosaveKeepRecent")?.addEventListener("change", () => {
+    const inp = $("#inpAutosaveKeepRecent");
+    const keep = Math.max(1, Math.min(200, Math.round(Number(inp?.value) || 10)));
+    if (inp) inp.value = String(keep);
+    state.project.autosaveKeepRecent = keep;
+    void saveAutosaveSetting({ autosave_keep_recent: keep });
+  });
+  $("#inpAutosaveKeepDaily")?.addEventListener("change", () => {
+    const inp = $("#inpAutosaveKeepDaily");
+    const daily = Math.max(0, Math.min(30, Math.round(Number(inp?.value) || 0)));
+    if (inp) inp.value = String(daily);
+    state.project.autosaveKeepDaily = daily;
+    void saveAutosaveSetting({ autosave_keep_daily: daily });
+  });
+  const renderBackupHistory = async () => {
+    const host = $("#backupHistoryList");
+    if (!host) return;
+    host.innerHTML = '<div class="backup-empty">\u6B63\u5728\u52A0\u8F7D\u5386\u53F2\u5907\u4EFD\u2026</div>';
+    const mod = await import("./project.js");
+    const items = await mod.listAutosaveBackups();
+    host.innerHTML = "";
+    if (!items.length) {
+      host.innerHTML = '<div class="backup-empty">\u6682\u65E0\u5386\u53F2\u81EA\u52A8\u5907\u4EFD</div>';
+      return;
+    }
+    for (const item of items) {
+      const row = document.createElement("div");
+      row.className = "backup-history-row";
+      const meta = document.createElement("div");
+      meta.className = "backup-history-meta";
+      const nm = document.createElement("span");
+      nm.className = "backup-history-name";
+      nm.textContent = item.name;
+      const tm = document.createElement("span");
+      tm.className = "backup-history-time";
+      const kb = item.size > 0 ? ` \xB7 ${(item.size / 1024).toFixed(1)} KB` : "";
+      const src = item.source === "workspace" ? "\u5DE5\u7A0B\u5FEB\u7167" : "\u672C\u5730\u5907\u4EFD";
+      tm.textContent = `${item.created.replace("T", " ").slice(0, 19)} \xB7 ${src}${kb}`;
+      meta.append(nm, tm);
+      const actions = document.createElement("div");
+      actions.className = "backup-history-actions";
+      const btnRestore = document.createElement("button");
+      btnRestore.type = "button";
+      btnRestore.className = "btn tiny primary";
+      btnRestore.textContent = "\u6062\u590D";
+      btnRestore.addEventListener("click", async () => {
+        await mod.restoreAutosaveBackup(item);
+      });
+      const btnDel = document.createElement("button");
+      btnDel.type = "button";
+      btnDel.className = "btn tiny";
+      btnDel.textContent = "\u5220\u9664";
+      btnDel.addEventListener("click", async () => {
+        const ok = await mod.deleteAutosaveBackup(item);
+        if (ok) void renderBackupHistory();
+      });
+      actions.append(btnRestore, btnDel);
+      row.append(meta, actions);
+      host.appendChild(row);
+    }
+  };
+  $("#btnRefreshBackups")?.addEventListener("click", () => {
+    void renderBackupHistory();
+  });
+  $("#btnCreateBackupNow")?.addEventListener("click", async () => {
+    const mod = await import("./project.js");
+    if (await mod.createManualBackup("\u624B\u52A8\u5907\u4EFD")) void renderBackupHistory();
+  });
   const bindAppearSeg = (id, key, numeric) => {
     $(id)?.addEventListener("click", (event) => {
       const target = event.target.closest("button[data-value]");

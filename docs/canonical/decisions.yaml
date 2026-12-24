@@ -670,7 +670,7 @@ decisions:
   legacy_id: D101
 - id: D102
   title: 范围
-  decision: 纳入 netlab `app.js`+`desktop-shim.js`、PlotKit 四静态文件、vscode 扩展 `extension.js`；排除 `netlab/tools/*.mjs`、`vendor/iro.min.js`。
+  decision: 纳入 netlab `app.js`+`desktop-shim.js`、PlotKit 四静态文件；排除 `netlab/tools/*.mjs`、`vendor/iro.min.js`。
   namespace: D-NL
   canonical_id: D-NL-098
   legacy_id: D102
@@ -688,7 +688,7 @@ decisions:
   legacy_id: D104
 - id: D105
   title: 打样顺序
-  decision: 由小到大：vscode 扩展 → PlotKit `render2d`→`view3d`→`app`→`nsview` → netlab `desktop-shim` → netlab `app.js`（最后、按功能区分块）。
+  decision: 由小到大：PlotKit `render2d`→`view3d`→`app`→`nsview` → netlab `desktop-shim` → netlab `app.js`（最后、按功能区分块）。
   namespace: D-NL
   canonical_id: D-NL-101
   legacy_id: D105

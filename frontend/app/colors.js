@@ -1,7 +1,7 @@
-import { CANVAS_LIGHT, CANVAS_DARK } from "../theme.tokens.js";
+import { CANVAS_LIGHT, CANVAS_DARK, CANVAS_GLASS } from "../theme.tokens.js";
 import { themeKey } from "./theme.js";
 import { hexToRgb, mixHex } from "./color.js";
-const THEME_TOKENS = { light: CANVAS_LIGHT, dark: CANVAS_DARK };
+const THEME_TOKENS = { light: CANVAS_LIGHT, dark: CANVAS_DARK, glass: CANVAS_GLASS };
 const COLOR_ALIAS = {
   "#a8541f": "accent",
   "#1f5f5b": "accent2",

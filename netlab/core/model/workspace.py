@@ -85,7 +85,7 @@ _SETTINGS_RULES: dict[str, tuple[type, Any]] = {
     "numeric_precision": (str, None),
     "numeric_display_digits": (int, (3, 17)),
 }
-_THEMES = ("system", "light", "dark")
+_THEMES = ("system", "light", "dark", "glass")
 _UI_MOTION = ("off", "low", "med", "high")
 _UI_PERF = ("perf", "balanced", "quality")
 _UI_GUIDE = ("always", "never")
@@ -494,6 +494,17 @@ def load_snapshot(
     if not path.is_file():
         raise ValidationError(f"快照不存在：{name}")
     return load_project(path, engine_registry=engine_registry)
+
+
+def delete_snapshot(workspace: Workspace, name: str) -> bool:
+    """按快照文件名删除指定历史备份；杜绝路径穿越。"""
+    if not isinstance(name, str) or SNAPSHOT_RE.match(name) is None:
+        raise ValidationError(f"不是合法的快照文件名：{name!r}")
+    path = _snapshot_dir(workspace) / name
+    if not path.is_file():
+        return False
+    path.unlink()
+    return True
 
 
 def save_workspace(

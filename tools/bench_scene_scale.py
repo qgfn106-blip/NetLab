@@ -302,7 +302,7 @@ def bench_http(steps: int, warmup: int) -> dict:
     client = TestClient(app)
     try:
         def request_status():
-            response = client.get("/api/vscode/status")
+            response = client.get("/api/health")
             if response.status_code != 200:
                 raise RuntimeError(f"status={response.status_code}")
 

@@ -1,4 +1,10 @@
-import { CHART_PALETTE_CB_DARK, CHART_PALETTE_CB_LIGHT, CHART_PALETTE_HC_DARK, CHART_PALETTE_HC_LIGHT } from "../theme.tokens.js";
+import {
+  CHART_PALETTE_CB_DARK,
+  CHART_PALETTE_CB_LIGHT,
+  CHART_PALETTE_GLASS,
+  CHART_PALETTE_HC_DARK,
+  CHART_PALETTE_HC_LIGHT
+} from "../theme.tokens.js";
 import { state } from "./state.js";
 const CHART_PALETTE = [
   "#a8541f",
@@ -14,13 +20,18 @@ const CHART_PALETTE = [
 ];
 function chartPalette() {
   const mode = String(state.prefs && state.prefs.chartPalette || "theme");
-  const dark = themeKey() === "dark";
+  const key = themeKey();
+  const dark = key === "dark";
   if (mode === "high-contrast") return dark ? CHART_PALETTE_HC_DARK : CHART_PALETTE_HC_LIGHT;
   if (mode === "colorblind") return dark ? CHART_PALETTE_CB_DARK : CHART_PALETTE_CB_LIGHT;
+  if (key === "glass") return CHART_PALETTE_GLASS;
   return CHART_PALETTE;
 }
 function themeKey() {
-  return document.documentElement.dataset.theme === "dark" ? "dark" : "light";
+  const val = document.documentElement.dataset.theme;
+  if (val === "dark") return "dark";
+  if (val === "glass") return "glass";
+  return "light";
 }
 export {
   CHART_PALETTE,

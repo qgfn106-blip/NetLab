@@ -1,16 +1,33 @@
 import { state, ui } from "./state.js";
+import { createStudioWindowHandlers, createStudioRefreshInspector } from "./schematic_studio_helpers.js";
 import { createStudioRenderKit } from "./schematic_studio_render.js";
 import { installStudioContextMenu } from "./schematic_studio_context_menu.js";
 import { closeModal } from "./dialogs_build.js";
 import { el, div, button } from "./ui.js";
 import { normalisePoints } from "./wire_route.js";
-import { DEFAULT_GRID, DEFAULT_SUBDIVISIONS, SVG_NS, FALLBACK_SYMBOLS, effectiveGridStep, snap, uid, computeDevicePins, snapDeviceByBestPin, routeWithStubs, importDocFromCurrentScene, ensureStudioStyles } from "./schematic_studio_core.js";
+import { DEFAULT_GRID, DEFAULT_SUBDIVISIONS, SVG_NS, FALLBACK_SYMBOLS, UNIVERSAL_SYMBOLS, UNIVERSAL_CATEGORY_LABELS, projectPointToSegment, saveStudioWorkspace, loadStudioWorkspace, runStudioEdaLayout, effectiveGridStep, snap, uid, computeDevicePins, snapDeviceByBestPin, routeWithStubs, importDocFromCurrentScene, ensureStudioStyles } from "./schematic_studio_core.js";
 function openStandaloneSchematicStudio(options = {}) {
   closeModal();
   ensureStudioStyles();
   const initialGrid = Number(state.ui?.grid) || DEFAULT_GRID;
   const initialSub = Number(state.ui?.gridSubdivisions) || DEFAULT_SUBDIVISIONS;
-  const doc = importDocFromCurrentScene(initialGrid, initialSub);
+  const savedWs = loadStudioWorkspace();
+  const wsStore = savedWs || {
+    schema: "netlab-studio-workspace/2",
+    activeTabId: "tab-1",
+    tabs: [{ id: "tab-1", name: options.title || "\u4E3B\u753B\u5E03 1", doc: importDocFromCurrentScene(initialGrid, initialSub), updatedAt: Date.now() }]
+  };
+  let activeTab = wsStore.tabs.find((tb) => tb.id === wsStore.activeTabId) || wsStore.tabs[0];
+  wsStore.activeTabId = activeTab.id;
+  const doc = activeTab.doc;
+  let persistTimer = null;
+  const persistWorkspace = () => {
+    activeTab.updatedAt = Date.now();
+    if (persistTimer) clearTimeout(persistTimer);
+    persistTimer = setTimeout(() => saveStudioWorkspace(wsStore), 180);
+  };
+  const studioClipboard = { devices: [], junctions: [], wires: [], texts: [] };
+  const multiSel = { devices: /* @__PURE__ */ new Set(), junctions: /* @__PURE__ */ new Set(), texts: /* @__PURE__ */ new Set() };
   const undoStack = [];
   const redoStack = [];
   let tool = "select";
@@ -29,6 +46,7 @@ function openStandaloneSchematicStudio(options = {}) {
     undoStack.push(JSON.stringify(doc));
     if (undoStack.length > 60) undoStack.shift();
     redoStack.length = 0;
+    persistWorkspace();
   };
   const restore = (raw) => {
     const parsed = JSON.parse(raw);
@@ -107,7 +125,18 @@ function openStandaloneSchematicStudio(options = {}) {
         best = { d, nodeId: jn.id, pin: "", pt: { x: jn.x, y: jn.y } };
       }
     }
-    return best ? { nodeId: best.nodeId, pin: best.pin, pt: best.pt } : null;
+    if (best) return { nodeId: best.nodeId, pin: best.pin, pt: best.pt };
+    let bestSeg = null;
+    const segThreshold = Math.max(7, step() * 0.65);
+    for (const w of doc.wires) {
+      for (let i = 0; i < w.points.length - 1; i += 1) {
+        const proj = projectPointToSegment(worldPt, w.points[i], w.points[i + 1]);
+        if (proj.dist <= segThreshold && (!bestSeg || proj.dist < bestSeg.d)) {
+          bestSeg = { d: proj.dist, wireId: w.id, pt: { x: snap(proj.pt.x, step()), y: snap(proj.pt.y, step()) } };
+        }
+      }
+    }
+    return bestSeg ? { nodeId: "", pin: "", pt: bestSeg.pt, wireId: bestSeg.wireId } : null;
   };
   const addDeviceAtWorld = (kind, wx, wy) => {
     if (!isEditable("symbols")) return;
@@ -117,7 +146,7 @@ function openStandaloneSchematicStudio(options = {}) {
     const prefix = fb?.prefix || kind.slice(0, 1).toUpperCase() || "U";
     const existing = doc.devices.filter((d) => d.kind === kind).length + 1;
     const temp = { kind, rotation: 0, mirror: "" };
-    const pos = snapDeviceByBestPin(temp, wx, wy, s, doc.snapEnabled);
+    const pos = snapDeviceByBestPin(temp, wx, wy, s, doc.snapEnabled, doc.grid);
     const dev = {
       id: uid("dev"),
       kind,
@@ -131,7 +160,7 @@ function openStandaloneSchematicStudio(options = {}) {
       labelOffset: { x: 0, y: -26 },
       valueOffset: { x: 0, y: 28 }
     };
-    dev.pins = computeDevicePins(dev);
+    dev.pins = computeDevicePins(dev, doc.grid);
     doc.devices.push(dev);
     clearSelection();
     selectedDevId = dev.id;
@@ -235,10 +264,10 @@ function openStandaloneSchematicStudio(options = {}) {
     if (!dev || !isEditable("symbols")) return;
     pushHistory();
     dev.rotation = (dev.rotation + 90) % 360;
-    const snapped = snapDeviceByBestPin(dev, dev.x, dev.y, step(), doc.snapEnabled);
+    const snapped = snapDeviceByBestPin(dev, dev.x, dev.y, step(), doc.snapEnabled, doc.grid);
     dev.x = snapped.x;
     dev.y = snapped.y;
-    dev.pins = computeDevicePins(dev);
+    dev.pins = computeDevicePins(dev, doc.grid);
     updateWiresForNode(dev.id);
     render();
     refreshInspector();
@@ -252,10 +281,10 @@ function openStandaloneSchematicStudio(options = {}) {
     } else {
       dev.mirror = dev.mirror === "y" ? "" : dev.mirror === "x" ? "xy" : dev.mirror === "xy" ? "x" : "y";
     }
-    const snapped = snapDeviceByBestPin(dev, dev.x, dev.y, step(), doc.snapEnabled);
+    const snapped = snapDeviceByBestPin(dev, dev.x, dev.y, step(), doc.snapEnabled, doc.grid);
     dev.x = snapped.x;
     dev.y = snapped.y;
-    dev.pins = computeDevicePins(dev);
+    dev.pins = computeDevicePins(dev, doc.grid);
     updateWiresForNode(dev.id);
     render();
     refreshInspector();
@@ -393,7 +422,63 @@ function openStandaloneSchematicStudio(options = {}) {
     URL.revokeObjectURL(url);
     options.notify?.("\u5DF2\u5BFC\u51FA\u539F\u7406\u56FE JSON \u5FEB\u7167", "ok");
   });
-  toolbar.append(gTools, gHist, gTransform, gGrid, gView, btnExportSvg, btnExportJson);
+  const gridSizeSelect = document.createElement("select");
+  gridSizeSelect.className = "studio-select";
+  gridSizeSelect.title = "\u7F51\u683C\u5927\u5C0F\uFF08\u5143\u4EF6\u5F15\u811A\u540C\u6B65\u7F29\u653E\uFF09";
+  [10, 16, 20, 24, 32, 40].forEach((gs) => {
+    const opt = document.createElement("option");
+    opt.value = String(gs);
+    opt.textContent = `\u7F51\u683C ${gs}px`;
+    if (gs === doc.grid) opt.selected = true;
+    gridSizeSelect.appendChild(opt);
+  });
+  gridSizeSelect.addEventListener("change", () => {
+    pushHistory();
+    const oldGrid = doc.grid || DEFAULT_GRID;
+    const newGrid = Math.max(5, Number(gridSizeSelect.value) || DEFAULT_GRID);
+    const ratio = newGrid / oldGrid;
+    doc.grid = newGrid;
+    const ns = step();
+    for (const d of doc.devices) {
+      d.x = snap(d.x * ratio, ns);
+      d.y = snap(d.y * ratio, ns);
+      d.pins = computeDevicePins(d, doc.grid);
+    }
+    for (const j of doc.junctions) {
+      j.x = snap(j.x * ratio, ns);
+      j.y = snap(j.y * ratio, ns);
+    }
+    for (const w of doc.wires) {
+      const a = findEndpoint(w.fromNodeId, w.fromPin) || { pt: { x: w.points[0].x * ratio, y: w.points[0].y * ratio }, n: { x: 0, y: 0 } };
+      const b = findEndpoint(w.toNodeId, w.toPin) || { pt: { x: w.points[w.points.length - 1].x * ratio, y: w.points[w.points.length - 1].y * ratio }, n: { x: 0, y: 0 } };
+      w.points = routeWithStubs(a.pt, a.n, b.pt, b.n, ns);
+    }
+    render();
+    refreshInspector();
+    updateStatus();
+    persistWorkspace();
+    options.notify?.(`\u7F51\u683C\u5DF2\u8C03\u81F3 ${newGrid}px\uFF0C\u5F15\u811A\u4E0E\u5BFC\u7EBF\u5DF2\u540C\u6B65\u5BF9\u9F50`, "ok");
+  });
+  gGrid.prepend(gridSizeSelect);
+  const gEda = div("studio-tool-group");
+  const btnEdaSugiyama = button("EDA\u5206\u5C42\u5E03\u5C40", "btn", () => {
+    pushHistory();
+    runStudioEdaLayout(doc, "sugiyama");
+    render();
+    fitView();
+    persistWorkspace();
+    options.notify?.("\u5DF2\u5B8C\u6210 EDA \u5206\u5C42\u81EA\u52A8\u5E03\u5C40\uFF08\u53EF Ctrl+Z \u64A4\u56DE\uFF09", "ok");
+  });
+  const btnEdaForce = button("EDA\u529B\u5BFC\u5411", "btn", () => {
+    pushHistory();
+    runStudioEdaLayout(doc, "force");
+    render();
+    fitView();
+    persistWorkspace();
+    options.notify?.("\u5DF2\u5B8C\u6210 EDA \u529B\u5BFC\u5411\u81EA\u52A8\u5E03\u5C40\uFF08\u53EF Ctrl+Z \u64A4\u56DE\uFF09", "ok");
+  });
+  gEda.append(btnEdaSugiyama, btnEdaForce);
+  toolbar.append(gTools, gHist, gTransform, gGrid, gEda, gView, btnExportSvg, btnExportJson);
   const layerBox = div("studio-layers");
   const rebuildLayers = () => {
     layerBox.replaceChildren(el("h4", null, "\u56FE\u5C42\u63A7\u5236"));
@@ -419,7 +504,34 @@ function openStandaloneSchematicStudio(options = {}) {
     }
   };
   const paletteBox = div("studio-palette");
-  paletteBox.appendChild(el("h4", null, "\u6DFB\u52A0\u5143\u4EF6\uFF08\u6216\u53F3\u952E\u753B\u5E03\uFF09"));
+  paletteBox.appendChild(el("h4", null, "\u56FE\u5143\u5E93\uFF08\u7535\u8DEF/\u6D41\u7A0B/\u63A7\u5236/\u65B9\u6846/\u795E\u7ECF\u7F51\u7EDC\uFF09"));
+  const catRow = div("studio-cat-row");
+  catRow.style.cssText = "display:flex;flex-wrap:wrap;gap:3px;margin-bottom:6px;";
+  const renderPaletteCat = (cat) => {
+    paletteGrid.replaceChildren();
+    if (cat === "circuit") {
+      Object.entries(FALLBACK_SYMBOLS).forEach(([kind, def]) => {
+        paletteGrid.appendChild(button(def.label, "studio-palette-btn", () => {
+          const rect = svg.getBoundingClientRect();
+          addDeviceAtWorld(kind, ((rect.width || 600) / 2 - pan.x) / zoom, ((rect.height || 400) / 2 - pan.y) / zoom);
+        }));
+      });
+      paletteGrid.append(btnAddJunc, btnAddGnd);
+    } else {
+      Object.entries(UNIVERSAL_SYMBOLS).filter(([, def]) => def.category === cat).forEach(([kind, def]) => {
+        paletteGrid.appendChild(button(def.label, "studio-palette-btn", () => {
+          const rect = svg.getBoundingClientRect();
+          addDeviceAtWorld(kind, ((rect.width || 600) / 2 - pan.x) / zoom, ((rect.height || 400) / 2 - pan.y) / zoom);
+        }));
+      });
+    }
+  };
+  Object.entries(UNIVERSAL_CATEGORY_LABELS).forEach(([cat, label]) => {
+    const cb = button(label, "btn", () => renderPaletteCat(cat));
+    cb.style.cssText = "padding:2px 6px;font-size:11px;";
+    catRow.appendChild(cb);
+  });
+  paletteBox.appendChild(catRow);
   const paletteGrid = div("studio-palette-grid");
   Object.entries(FALLBACK_SYMBOLS).forEach(([kind, def]) => {
     const btn = button(def.label, "studio-palette-btn", () => {
@@ -445,68 +557,31 @@ function openStandaloneSchematicStudio(options = {}) {
   paletteGrid.append(btnAddJunc, btnAddGnd);
   paletteBox.appendChild(paletteGrid);
   const inspectorBox = div("studio-inspector");
-  const refreshInspector = () => {
-    inspectorBox.replaceChildren(el("h4", null, "\u5C5E\u6027\u68C0\u67E5"));
-    const dev = doc.devices.find((d) => d.id === selectedDevId);
-    if (dev) {
-      const nameInput = el("input", "studio-input");
-      nameInput.value = dev.name;
-      nameInput.addEventListener("change", () => {
-        pushHistory();
-        dev.name = nameInput.value.trim() || dev.name;
-        render();
-      });
-      const valInput = el("input", "studio-input");
-      valInput.placeholder = "\u53C2\u6570\u503C\uFF08\u5982 10k\u03A9\uFF09";
-      valInput.value = dev.value;
-      valInput.addEventListener("change", () => {
-        pushHistory();
-        dev.value = valInput.value.trim();
-        render();
-      });
-      inspectorBox.append(
-        el("div", null, `\u5143\u4EF6\uFF1A${dev.kind} (${dev.x}, ${dev.y})`),
-        nameInput,
-        valInput,
-        el("div", null, `\u65CB\u8F6C ${dev.rotation}\xB0 \xB7 \u955C\u50CF ${dev.mirror || "\u65E0"}`),
-        button("\u5220\u9664\u6B64\u5143\u4EF6", "btn danger", deleteSelected)
-      );
-      return;
-    }
-    const jn = doc.junctions.find((j) => j.id === selectedJunctionId);
-    if (jn) {
-      inspectorBox.append(
-        el("div", null, `\u8282\u70B9\uFF1A${jn.name} (${jn.x}, ${jn.y})`),
-        button("\u5220\u9664\u6B64\u8282\u70B9", "btn danger", deleteSelected)
-      );
-      return;
-    }
-    const wire = doc.wires.find((w) => w.id === selectedWireId);
-    if (wire) {
-      inspectorBox.append(
-        el("div", null, `\u5BFC\u7EBF\uFF1A${wire.manual ? "\u624B\u52A8\u8D70\u7EBF" : "\u81EA\u52A8\u6B63\u4EA4"}`),
-        button("\u5728\u5BFC\u7EBF\u4E2D\u70B9\u5EFA\u7ACB\u4E2D\u5FC3\u8282\u70B9", "btn", () => {
-          const mid = wire.points[Math.floor(wire.points.length / 2)] || wire.points[0];
-          if (mid) insertJunctionOnWire(wire.id, mid.x, mid.y);
-        }),
-        button("\u5220\u9664\u6B64\u5BFC\u7EBF", "btn danger", deleteSelected)
-      );
-      return;
-    }
-    const txt = doc.texts.find((t) => t.id === selectedTextId);
-    if (txt) {
-      const contentIn = el("input", "studio-input");
-      contentIn.value = txt.content;
-      contentIn.addEventListener("change", () => {
-        pushHistory();
-        txt.content = contentIn.value;
-        render();
-      });
-      inspectorBox.append(el("div", null, `\u6587\u5B57 (${txt.x}, ${txt.y})`), contentIn, button("\u5220\u9664\u6587\u5B57", "btn danger", deleteSelected));
-      return;
-    }
-    inspectorBox.append(el("div", "studio-status", "\u672A\u9009\u4E2D\u5BF9\u8C61"));
-  };
+  const refreshInspector = createStudioRefreshInspector({ get button() {
+    return button;
+  }, get deleteSelected() {
+    return deleteSelected;
+  }, get doc() {
+    return doc;
+  }, get el() {
+    return el;
+  }, get insertJunctionOnWire() {
+    return insertJunctionOnWire;
+  }, get inspectorBox() {
+    return inspectorBox;
+  }, get pushHistory() {
+    return pushHistory;
+  }, get render() {
+    return render;
+  }, get selectedDevId() {
+    return selectedDevId;
+  }, get selectedJunctionId() {
+    return selectedJunctionId;
+  }, get selectedTextId() {
+    return selectedTextId;
+  }, get selectedWireId() {
+    return selectedWireId;
+  } });
   const textInput = el("input", "studio-input");
   textInput.placeholder = "\u8F93\u5165\u6807\u6CE8\u6587\u5B57\uFF08\u53EF\u62D6\u52A8/\u53CC\u51FB\u7F16\u8F91\uFF09";
   const btnAddText = button("\u6DFB\u52A0\u6587\u5B57", "btn", () => {
@@ -531,7 +606,74 @@ function openStandaloneSchematicStudio(options = {}) {
   canvasWrap.append(svg);
   const bodyWrap = div("schematic-studio-body");
   bodyWrap.append(canvasWrap, sidePanel);
-  root.append(header, toolbar, bodyWrap, statusBar);
+  const tabBar = div("studio-tabbar");
+  tabBar.style.cssText = "display:flex;align-items:center;gap:6px;flex-wrap:wrap;padding:4px 8px;background:rgba(30,90,168,0.06);border:1px solid #cbd5e1;border-radius:8px;font-size:12px;";
+  const rebuildTabs = () => {
+    tabBar.replaceChildren();
+    for (const tb of wsStore.tabs) {
+      const b = button(tb.name, tb.id === wsStore.activeTabId ? "btn active" : "btn", () => {
+        if (tb.id === wsStore.activeTabId) return;
+        saveStudioWorkspace(wsStore);
+        wsStore.activeTabId = tb.id;
+        activeTab = tb;
+        Object.assign(doc, tb.doc);
+        clearSelection();
+        rebuildLayers();
+        rebuildTabs();
+        render();
+        refreshInspector();
+        fitView();
+      });
+      b.style.padding = "2px 8px";
+      tabBar.appendChild(b);
+    }
+    const btnNewTab = button("+ \u65B0\u5EFA\u753B\u5E03", "btn", () => {
+      const name = window.prompt("\u8F93\u5165\u65B0\u753B\u5E03\u540D\u79F0\uFF1A", `\u753B\u5E03 ${wsStore.tabs.length + 1}`);
+      if (!name) return;
+      const newTab = { id: uid("tab"), name: name.trim(), doc: { schema: "netlab-studio-doc/1", grid: doc.grid, subdivisions: doc.subdivisions, snapEnabled: true, showGrid: true, junctions: [], layers: JSON.parse(JSON.stringify(doc.layers)), devices: [], wires: [], texts: [] }, updatedAt: Date.now() };
+      wsStore.tabs.push(newTab);
+      wsStore.activeTabId = newTab.id;
+      activeTab = newTab;
+      Object.assign(doc, newTab.doc);
+      clearSelection();
+      saveStudioWorkspace(wsStore);
+      rebuildLayers();
+      rebuildTabs();
+      render();
+      refreshInspector();
+    });
+    const btnImportScene = button("\u4ECE\u4E3B\u573A\u666F\u540C\u6B65", "btn", () => {
+      pushHistory();
+      const fresh = importDocFromCurrentScene(doc.grid, doc.subdivisions);
+      Object.assign(doc, fresh);
+      render();
+      refreshInspector();
+      fitView();
+      persistWorkspace();
+      options.notify?.("\u5DF2\u6309\u5F53\u524D\u6620\u5C04\u6BD4\u4F8B\u4ECE\u4E3B\u56FE\u7F51\u7EDC\u540C\u6B65", "ok");
+    });
+    const btnDelTab = button("\u5220\u753B\u5E03", "btn danger", () => {
+      if (wsStore.tabs.length <= 1) {
+        options.notify?.("\u81F3\u5C11\u4FDD\u7559\u4E00\u4E2A\u753B\u5E03", "warn");
+        return;
+      }
+      wsStore.tabs = wsStore.tabs.filter((x) => x.id !== wsStore.activeTabId);
+      activeTab = wsStore.tabs[0];
+      wsStore.activeTabId = activeTab.id;
+      Object.assign(doc, activeTab.doc);
+      saveStudioWorkspace(wsStore);
+      rebuildLayers();
+      rebuildTabs();
+      render();
+      refreshInspector();
+    });
+    btnNewTab.style.padding = "2px 8px";
+    btnImportScene.style.padding = "2px 8px";
+    btnDelTab.style.padding = "2px 8px";
+    tabBar.append(btnNewTab, btnImportScene, btnDelTab);
+  };
+  rebuildTabs();
+  root.append(header, tabBar, toolbar, bodyWrap, statusBar);
   const updateStatus = () => {
     const toolLabel = { select: "\u9009\u62E9", wire: "\u5BFC\u7EBF\u8FDE\u7EBF", junction: "\u4E2D\u5FC3\u8282\u70B9", text: "\u653E\u7F6E\u6587\u5B57" }[tool];
     statusLeft.textContent = `\u5DE5\u5177: ${toolLabel}  |  \u5750\u6807: (${Math.round(cursorWorld.x)}, ${Math.round(cursorWorld.y)})  |  \u7F51\u683C\u6B65\u957F: ${step()} (${doc.grid}\xF7${doc.subdivisions})  |  \u5438\u9644: ${doc.snapEnabled ? "\u5F00" : "\u5173"}`;
@@ -571,134 +713,95 @@ function openStandaloneSchematicStudio(options = {}) {
     document.body.appendChild(menu);
     ctxMenuEl = menu;
   };
-  const onWindowPointerMove = (evt) => {
-    const w = toWorld(evt);
-    const s = step();
-    cursorWorld = doc.snapEnabled ? { x: snap(w.x, s), y: snap(w.y, s) } : w;
-    if (!dragState) {
-      updateStatus();
-      return;
-    }
-    const active = dragState;
-    if (active.kind === "pan") {
-      pan = {
-        x: active.startPanX + (evt.clientX - active.startClientX),
-        y: active.startPanY + (evt.clientY - active.startClientY)
-      };
-      render();
-    } else if (active.kind === "device") {
-      const dev = doc.devices.find((d) => d.id === active.devId);
-      if (!dev) return;
-      const snapped = snapDeviceByBestPin(dev, w.x - active.offsetX, w.y - active.offsetY, s, doc.snapEnabled);
-      dev.x = snapped.x;
-      dev.y = snapped.y;
-      dev.pins = computeDevicePins(dev);
-      updateWiresForNode(dev.id);
-      render();
-    } else if (active.kind === "junction") {
-      const jn = doc.junctions.find((j) => j.id === active.junctionId);
-      if (!jn) return;
-      jn.x = doc.snapEnabled ? snap(w.x - active.offsetX, s) : w.x - active.offsetX;
-      jn.y = doc.snapEnabled ? snap(w.y - active.offsetY, s) : w.y - active.offsetY;
-      updateWiresForNode(jn.id);
-      render();
-    } else if (active.kind === "text") {
-      const t = doc.texts.find((item) => item.id === active.textId);
-      if (!t) return;
-      t.x = doc.snapEnabled ? snap(w.x - active.offsetX, s) : w.x - active.offsetX;
-      t.y = doc.snapEnabled ? snap(w.y - active.offsetY, s) : w.y - active.offsetY;
-      render();
-    } else if (active.kind === "segment") {
-      const wire = doc.wires.find((item) => item.id === active.wireId);
-      if (!wire) return;
-      const idx = active.segIndex;
-      const a = wire.points[idx];
-      const b = wire.points[idx + 1];
-      if (!a || !b) return;
-      if (active.horiz) {
-        const ny = doc.snapEnabled ? snap(w.y, s) : w.y;
-        wire.points[idx] = { x: a.x, y: ny };
-        wire.points[idx + 1] = { x: b.x, y: ny };
-      } else {
-        const nx = doc.snapEnabled ? snap(w.x, s) : w.x;
-        wire.points[idx] = { x: nx, y: a.y };
-        wire.points[idx + 1] = { x: nx, y: b.y };
-      }
-      wire.manual = true;
-      render();
-    } else if (active.kind === "wire-draw") {
-      const hover = findNearestWireEndpoint(w, active.fromNodeId, active.fromPin);
-      active.hoverTarget = hover;
-      active.currentPt = hover ? hover.pt : doc.snapEnabled ? { x: snap(w.x, s), y: snap(w.y, s) } : w;
-      render();
-    }
-    updateStatus();
-  };
-  const onWindowPointerUp = () => {
-    const active = dragState;
-    dragState = null;
-    if (active && active.kind === "wire-draw") {
-      if (active.hoverTarget) {
-        pushHistory();
-        const s = step();
-        const a = findEndpoint(active.fromNodeId, active.fromPin) || { pt: active.startPt, n: { x: 0, y: 0 } };
-        const b = findEndpoint(active.hoverTarget.nodeId, active.hoverTarget.pin) || { pt: active.hoverTarget.pt, n: { x: 0, y: 0 } };
-        doc.wires.push({
-          id: uid("wire"),
-          fromNodeId: active.fromNodeId,
-          fromPin: active.fromPin,
-          toNodeId: active.hoverTarget.nodeId,
-          toPin: active.hoverTarget.pin,
-          points: routeWithStubs(a.pt, a.n, b.pt, b.n, s),
-          manual: false
-        });
-        options.notify?.("\u5DF2\u8FDE\u63A5\u65B0\u5BFC\u7EBF", "ok");
-      }
-      render();
-      refreshInspector();
-    }
-  };
-  const onWindowKeyDown = (evt) => {
-    if (!document.body.contains(root)) {
-      cleanup();
-      return;
-    }
-    const target = evt.target;
-    if (target && (target.tagName === "INPUT" || target.tagName === "TEXTAREA" || target.tagName === "SELECT")) return;
-    if (evt.code === "Space") {
-      spaceDown = true;
-      svg.style.cursor = "grab";
-      return;
-    }
-    if ((evt.ctrlKey || evt.metaKey) && evt.key.toLowerCase() === "z") {
-      evt.preventDefault();
-      if (evt.shiftKey) btnRedo.click();
-      else btnUndo.click();
-      return;
-    }
-    if ((evt.ctrlKey || evt.metaKey) && evt.key.toLowerCase() === "y") {
-      evt.preventDefault();
-      btnRedo.click();
-      return;
-    }
-    const k = evt.key.toLowerCase();
-    if (k === "escape") {
-      closeContextMenu();
-      dragState = null;
-      setTool("select");
-      render();
-    } else if (k === "v") setTool("select");
-    else if (k === "w") setTool("wire");
-    else if (k === "j") setTool("junction");
-    else if (k === "t") setTool("text");
-    else if (k === "r") rotateSelected();
-    else if (k === "h") mirrorSelected("x");
-    else if (k === "g") btnSnapToggle.click();
-    else if (k === "delete" || k === "backspace") {
-      evt.preventDefault();
-      deleteSelected();
-    }
-  };
+  const { onWindowPointerMove, onWindowPointerUp, onWindowKeyDown } = createStudioWindowHandlers({ get btnRedo() {
+    return btnRedo;
+  }, get btnSnapToggle() {
+    return btnSnapToggle;
+  }, get btnUndo() {
+    return btnUndo;
+  }, get cleanup() {
+    return cleanup;
+  }, get clearSelection() {
+    return clearSelection;
+  }, get closeContextMenu() {
+    return closeContextMenu;
+  }, get computeDevicePins() {
+    return computeDevicePins;
+  }, get cursorWorld() {
+    return cursorWorld;
+  }, set cursorWorld(v) {
+    cursorWorld = v;
+  }, get deleteSelected() {
+    return deleteSelected;
+  }, get doc() {
+    return doc;
+  }, get dragState() {
+    return dragState;
+  }, set dragState(v) {
+    dragState = v;
+  }, get findEndpoint() {
+    return findEndpoint;
+  }, get findNearestWireEndpoint() {
+    return findNearestWireEndpoint;
+  }, get insertJunctionOnWire() {
+    return insertJunctionOnWire;
+  }, get mirrorSelected() {
+    return mirrorSelected;
+  }, get multiSel() {
+    return multiSel;
+  }, get options() {
+    return options;
+  }, get pan() {
+    return pan;
+  }, set pan(v) {
+    pan = v;
+  }, get persistWorkspace() {
+    return persistWorkspace;
+  }, get pushHistory() {
+    return pushHistory;
+  }, get refreshInspector() {
+    return refreshInspector;
+  }, get render() {
+    return render;
+  }, get root() {
+    return root;
+  }, get rotateSelected() {
+    return rotateSelected;
+  }, get routeWithStubs() {
+    return routeWithStubs;
+  }, get selectedDevId() {
+    return selectedDevId;
+  }, set selectedDevId(v) {
+    selectedDevId = v;
+  }, get selectedJunctionId() {
+    return selectedJunctionId;
+  }, get selectedTextId() {
+    return selectedTextId;
+  }, get setTool() {
+    return setTool;
+  }, get snap() {
+    return snap;
+  }, get snapDeviceByBestPin() {
+    return snapDeviceByBestPin;
+  }, get spaceDown() {
+    return spaceDown;
+  }, set spaceDown(v) {
+    spaceDown = v;
+  }, get step() {
+    return step;
+  }, get studioClipboard() {
+    return studioClipboard;
+  }, get svg() {
+    return svg;
+  }, get toWorld() {
+    return toWorld;
+  }, get uid() {
+    return uid;
+  }, get updateStatus() {
+    return updateStatus;
+  }, get updateWiresForNode() {
+    return updateWiresForNode;
+  } });
   const onWindowKeyUp = (evt) => {
     if (evt.code === "Space") {
       spaceDown = false;
@@ -706,6 +809,7 @@ function openStandaloneSchematicStudio(options = {}) {
     }
   };
   const cleanup = () => {
+    saveStudioWorkspace(wsStore);
     window.removeEventListener("pointermove", onWindowPointerMove);
     window.removeEventListener("pointerup", onWindowPointerUp);
     window.removeEventListener("keydown", onWindowKeyDown);
@@ -763,7 +867,11 @@ function openStandaloneSchematicStudio(options = {}) {
     }
     clearSelection();
     refreshInspector();
-    dragState = { kind: "pan", startClientX: evt.clientX, startClientY: evt.clientY, startPanX: pan.x, startPanY: pan.y };
+    if (tool === "select" && evt.shiftKey) {
+      dragState = { kind: "marquee", startPt: w, currentPt: w };
+    } else {
+      dragState = { kind: "pan", startClientX: evt.clientX, startClientY: evt.clientY, startPanX: pan.x, startPanY: pan.y };
+    }
     render();
   });
   const renderKit = createStudioRenderKit({

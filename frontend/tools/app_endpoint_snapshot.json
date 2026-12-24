@@ -105,8 +105,10 @@
     "/api/state",
     "/api/templates/:param",
     "/api/ui",
-    "/api/vscode/status",
-    "/api/workspace/snapshot"
+    "/api/workspace/restore",
+    "/api/workspace/snapshot",
+    "/api/workspace/snapshot/delete",
+    "/api/workspace/snapshots"
   ],
   "entries": [
     {
@@ -558,12 +560,20 @@
       "path": "/api/ui"
     },
     {
-      "method": "GET",
-      "path": "/api/vscode/status"
+      "method": "POST",
+      "path": "/api/workspace/restore"
     },
     {
       "method": "POST",
       "path": "/api/workspace/snapshot"
+    },
+    {
+      "method": "POST",
+      "path": "/api/workspace/snapshot/delete"
+    },
+    {
+      "method": "GET",
+      "path": "/api/workspace/snapshots"
     }
   ]
 }

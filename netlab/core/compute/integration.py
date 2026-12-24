@@ -9,6 +9,8 @@
 
 from __future__ import annotations
 
+import math
+
 DEFAULT_INTEGRATION = "trapezoidal"
 
 _INTEGRATION_ALIASES: tuple[tuple[str, str], ...] = (
@@ -47,7 +49,7 @@ def dae_derivative_rule(
     - ``gear2``（已有两步历史且步长未变时）:
       ``alpha = 1.5/dt``, ``beta = (-2*x_prev + 0.5*x_prev2)/dt``
     """
-    if dt <= 0.0:
+    if not math.isfinite(dt) or dt <= 0.0:
         return 0.0, 0.0
     if method == "trapezoidal" and has_history and xdot_prev is not None:
         alpha = 2.0 / dt
@@ -102,9 +104,9 @@ def inductor_companion(
 ) -> tuple[float, float]:
     """返回电感伴随模型的 ``(系数, RHS)``；方程形式为 ``v_s - v_t - coeff*i = rhs``。"""
     xdot_prev = (
-        (float(v_prev or 0.0) / inductance)
-        if inductance > 0.0
-        else 0.0
+        (float(v_prev) / inductance)
+        if (v_prev is not None and inductance > 0.0)
+        else (0.0 if v_prev is not None else None)
     )
     alpha, beta = dae_derivative_rule(
         dt,

@@ -3,7 +3,7 @@ import { activeTab } from './model.js';
 import { closeAnalysis, runOperatingPoint, selectAnalTab } from './ac_analysis.js';
 import { closeDoc, searchDocs } from './docs.js';
 import { openAnalysisWorkbench } from './analysis_workbench.js';
-import { closePlotkit, closeVscode, layoutPlotkitWindow, maybePrewarmVscode, placePlotkit, togglePlotkitDock } from './plotkit_frame.js';
+import { closePlotkit, layoutPlotkitWindow, placePlotkit, togglePlotkitDock } from './plotkit_frame.js';
 import { initFloatWindow } from './float.js';
 import { $, $$ } from './dom.js';
 import { state, ui } from './state.js';
@@ -73,12 +73,6 @@ export function initDocWin() {
         closePlotkit();
         placePlotkit('popup');
       });
-    }
-    const vscodeWin = $('#vscodeWin');
-    if (vscodeWin) {
-      initFloatWindow(vscodeWin, 'vscodeGeo', { minWidth: 720, minHeight: 520 });
-      $('#vscodeWinClose')?.addEventListener('click', closeVscode);
-      maybePrewarmVscode();
     }
     const wbSignalWin = $('#wbSignalWin');
     if (wbSignalWin) {

@@ -12,6 +12,7 @@ from netlab.plugins.security import (
     PluginTrustRecord,
     PluginTrustStore,
     _manifest_digest,
+    plugin_content_digest,
     security_capabilities,
 )
 
@@ -214,3 +215,34 @@ def test_data_dir_write_is_allowed(tmp_path: Path) -> None:
     manager.scan(load=True)
     assert (data / "com.example.guard" / "guard.json").is_file()
     manager.unload_all()
+
+
+def test_plugin_data_root_is_excluded_from_content_digest(tmp_path: Path) -> None:
+    manifest = _manifest(trust="trusted")
+    plugin_dir = tmp_path / "com.example.guard"
+    data_dir = plugin_dir / "var"
+    data_dir.mkdir(parents=True)
+    (plugin_dir / "plugin.py").write_text("VALUE = 1\n", encoding="utf-8")
+    before = plugin_content_digest(manifest, plugin_dir, data_root=data_dir)
+    (data_dir / "runtime.log").write_text("write me\n", encoding="utf-8")
+    (data_dir / "state.db").write_bytes(b"\x00\x01")
+    assert plugin_content_digest(manifest, plugin_dir, data_root=data_dir) == before
+    assert plugin_content_digest(manifest, plugin_dir) != before
+
+
+def test_runtime_data_write_keeps_trust_grant_valid(tmp_path: Path) -> None:
+    manifest = _manifest(trust="trusted")
+    plugin_dir = tmp_path / "com.example.guard"
+    data_dir = plugin_dir / "var"
+    data_dir.mkdir(parents=True)
+    (plugin_dir / "plugin.py").write_text("VALUE = 1\n", encoding="utf-8")
+    store = PluginTrustStore(tmp_path / "trust.json")
+    store.grant(manifest, plugin_root=plugin_dir, granted_by="pytest", data_root=data_dir)
+    assert store.is_granted(manifest, plugin_dir, data_root=data_dir) is True
+    (data_dir / "journal.db").write_text("runtime state\n", encoding="utf-8")
+    # 数据目录内的运行期写入不改变摘要，授权仍有效；不传 data_root 时本来会被当成代码。
+    assert store.is_granted(manifest, plugin_dir, data_root=data_dir) is True
+    assert store.is_granted(manifest, plugin_dir) is False
+    assert PluginSecurityPolicy(trust_store=store).evaluate(
+        manifest, plugin_dir, data_root=data_dir
+    ).allowed is True

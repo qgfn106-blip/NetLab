@@ -1,6 +1,7 @@
 """A04: HTTP 应用工厂必须每次创建独立 AppContainer，不再依赖 netlab.server 全局。"""
 from __future__ import annotations
 
+import pytest
 from fastapi.testclient import TestClient
 
 from netlab.interfaces.http.app import create_app
@@ -80,3 +81,39 @@ def test_route_service_resolvers_are_per_app_and_not_rebound() -> None:
             assert server_project._fem.resolve() is container.fem
         finally:
             reset_container(token)
+
+
+def test_scoped_resolvers_do_not_fall_back_to_the_last_created_app() -> None:
+    """A04 回归：无请求上下文时不再回退到最后一个 create_app 的默认容器。"""
+    import netlab.server_analysis as server_analysis
+    import netlab.server_blocks as server_blocks
+    import netlab.server_project as server_project
+    from netlab.interfaces.service_scope import ScopedWorkspace, current_container
+
+    create_app()
+    create_app()
+    assert current_container() is None
+    for resolver in (
+        server_blocks._service,
+        server_analysis._service,
+        server_project._service,
+        server_project._fem,
+    ):
+        with pytest.raises(RuntimeError):
+            resolver.resolve()
+    assert server_blocks._current_workspace() is None
+    assert server_analysis._current_workspace() is None
+    assert isinstance(server_blocks._current_workspace, ScopedWorkspace)
+
+
+def test_scoped_container_context_survives_analysis_worker_thread() -> None:
+    """A04 回归：分析超时线程仍能看见请求级容器上下文。"""
+    from netlab.core.compute.analysis import run_with_timeout
+    from netlab.interfaces.service_scope import bind_container, current_container, reset_container
+
+    marker = object()
+    token = bind_container(marker)
+    try:
+        assert run_with_timeout(current_container) is marker
+    finally:
+        reset_container(token)

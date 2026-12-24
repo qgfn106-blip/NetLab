@@ -62,6 +62,134 @@ export function initAppearanceControls() {
       if (Number.isFinite(seconds)) void saveAutosaveSetting({ autosave_interval_seconds: seconds });
     });
 
+    // 统一映射比例（图网络 → 画布 / 绘图工作室）
+    $('#segMapScale')?.addEventListener('click', (event: MouseEvent) => {
+      const btn = (event.target as Element | null)?.closest('button[data-value]') as HTMLElement | null;
+      if (!btn) return;
+      const val = Number(btn.dataset.value);
+      if (!Number.isFinite(val) || val <= 0) return;
+      void setPref('mapScale', val);
+      toast(`图网络映射比例已设为 ${val}×`, 'ok', 1800);
+    });
+
+    // 节点外观、元件库外形、引脚尺寸
+    $('#segNodeShape')?.addEventListener('click', (event: MouseEvent) => {
+      const btn = (event.target as Element | null)?.closest('button[data-value]') as HTMLElement | null;
+      if (!btn || !state.ui) return;
+      state.ui.nodeStyle = btn.dataset.value!;
+      const stBtn = $('#stNodeStyle');
+      if (stBtn) stBtn.textContent = btn.dataset.value === 'dot' ? '节点·点' : btn.dataset.value === 'box' ? '节点·框' : '节点·圆';
+      syncPrefControls();
+      requestDraw();
+    });
+    $('#segSymbolStyle')?.addEventListener('click', (event: MouseEvent) => {
+      const btn = (event.target as Element | null)?.closest('button[data-value]') as HTMLElement | null;
+      if (!btn) return;
+      void setPref('symbolStyle', btn.dataset.value || 'gb');
+    });
+    const pinRange = $('#rngPinSize') as HTMLInputElement | null;
+    if (pinRange) {
+      pinRange.addEventListener('input', () => {
+        const val = Number(pinRange.value);
+        const lbl = $('#rngPinSizeVal');
+        if (lbl) lbl.textContent = String(val);
+        state.prefs.pinSize = val;
+        requestDraw();
+      });
+      pinRange.addEventListener('change', () => {
+        void setPref('pinSize', Number(pinRange.value));
+      });
+    }
+
+    // 画布与网格设置联动状态栏开关
+    $('#selGridSpacing')?.addEventListener('change', () => {
+      const sel = $('#selGridSpacing') as HTMLInputElement | null;
+      if (!sel || !state.ui) return;
+      state.ui.grid = Math.max(5, Math.min(80, Number(sel.value) || 20));
+      requestDraw();
+      toast(`网格间距已调整为 ${state.ui.grid} px`, 'ok', 1600);
+    });
+    $('#selGridSubdiv')?.addEventListener('change', () => {
+      const sel = $('#selGridSubdiv') as HTMLInputElement | null;
+      if (!sel || !state.ui) return;
+      state.ui.gridSubdivisions = Math.max(1, Math.min(20, Number(sel.value) || 2));
+      requestDraw();
+    });
+    $('#btnSetGridToggle')?.addEventListener('click', () => { ($('#stGrid') as HTMLButtonElement | null)?.click(); });
+    $('#btnSetSnapToggle')?.addEventListener('click', () => { ($('#stSnap') as HTMLButtonElement | null)?.click(); });
+    $('#btnSetSnapMarkToggle')?.addEventListener('click', () => { ($('#stSnapMark') as HTMLButtonElement | null)?.click(); });
+    $('#btnSetOrthoToggle')?.addEventListener('click', () => { ($('#stOrtho') as HTMLButtonElement | null)?.click(); });
+
+    // 最大历史备份保留个数 & 每日归档保留天数
+    $('#inpAutosaveKeepRecent')?.addEventListener('change', () => {
+      const inp = $('#inpAutosaveKeepRecent') as HTMLInputElement | null;
+      const keep = Math.max(1, Math.min(200, Math.round(Number(inp?.value) || 10)));
+      if (inp) inp.value = String(keep);
+      state.project.autosaveKeepRecent = keep;
+      void saveAutosaveSetting({ autosave_keep_recent: keep });
+    });
+    $('#inpAutosaveKeepDaily')?.addEventListener('change', () => {
+      const inp = $('#inpAutosaveKeepDaily') as HTMLInputElement | null;
+      const daily = Math.max(0, Math.min(30, Math.round(Number(inp?.value) || 0)));
+      if (inp) inp.value = String(daily);
+      state.project.autosaveKeepDaily = daily;
+      void saveAutosaveSetting({ autosave_keep_daily: daily });
+    });
+
+    // 历史自动备份浏览器（渲染 / 刷新 / 立即创建 / 恢复 / 删除）
+    const renderBackupHistory = async () => {
+      const host = $('#backupHistoryList');
+      if (!host) return;
+      host.innerHTML = '<div class="backup-empty">正在加载历史备份…</div>';
+      const mod = await import('./project.js');
+      const items = await mod.listAutosaveBackups();
+      host.innerHTML = '';
+      if (!items.length) {
+        host.innerHTML = '<div class="backup-empty">暂无历史自动备份</div>';
+        return;
+      }
+      for (const item of items) {
+        const row = document.createElement('div');
+        row.className = 'backup-history-row';
+        const meta = document.createElement('div');
+        meta.className = 'backup-history-meta';
+        const nm = document.createElement('span');
+        nm.className = 'backup-history-name';
+        nm.textContent = item.name;
+        const tm = document.createElement('span');
+        tm.className = 'backup-history-time';
+        const kb = item.size > 0 ? ` · ${(item.size / 1024).toFixed(1)} KB` : '';
+        const src = item.source === 'workspace' ? '工程快照' : '本地备份';
+        tm.textContent = `${item.created.replace('T', ' ').slice(0, 19)} · ${src}${kb}`;
+        meta.append(nm, tm);
+        const actions = document.createElement('div');
+        actions.className = 'backup-history-actions';
+        const btnRestore = document.createElement('button');
+        btnRestore.type = 'button';
+        btnRestore.className = 'btn tiny primary';
+        btnRestore.textContent = '恢复';
+        btnRestore.addEventListener('click', async () => {
+          await mod.restoreAutosaveBackup(item);
+        });
+        const btnDel = document.createElement('button');
+        btnDel.type = 'button';
+        btnDel.className = 'btn tiny';
+        btnDel.textContent = '删除';
+        btnDel.addEventListener('click', async () => {
+          const ok = await mod.deleteAutosaveBackup(item);
+          if (ok) void renderBackupHistory();
+        });
+        actions.append(btnRestore, btnDel);
+        row.append(meta, actions);
+        host.appendChild(row);
+      }
+    };
+    $('#btnRefreshBackups')?.addEventListener('click', () => { void renderBackupHistory(); });
+    $('#btnCreateBackupNow')?.addEventListener('click', async () => {
+      const mod = await import('./project.js');
+      if (await mod.createManualBackup('手动备份')) void renderBackupHistory();
+    });
+
     // P-A4：字号 / 密度 / 圆角 / 线条 / 画布配色 —— 通用分段控件绑定
     const bindAppearSeg = (id: string, key: string, numeric: boolean) => {
       $(id)?.addEventListener('click', (event: MouseEvent) => {

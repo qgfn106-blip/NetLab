@@ -54,6 +54,11 @@ NETLAB_PLUGIN_DATA_DIR
 
 每个插件的数据目录是 `<data_root>/<plugin_id>/`。`PluginManager(root=..., data_root=...)` 可在测试或嵌入式场景显式覆盖。
 
+内容摘要排除策略：`<data_root>/<plugin_id>/` 是插件运行期数据目录（日志、配置、数据库等），
+不属于插件代码，不参与 `plugin_content_digest` 的内容摘要；运行期写入不会使既有授权失效。
+`PluginManager` 每次调用 `PluginSecurityPolicy.evaluate(..., data_root=...)` 时显式传入该目录。
+未传 `data_root` 时不做排除；插件仍应把运行期文件写在数据目录，不得写入安装目录。
+
 扫描只查看插件根目录的直接子目录，跳过点目录；每个子目录必须有 `plugin.json`，且目录名必须等于 manifest 的 `id`。
 
 ## 4. Manifest：`netlab-plugin/1`

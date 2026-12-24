@@ -15,13 +15,13 @@ from contextlib import asynccontextmanager
 from pathlib import Path
 from typing import Any
 
-from fastapi import FastAPI, Query, Request, Response
+from fastapi import FastAPI, Request, Response
 from fastapi.exceptions import RequestValidationError
 from fastapi.responses import JSONResponse
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, ConfigDict
 
-from ... import __version__, vscode_bridge
+from ... import __version__
 from ... import server_project
 from ...bootstrap.container import AppContainer
 from ...core.common.limits import NetlabError, ValidationError
@@ -192,7 +192,6 @@ def create_app(
                 plotkit_bridge.stop()
             except Exception:  # pragma: no cover
                 pass
-            vscode_bridge.shutdown()
             container.dispose()
 
     app = FastAPI(
@@ -224,7 +223,6 @@ def create_app(
     )
     install_desktop_token_guard(app, session)
 
-    server_project.init(service=service, fem=fem)
     app.include_router(plugin_center_router)
     app.include_router(plugins_router)
     app.include_router(
@@ -282,10 +280,6 @@ def create_app(
             set_mounted=_set_plotkit_mounted,
         )
     )
-
-    @app.get("/api/vscode/status")
-    def vscode_status(start: bool = Query(default=False)) -> dict[str, Any]:
-        return vscode_bridge.status(start_request=start)
 
     @app.get("/api/network/states")
     def network_states_list(network_id: str | None = None) -> dict[str, Any]:

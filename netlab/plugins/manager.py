@@ -433,7 +433,9 @@ class PluginManager:
                         if manifest.id != directory.name:
                             raise ValidationError("插件目录名必须等于 manifest id")
                         record = PluginRecord(manifest=manifest, path=directory)
-                        decision = self.security_policy.evaluate(manifest, directory)
+                        decision = self.security_policy.evaluate(
+                            manifest, directory, data_root=self.data_root / manifest.id
+                        )
                         record.security = decision.as_dict()
                         if not decision.allowed:
                             record.status = "blocked"
@@ -541,7 +543,9 @@ class PluginManager:
         manifest = record.manifest
         # 权限闸门：manifest 声明未授权/未登记权限时拒绝执行插件代码。
         self.permission_policy.validate(manifest.permissions)
-        decision = self.security_policy.evaluate(manifest, record.path)
+        decision = self.security_policy.evaluate(
+            manifest, record.path, data_root=self.data_root / manifest.id
+        )
         record.security = decision.as_dict()
         if not decision.allowed:
             raise PluginSecurityError("；".join(decision.reasons) or "插件安全策略拒绝加载")

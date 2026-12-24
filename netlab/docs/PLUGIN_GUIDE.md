@@ -15,7 +15,7 @@ extensions/plugins/<反向域名 id>/
 
 目录名必须与 `plugin.json` 的 `id` 完全一致。默认插件根目录为 `extensions/plugins/`；源码树没有 `extensions/` 时才回退到 `netlab/_bundled/extensions/plugins/`。设置 `NETLAB_PLUGIN_DIR` 可以覆盖插件根目录，设置 `NETLAB_PLUGIN_DATA_DIR` 可以覆盖插件数据根目录。
 
-插件私有文件放在 `<data_root>/<plugin_id>/`，不要在安装目录写运行期数据；用 `ctx.data_path("文件名")` 取得安全路径。
+插件私有文件放在 `<data_root>/<plugin_id>/`，不要在安装目录写运行期数据；用 `ctx.data_path("文件名")` 取得安全路径。数据目录不参与插件内容摘要，运行期写日志、配置、数据库不会使插件授权失效。
 
 ## 2. 最小插件
 

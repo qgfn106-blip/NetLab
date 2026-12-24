@@ -119,6 +119,8 @@ export interface ProjectRec {
   dirty: boolean;
   autosave: boolean;
   autosaveInterval: number;
+  autosaveKeepRecent?: number;
+  autosaveKeepDaily?: number;
   autosavedAt: number;
   recent: { path: string; name: string; at?: number }[];
   desktop: boolean;
@@ -434,7 +436,6 @@ export interface State {
   docSlug: string;
   docGeo: unknown;
   plotkitGeo: unknown;
-  vscodeGeo: unknown;
   plotkitDock: boolean;
   settingsGeo: unknown;
   moduleGeo: unknown;

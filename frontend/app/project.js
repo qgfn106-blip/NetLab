@@ -426,6 +426,7 @@ async function autosaveProject() {
       if (path) state.project.autosavedAt = Date.now();
     } else {
       localStorage.setItem(AUTOSAVE_KEY, JSON.stringify({ at: Date.now(), text }));
+      appendLocalAutosaveHistory(text, state.project.name || "\u81EA\u52A8\u5907\u4EFD");
       state.project.autosavedAt = Date.now();
     }
     updateProjectPanel();
@@ -507,13 +508,151 @@ function applyNumericProjectUi(uiSettings) {
   const paint = window.__paintNumeric;
   if (typeof paint === "function") paint();
 }
+const AUTOSAVE_HISTORY_KEY = "netlab.autosave.history.v1";
+function readLocalHistory() {
+  try {
+    const raw = localStorage.getItem(AUTOSAVE_HISTORY_KEY);
+    const parsed = raw ? JSON.parse(raw) : [];
+    return Array.isArray(parsed) ? parsed : [];
+  } catch (error) {
+    return [];
+  }
+}
+function writeLocalHistory(items) {
+  const maxKeep = Math.max(1, Math.min(200, Number(state.project.autosaveKeepRecent || 10)));
+  const trimmed = items.slice(0, maxKeep);
+  try {
+    localStorage.setItem(AUTOSAVE_HISTORY_KEY, JSON.stringify(trimmed));
+  } catch (error) {
+    let reduced = trimmed.slice();
+    while (reduced.length > 1) {
+      reduced.pop();
+      try {
+        localStorage.setItem(AUTOSAVE_HISTORY_KEY, JSON.stringify(reduced));
+        break;
+      } catch (_err) {
+      }
+    }
+  }
+}
+function appendLocalAutosaveHistory(text, label = "\u81EA\u52A8\u5907\u4EFD") {
+  const now = Date.now();
+  const id = `local-${now}-${Math.random().toString(36).slice(2, 6)}`;
+  const items = readLocalHistory();
+  items.unshift({ id, at: now, name: label, text });
+  writeLocalHistory(items);
+}
+async function listAutosaveBackups() {
+  if (state.project.path) {
+    try {
+      const response = await jsonRequest(`/api/workspace/snapshots?path=${encodeURIComponent(state.project.path)}`, "GET");
+      const snaps = Array.isArray(response?.snapshots) ? response.snapshots : [];
+      return snaps.map((s) => ({
+        id: String(s.name || ""),
+        source: "workspace",
+        name: String(s.name || ""),
+        created: String(s.created || ""),
+        size: Number(s.size || 0)
+      }));
+    } catch (error) {
+      console.warn("list workspace snapshots failed", error);
+    }
+  }
+  return readLocalHistory().map((item) => ({
+    id: item.id,
+    source: "local",
+    name: item.name || "\u672C\u5730\u81EA\u52A8\u5907\u4EFD",
+    created: new Date(item.at).toISOString(),
+    size: item.text ? item.text.length : 0
+  }));
+}
+async function createManualBackup(label = "\u624B\u52A8\u5907\u4EFD") {
+  try {
+    if (state.project.path) {
+      const response = await jsonRequest("/api/workspace/snapshot", "POST", {
+        path: state.project.path,
+        name: label
+      });
+      if (response && response.saved) {
+        state.project.autosavedAt = Date.now();
+        updateProjectPanel();
+        toast("\u5DF2\u521B\u5EFA\u5DE5\u7A0B\u5386\u53F2\u5907\u4EFD", "ok", 2200);
+        return true;
+      }
+    }
+    const project = await buildProjectPayload();
+    if (!project) return false;
+    const text = JSON.stringify(project);
+    appendLocalAutosaveHistory(text, label);
+    localStorage.setItem(AUTOSAVE_KEY, JSON.stringify({ at: Date.now(), text }));
+    state.project.autosavedAt = Date.now();
+    updateProjectPanel();
+    toast("\u5DF2\u521B\u5EFA\u672C\u5730\u5386\u53F2\u5907\u4EFD", "ok", 2200);
+    return true;
+  } catch (error) {
+    toast(`\u521B\u5EFA\u5907\u4EFD\u5931\u8D25\uFF1A${error.message}`, "warn", 3200);
+    return false;
+  }
+}
+async function restoreAutosaveBackup(entry) {
+  const confirmed = await projectConfirmModal(
+    "\u6062\u590D\u5386\u53F2\u5907\u4EFD\uFF1F",
+    `\u786E\u5B9A\u4ECE ${entry.name}\uFF08${entry.created.replace("T", " ").slice(0, 19)}\uFF09\u6062\u590D\u5417\uFF1F\u5F53\u524D\u672A\u4FDD\u5B58\u4FEE\u6539\u5C06\u88AB\u66FF\u6362\u3002`,
+    "\u7ACB\u5373\u6062\u590D",
+    false
+  );
+  if (!confirmed) return false;
+  try {
+    if (entry.source === "workspace" && state.project.path) {
+      const response = await jsonRequest("/api/workspace/restore", "POST", {
+        path: state.project.path,
+        snapshot: entry.id
+      });
+      if (response) {
+        toast(`\u5DF2\u4ECE\u5386\u53F2\u5FEB\u7167\u6062\u590D\uFF1A${entry.name}`, "ok", 2600);
+        return true;
+      }
+    }
+    const found = readLocalHistory().find((item) => item.id === entry.id);
+    if (!found) {
+      toast("\u672A\u627E\u5230\u8BE5\u672C\u5730\u5907\u4EFD", "warn", 2600);
+      return false;
+    }
+    return importProjectText(found.text, state.project.path || "");
+  } catch (error) {
+    toast(`\u6062\u590D\u5907\u4EFD\u5931\u8D25\uFF1A${error.message}`, "error", 3600);
+    return false;
+  }
+}
+async function deleteAutosaveBackup(entry) {
+  try {
+    if (entry.source === "workspace" && state.project.path) {
+      await jsonRequest("/api/workspace/snapshot/delete", "POST", {
+        path: state.project.path,
+        snapshot: entry.id
+      });
+      return true;
+    }
+    const next = readLocalHistory().filter((item) => item.id !== entry.id);
+    writeLocalHistory(next);
+    return true;
+  } catch (error) {
+    toast(`\u5220\u9664\u5907\u4EFD\u5931\u8D25\uFF1A${error.message}`, "warn", 3e3);
+    return false;
+  }
+}
 export {
   AUTOSAVE_ENABLED_KEY,
+  AUTOSAVE_HISTORY_KEY,
+  appendLocalAutosaveHistory,
   applyNumericProjectUi,
   autosaveProject,
   buildProjectPayload,
+  createManualBackup,
+  deleteAutosaveBackup,
   importProjectText,
   initProject,
+  listAutosaveBackups,
   loadRecent,
   markProjectDirty,
   maybeOfferRecovery,
@@ -524,6 +663,7 @@ export {
   projectSaved,
   recoverAutosave,
   rememberRecent,
+  restoreAutosaveBackup,
   saveProject,
   setProjectActions,
   setProjectFileInput,

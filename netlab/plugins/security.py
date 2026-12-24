@@ -155,21 +155,47 @@ def _is_digest_ignored(path: Path, root: Path) -> bool:
     return path.suffix.lower() in _DIGEST_IGNORED_SUFFIXES
 
 
-def plugin_content_digest(manifest: Any, plugin_root: str | os.PathLike[str]) -> str:
+def _is_digest_excluded_data_path(path: Path, data_root: Path | None) -> bool:
+    """真正属于插件运行期数据目录的文件不参与内容摘要（数据目录是可变状态，不是代码）。"""
+    if data_root is None:
+        return False
+    try:
+        path.resolve().relative_to(data_root.resolve())
+    except ValueError:
+        return False
+    return True
+
+
+def plugin_content_digest(
+    manifest: Any,
+    plugin_root: str | os.PathLike[str],
+    *,
+    data_root: str | os.PathLike[str] | None = None,
+) -> str:
     """对插件 manifest、依赖与目录内全部代码/资源计算内容摘要。
 
     与只覆盖 manifest 字段的 :func:`_manifest_digest` 不同，本摘要绑定插件的实际文件：
     任一插件文件被篡改，或依赖声明变化，都会使既有用户授权失效，需要重新授权。
+
+    运行期数据目录由调用方通过 ``data_root`` 显式传入；该目录内的日志/配置/数据库
+    等可变状态不属于插件代码，不参与摘要计算。未传时不排除任何目录。
     """
     root = Path(plugin_root)
     if not root.is_dir():
         raise PluginSecurityError(f"插件目录不存在，无法计算内容摘要：{root}")
+    data_root_path = Path(data_root) if data_root is not None else None
     hasher = hashlib.sha256()
     hasher.update(_CONTENT_DIGEST_SCHEME.encode("utf-8"))
     hasher.update(b"\x00manifest\x00")
     hasher.update(json.dumps(_manifest_identity(manifest), ensure_ascii=False, sort_keys=True).encode("utf-8"))
     files = sorted(
-        (path for path in root.rglob("*") if path.is_file() and not _is_digest_ignored(path, root)),
+        (
+            path
+            for path in root.rglob("*")
+            if path.is_file()
+            and not _is_digest_ignored(path, root)
+            and not _is_digest_excluded_data_path(path, data_root_path)
+        ),
         key=lambda path: path.relative_to(root).as_posix(),
     )
     for path in files:
@@ -263,7 +289,13 @@ class PluginTrustStore:
     def get(self, plugin_id: str) -> PluginTrustRecord | None:
         return self._records.get(str(plugin_id))
 
-    def is_granted(self, manifest: Any, plugin_root: str | os.PathLike[str]) -> bool:
+    def is_granted(
+        self,
+        manifest: Any,
+        plugin_root: str | os.PathLike[str],
+        *,
+        data_root: str | os.PathLike[str] | None = None,
+    ) -> bool:
         """校验授权记录是否覆盖当前插件代码/依赖（内容摘要一致且未撤销）。
 
         旧版 ``manifest-1`` 授权在 manifest 摘要仍匹配时一次性升级为内容摘要，
@@ -273,11 +305,11 @@ class PluginTrustStore:
         if record is None or record.revoked:
             return False
         if record.digest_version != _CONTENT_DIGEST_SCHEME:
-            return self._migrate_legacy_grant(manifest, plugin_root, record)
+            return self._migrate_legacy_grant(manifest, plugin_root, record, data_root=data_root)
         if record.version != str(getattr(manifest, "version", "")):
             return False
         try:
-            digest = plugin_content_digest(manifest, plugin_root)
+            digest = plugin_content_digest(manifest, plugin_root, data_root=data_root)
         except PluginSecurityError:
             return False
         return record.digest == digest
@@ -287,6 +319,8 @@ class PluginTrustStore:
         manifest: Any,
         plugin_root: str | os.PathLike[str],
         record: PluginTrustRecord,
+        *,
+        data_root: str | os.PathLike[str] | None = None,
     ) -> bool:
         """把旧 manifest-only 授权升级为内容摘要授权（仅当 manifest 摘要匹配）。"""
         if record.digest_version != "manifest-1":
@@ -296,7 +330,7 @@ class PluginTrustStore:
         try:
             if record.digest != _manifest_digest(manifest):
                 return False
-            digest = plugin_content_digest(manifest, plugin_root)
+            digest = plugin_content_digest(manifest, plugin_root, data_root=data_root)
         except PluginSecurityError:
             return False
         record.digest = digest
@@ -310,11 +344,12 @@ class PluginTrustStore:
         *,
         plugin_root: str | os.PathLike[str],
         granted_by: str = "user",
+        data_root: str | os.PathLike[str] | None = None,
     ) -> PluginTrustRecord:
         record = PluginTrustRecord(
             plugin_id=str(getattr(manifest, "id", "")),
             version=str(getattr(manifest, "version", "")),
-            digest=plugin_content_digest(manifest, plugin_root),
+            digest=plugin_content_digest(manifest, plugin_root, data_root=data_root),
             granted_by=str(granted_by or "user"),
             granted_at=datetime.now(timezone.utc).isoformat(),
             permissions=tuple(map(str, getattr(manifest, "permissions", ()) or ())),
@@ -366,7 +401,13 @@ class PluginSecurityPolicy:
     first_party_roots: tuple[Path, ...] = _FIRST_PARTY_ROOTS
     enforce_runtime_guard: bool = True
 
-    def evaluate(self, manifest: Any, plugin_path: str | os.PathLike[str]) -> PluginSecurityDecision:
+    def evaluate(
+        self,
+        manifest: Any,
+        plugin_path: str | os.PathLike[str],
+        *,
+        data_root: str | os.PathLike[str] | None = None,
+    ) -> PluginSecurityDecision:
         trust = str(getattr(manifest, "trust", "unverified") or "unverified").strip().lower()
         path = Path(plugin_path).resolve()
         caps = security_capabilities()
@@ -408,7 +449,7 @@ class PluginSecurityPolicy:
 
         if trust == "trusted":
             store = self.trust_store
-            if store is not None and store.is_granted(manifest, plugin_path):
+            if store is not None and store.is_granted(manifest, plugin_path, data_root=data_root):
                 return PluginSecurityDecision(
                     allowed=True,
                     mode="in-process-guarded",

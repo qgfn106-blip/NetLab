@@ -234,7 +234,6 @@ const state = {
   docSlug: "",
   docGeo: null,
   plotkitGeo: null,
-  vscodeGeo: null,
   plotkitDock: false,
   settingsGeo: null,
   moduleGeo: null,
@@ -268,6 +267,8 @@ const state = {
     dirty: false,
     autosave: true,
     autosaveInterval: 6e4,
+    autosaveKeepRecent: 10,
+    autosaveKeepDaily: 1,
     autosavedAt: 0,
     recent: [],
     desktop: false

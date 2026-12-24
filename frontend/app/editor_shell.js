@@ -15,7 +15,6 @@ import { applyNumericProjectUi, markProjectDirty, saveProject, openProject, newP
 import { saveAutosaveSetting } from "./appearance_controls.js";
 import { exportAnalysisCsv } from "./analysis.js";
 import { openAnalysis } from "./ac_analysis.js";
-import { openVscode } from "./plotkit_frame.js";
 import { openDoc } from "./docs.js";
 import { openSettings, showGuide } from "./settings_guide.js";
 import { selectAll, copySelection, pasteClipboard, pushUndoSnapshot, undo, redo } from "./commands.js";
@@ -122,8 +121,6 @@ function menuDefinition() {
         { label: "\u8282\u70B9\u51FD\u6570", action: () => switchTab("node-fn") },
         { label: "\u8FDE\u63A5\u51FD\u6570", action: () => switchTab("edge-fn") },
         { label: "\u6A21\u5757\u4E0E\u6269\u5C55", action: () => switchTab("blocks") },
-        { sep: true },
-        { label: "\u4EE3\u7801\u5DE5\u4F5C\u533A\uFF08VS Code\uFF09", hint: "\u672C\u5730 IDE \xB7 \u7EC8\u7AEF / \u6269\u5C55 / \u8C03\u8BD5", action: () => void openVscode() },
         { sep: true },
         { label: "\u6027\u80FD\u9762\u677F", action: () => switchTab("analysis") },
         { label: "\u7F13\u5B58\u4F53\u68C0\u4E0E\u6E05\u7406\u2026", hint: "\u53EA\u6E05\u53EF\u518D\u751F\u6210\u7684\u7F13\u5B58\uFF0C\u4E0D\u78B0\u5DE5\u7A0B\u4E0E\u81EA\u52A8\u4FDD\u5B58", action: () => openCacheDialog() },

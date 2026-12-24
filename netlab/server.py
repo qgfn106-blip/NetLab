@@ -12,7 +12,7 @@ import threading
 from pathlib import Path
 from typing import Any
 
-from . import __version__, vscode_bridge
+from . import __version__
 from .bootstrap.container import AppContainer
 from .core.model.templates import build_template, template_catalog  # noqa: F401
 from .interfaces.http.app import (

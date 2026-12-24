@@ -62,21 +62,20 @@ function initAppearanceControls() {
     const seconds = Number($("#selAutosaveInterval").value);
     if (Number.isFinite(seconds)) void saveAutosaveSetting({ autosave_interval_seconds: seconds });
   });
-
   $("#segMapScale")?.addEventListener("click", (event) => {
     const btn = event.target?.closest("button[data-value]");
     if (!btn) return;
     const val = Number(btn.dataset.value);
     if (!Number.isFinite(val) || val <= 0) return;
     void setPref("mapScale", val);
-    toast(`图网络映射比例已设为 ${val}×`, "ok", 1800);
+    toast(`\u56FE\u7F51\u7EDC\u6620\u5C04\u6BD4\u4F8B\u5DF2\u8BBE\u4E3A ${val}\xD7`, "ok", 1800);
   });
   $("#segNodeShape")?.addEventListener("click", (event) => {
     const btn = event.target?.closest("button[data-value]");
     if (!btn || !state.ui) return;
     state.ui.nodeStyle = btn.dataset.value;
     const stBtn = $("#stNodeStyle");
-    if (stBtn) stBtn.textContent = btn.dataset.value === "dot" ? "节点·点" : btn.dataset.value === "box" ? "节点·框" : "节点·圆";
+    if (stBtn) stBtn.textContent = btn.dataset.value === "dot" ? "\u8282\u70B9\xB7\u70B9" : btn.dataset.value === "box" ? "\u8282\u70B9\xB7\u6846" : "\u8282\u70B9\xB7\u5706";
     syncPrefControls();
     requestDraw();
   });
@@ -103,7 +102,7 @@ function initAppearanceControls() {
     if (!sel || !state.ui) return;
     state.ui.grid = Math.max(5, Math.min(80, Number(sel.value) || 20));
     requestDraw();
-    toast(`网格间距已调整为 ${state.ui.grid} px`, "ok", 1600);
+    toast(`\u7F51\u683C\u95F4\u8DDD\u5DF2\u8C03\u6574\u4E3A ${state.ui.grid} px`, "ok", 1600);
   });
   $("#selGridSubdiv")?.addEventListener("change", () => {
     const sel = $("#selGridSubdiv");
@@ -111,10 +110,18 @@ function initAppearanceControls() {
     state.ui.gridSubdivisions = Math.max(1, Math.min(20, Number(sel.value) || 2));
     requestDraw();
   });
-  $("#btnSetGridToggle")?.addEventListener("click", () => { $("#stGrid")?.click(); });
-  $("#btnSetSnapToggle")?.addEventListener("click", () => { $("#stSnap")?.click(); });
-  $("#btnSetSnapMarkToggle")?.addEventListener("click", () => { $("#stSnapMark")?.click(); });
-  $("#btnSetOrthoToggle")?.addEventListener("click", () => { $("#stOrtho")?.click(); });
+  $("#btnSetGridToggle")?.addEventListener("click", () => {
+    $("#stGrid")?.click();
+  });
+  $("#btnSetSnapToggle")?.addEventListener("click", () => {
+    $("#stSnap")?.click();
+  });
+  $("#btnSetSnapMarkToggle")?.addEventListener("click", () => {
+    $("#stSnapMark")?.click();
+  });
+  $("#btnSetOrthoToggle")?.addEventListener("click", () => {
+    $("#stOrtho")?.click();
+  });
   $("#inpAutosaveKeepRecent")?.addEventListener("change", () => {
     const inp = $("#inpAutosaveKeepRecent");
     const keep = Math.max(1, Math.min(200, Math.round(Number(inp?.value) || 10)));
@@ -132,12 +139,12 @@ function initAppearanceControls() {
   const renderBackupHistory = async () => {
     const host = $("#backupHistoryList");
     if (!host) return;
-    host.innerHTML = '<div class="backup-empty">正在加载历史备份…</div>';
+    host.innerHTML = '<div class="backup-empty">\u6B63\u5728\u52A0\u8F7D\u5386\u53F2\u5907\u4EFD\u2026</div>';
     const mod = await import("./project.js");
     const items = await mod.listAutosaveBackups();
     host.innerHTML = "";
     if (!items.length) {
-      host.innerHTML = '<div class="backup-empty">暂无历史自动备份</div>';
+      host.innerHTML = '<div class="backup-empty">\u6682\u65E0\u5386\u53F2\u81EA\u52A8\u5907\u4EFD</div>';
       return;
     }
     for (const item of items) {
@@ -150,23 +157,23 @@ function initAppearanceControls() {
       nm.textContent = item.name;
       const tm = document.createElement("span");
       tm.className = "backup-history-time";
-      const kb = item.size > 0 ? ` · ${(item.size / 1024).toFixed(1)} KB` : "";
-      const src = item.source === "workspace" ? "工程快照" : "本地备份";
-      tm.textContent = `${item.created.replace("T", " ").slice(0, 19)} · ${src}${kb}`;
+      const kb = item.size > 0 ? ` \xB7 ${(item.size / 1024).toFixed(1)} KB` : "";
+      const src = item.source === "workspace" ? "\u5DE5\u7A0B\u5FEB\u7167" : "\u672C\u5730\u5907\u4EFD";
+      tm.textContent = `${item.created.replace("T", " ").slice(0, 19)} \xB7 ${src}${kb}`;
       meta.append(nm, tm);
       const actions = document.createElement("div");
       actions.className = "backup-history-actions";
       const btnRestore = document.createElement("button");
       btnRestore.type = "button";
       btnRestore.className = "btn tiny primary";
-      btnRestore.textContent = "恢复";
+      btnRestore.textContent = "\u6062\u590D";
       btnRestore.addEventListener("click", async () => {
         await mod.restoreAutosaveBackup(item);
       });
       const btnDel = document.createElement("button");
       btnDel.type = "button";
       btnDel.className = "btn tiny";
-      btnDel.textContent = "删除";
+      btnDel.textContent = "\u5220\u9664";
       btnDel.addEventListener("click", async () => {
         const ok = await mod.deleteAutosaveBackup(item);
         if (ok) void renderBackupHistory();
@@ -176,10 +183,12 @@ function initAppearanceControls() {
       host.appendChild(row);
     }
   };
-  $("#btnRefreshBackups")?.addEventListener("click", () => { void renderBackupHistory(); });
+  $("#btnRefreshBackups")?.addEventListener("click", () => {
+    void renderBackupHistory();
+  });
   $("#btnCreateBackupNow")?.addEventListener("click", async () => {
     const mod = await import("./project.js");
-    if (await mod.createManualBackup("手动备份")) void renderBackupHistory();
+    if (await mod.createManualBackup("\u624B\u52A8\u5907\u4EFD")) void renderBackupHistory();
   });
   const bindAppearSeg = (id, key, numeric) => {
     $(id)?.addEventListener("click", (event) => {

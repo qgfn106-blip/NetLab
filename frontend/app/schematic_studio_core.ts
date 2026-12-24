@@ -1,25 +1,21 @@
 /**
  * NetLab 独立原理图编辑器 — 共享类型与纯逻辑辅助（从 schematic_studio.ts 拆出）
  */
-
 import { state, ui } from './state.js';
 import { closeModal } from './dialogs_build.js';
 import { el, div, button } from './ui.js';
 import { gbSymbolPins, gbSymbolSpec, gbSymbolOffset } from './gb_symbols.js';
 import { normalisePoints, orthogonalPoints } from './wire_route.js';
-
 export type Pt = { x: number; y: number };
 export type MirrorMode = '' | 'x' | 'y' | 'xy';
 export type LayerId = 'frame' | 'wires' | 'symbols' | 'labels' | 'annotations';
 export type StudioTool = 'select' | 'wire' | 'junction' | 'text';
-
 export interface StudioLayer {
   id: LayerId;
   name: string;
   visible: boolean;
   locked: boolean;
 }
-
 export interface StudioPin {
   name: string;
   x: number;
@@ -27,7 +23,6 @@ export interface StudioPin {
   nx: number;
   ny: number;
 }
-
 export interface StudioDevice {
   id: string;
   kind: string;
@@ -41,7 +36,6 @@ export interface StudioDevice {
   labelOffset: Pt;
   valueOffset: Pt;
 }
-
 export interface StudioJunction {
   id: string;
   name: string;
@@ -49,7 +43,6 @@ export interface StudioJunction {
   y: number;
   kind: 'junction' | 'ground';
 }
-
 export interface StudioWire {
   id: string;
   fromNodeId: string;
@@ -59,7 +52,6 @@ export interface StudioWire {
   points: Pt[];
   manual: boolean;
 }
-
 export interface StudioText {
   id: string;
   content: string;
@@ -68,7 +60,6 @@ export interface StudioText {
   fontSize: number;
   color: string;
 }
-
 export interface StudioDoc {
   schema: 'netlab-studio-doc/1';
   grid: number;
@@ -81,24 +72,20 @@ export interface StudioDoc {
   wires: StudioWire[];
   texts: StudioText[];
 }
-
 export interface OpenStandaloneStudioOptions {
   notify?: (message: string, kind?: string) => void;
   title?: string;
 }
-
 export const DEFAULT_GRID = 20;
 export const DEFAULT_SUBDIVISIONS = 2;
 export const SVG_NS = 'http://www.w3.org/2000/svg';
 export const STYLE_ID = 'netlab-studio-v2-styles';
-
 export interface FallbackSymbolDef {
   label: string;
   prefix: string;
   pins: Array<{ name: string; x: number; y: number }>;
   svg: string;
 }
-
 /** 常用元件内置符号（当 gb.json 未加载或处于其他/经典模式时提供网格对齐兜底）。 */
 export const FALLBACK_SYMBOLS: Record<string, FallbackSymbolDef> = {
   resistor: {
@@ -164,34 +151,28 @@ export const FALLBACK_SYMBOLS: Record<string, FallbackSymbolDef> = {
     svg: '<line x1="-20" y1="0" x2="-8" y2="0" stroke="currentColor" stroke-width="1.6"/><circle cx="-8" cy="0" r="2.2" fill="none" stroke="currentColor" stroke-width="1.4"/><line x1="-6" y1="1" x2="7" y2="8" stroke="currentColor" stroke-width="1.6"/><circle cx="8" cy="0" r="2.2" fill="none" stroke="currentColor" stroke-width="1.4"/><line x1="8" y1="0" x2="20" y2="0" stroke="currentColor" stroke-width="1.6"/>',
   },
 };
-
 export function effectiveGridStep(grid: number, subdivisions: number): number {
   const safeGrid = Math.max(1, Number(grid) || DEFAULT_GRID);
   const safeSub = Math.max(1, Math.min(20, Math.round(Number(subdivisions) || DEFAULT_SUBDIVISIONS)));
   return Math.round((safeGrid / safeSub) * 1e6) / 1e6;
 }
-
 export function snap(v: number, step: number): number {
   const safeStep = Number.isFinite(step) && step > 0 ? step : 1;
   const rounded = Math.round(v / safeStep) * safeStep;
   const cleaned = Math.round(rounded * 1e6) / 1e6;
   return Object.is(cleaned, -0) ? 0 : cleaned;
 }
-
 export function uid(prefix: string): string {
   return `${prefix}-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 6)}`;
 }
-
 export function escapeXml(text: string): string {
   return String(text ?? '').replace(/[<>&"]/g, (ch) => (
     { '<': '&lt;', '>': '&gt;', '&': '&amp;', '"': '&quot;' }[ch] || ch
   ));
 }
-
 export function isOnGrid(val: number, step: number): boolean {
   return Math.abs(val - Math.round(val / step) * step) < 1e-4;
 }
-
 export function rawPinsForKind(kind: string): Array<{ name: string; x: number; y: number }> {
   const gbPins = gbSymbolPins(kind);
   if (gbPins && gbPins.length) return gbPins.map((p) => ({ name: p.name, x: p.x, y: p.y }));

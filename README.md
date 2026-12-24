@@ -138,6 +138,8 @@ python -m netlab.desktop
 
 | 日期 | 更新内容 |
 |---|---|
+| 2026-12-24 | feat(netlab): 落地 2026-12-24 源码复核优化包 |
+| 2026-12-24 | feat(schematic): ??????????????? (#103) |
 | 2026-12-24 | feat(schematic): 原理图编辑器网格对齐与交互升级 |
 | 2026-12-24 | fix(schematic): 按源码审计报告修复原理图绘制与导出 |
 | 2026-12-21 | feat(frontend): 原理图第二轮反馈：classic 框符号、mirror 引脚、studio 实时编辑 |
@@ -156,8 +158,6 @@ python -m netlab.desktop
 | 2026-12-12 | fix(r05): 收敛技术复审遗留缺陷 |
 | 2026-12-06 | docs(release): correct published Windows asset sizes |
 | 2026-12-06 | fix(release): parse version robustly in portable packaging |
-| 2026-12-06 | fix(ci): split plugin center UI helpers and refresh README changelog |
-| 2026-12-06 | feat: complete A01-A18 architecture convergence and Windows release |
 
 <!-- END LAST 20 UPDATES -->
 

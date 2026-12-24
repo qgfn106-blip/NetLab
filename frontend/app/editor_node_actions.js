@@ -534,14 +534,14 @@ async function deleteSelection() {
 async function autoLayout() {
   const nodes = state.scene?.nodes || [];
   if (!nodes.length) {
-    toast("画布中还没有节点", "info", 1800);
+    toast("\u753B\u5E03\u4E2D\u8FD8\u6CA1\u6709\u8282\u70B9", "info", 1800);
     return;
   }
   await pushUndoSnapshot();
   const edges = (state.scene?.edges || []).filter((edge) => edge.enabled);
   const ids = new Set(nodes.map((node) => node.id));
-  const adjIn = new Map();
-  const adjOut = new Map();
+  const adjIn = /* @__PURE__ */ new Map();
+  const adjOut = /* @__PURE__ */ new Map();
   for (const node of nodes) {
     adjIn.set(node.id, []);
     adjOut.set(node.id, []);
@@ -551,9 +551,9 @@ async function autoLayout() {
     adjOut.get(edge.source).push(edge.target);
     adjIn.get(edge.target).push(edge.source);
   }
-  const indeg = new Map();
+  const indeg = /* @__PURE__ */ new Map();
   for (const node of nodes) indeg.set(node.id, (adjIn.get(node.id) || []).length);
-  const layer = new Map();
+  const layer = /* @__PURE__ */ new Map();
   const queue = [];
   for (const node of nodes) {
     if (state.mode === "circuit" && node.kind === "ground") {
@@ -568,7 +568,7 @@ async function autoLayout() {
     layer.set(nodes[0].id, 0);
     queue.push(nodes[0].id);
   }
-  const visited = new Set();
+  const visited = /* @__PURE__ */ new Set();
   while (visited.size < nodes.length) {
     if (!queue.length) {
       let pick = null;
@@ -576,7 +576,10 @@ async function autoLayout() {
       for (const n of nodes) {
         if (visited.has(n.id)) continue;
         const d = indeg.get(n.id) || 0;
-        if (d < bestDeg) { bestDeg = d; pick = n; }
+        if (d < bestDeg) {
+          bestDeg = d;
+          pick = n;
+        }
       }
       if (!pick) break;
       if (!layer.has(pick.id)) layer.set(pick.id, 0);
@@ -595,7 +598,7 @@ async function autoLayout() {
       if ((indeg.get(next) || 0) === 0 && !visited.has(next)) queue.push(next);
     }
   }
-  const groups = new Map();
+  const groups = /* @__PURE__ */ new Map();
   for (const node of nodes) {
     const level = layer.get(node.id) || 0;
     if (!groups.has(level)) groups.set(level, []);
@@ -614,10 +617,10 @@ async function autoLayout() {
       const prev = posIndex(groups.get(levels[li - 1]));
       const cur = groups.get(levels[li]);
       cur.sort((a, b) => {
-        const pa = (adjIn.get(a.id) || []).map((id) => prev.get(id)).filter((v) => v !== undefined);
-        const pb = (adjIn.get(b.id) || []).map((id) => prev.get(id)).filter((v) => v !== undefined);
-        const ba = pa.length ? pa.reduce((s2, v) => s2 + v, 0) / pa.length : cur.indexOf(a);
-        const bb = pb.length ? pb.reduce((s2, v) => s2 + v, 0) / pb.length : cur.indexOf(b);
+        const pa = (adjIn.get(a.id) || []).map((id) => prev.get(id)).filter((v) => v !== void 0);
+        const pb = (adjIn.get(b.id) || []).map((id) => prev.get(id)).filter((v) => v !== void 0);
+        const ba = pa.length ? pa.reduce((s, v) => s + v, 0) / pa.length : cur.indexOf(a);
+        const bb = pb.length ? pb.reduce((s, v) => s + v, 0) / pb.length : cur.indexOf(b);
         return ba - bb;
       });
     }
@@ -625,18 +628,18 @@ async function autoLayout() {
       const next = posIndex(groups.get(levels[li + 1]));
       const cur = groups.get(levels[li]);
       cur.sort((a, b) => {
-        const sa = (adjOut.get(a.id) || []).map((id) => next.get(id)).filter((v) => v !== undefined);
-        const sb = (adjOut.get(b.id) || []).map((id) => next.get(id)).filter((v) => v !== undefined);
-        const ba = sa.length ? sa.reduce((s2, v) => s2 + v, 0) / sa.length : cur.indexOf(a);
-        const bb = sb.length ? sb.reduce((s2, v) => s2 + v, 0) / sb.length : cur.indexOf(b);
+        const sa = (adjOut.get(a.id) || []).map((id) => next.get(id)).filter((v) => v !== void 0);
+        const sb = (adjOut.get(b.id) || []).map((id) => next.get(id)).filter((v) => v !== void 0);
+        const ba = sa.length ? sa.reduce((s, v) => s + v, 0) / sa.length : cur.indexOf(a);
+        const bb = sb.length ? sb.reduce((s, v) => s + v, 0) / sb.length : cur.indexOf(b);
         return ba - bb;
       });
     }
   }
   const scale = Math.max(0.4, Math.min(3, Number(state.prefs?.mapScale) || 1));
   const gridStep = Math.max(5, Number(state.ui?.grid) || 20);
-  const rankSpacing = Math.round((180 * scale) / gridStep) * gridStep;
-  const laneSpacing = Math.round((96 * scale) / gridStep) * gridStep;
+  const rankSpacing = Math.round(180 * scale / gridStep) * gridStep;
+  const laneSpacing = Math.round(96 * scale / gridStep) * gridStep;
   const mid = (levels[0] + levels[levels.length - 1]) / 2;
   const old = new Map(nodes.map((node) => [node.id, { x: node.position.x, y: node.position.y }]));
   const snapVal = (v) => Math.round(v / gridStep) * gridStep;
@@ -651,11 +654,11 @@ async function autoLayout() {
   try {
     const items = nodes.map((node) => ({
       id: node.id,
-      position: { x: Number(node.position.x.toFixed(3)), y: Number(node.position.y.toFixed(3)) },
+      position: { x: Number(node.position.x.toFixed(3)), y: Number(node.position.y.toFixed(3)) }
     }));
     await jsonRequest(ENDPOINTS.positions, "POST", { positions: items });
     fitView();
-    toast("已按 EDA 分层重心法重新布局（可 Ctrl+Z 撤回）", "ok", 2200);
+    toast("\u5DF2\u6309 EDA \u5206\u5C42\u91CD\u5FC3\u6CD5\u91CD\u65B0\u5E03\u5C40\uFF08\u53EF Ctrl+Z \u64A4\u56DE\uFF09", "ok", 2200);
   } catch (error) {
     for (const node of nodes) {
       const previous = old.get(node.id);
@@ -665,10 +668,9 @@ async function autoLayout() {
       }
     }
     requestDraw();
-    toast(`自动布局失败：${error.message}`, "error", 6000);
+    toast(`\u81EA\u52A8\u5E03\u5C40\u5931\u8D25\uFF1A${error.message}`, "error", 6e3);
   }
 }
-
 async function insertJunctionOnEdge(edgeId, screenX, screenY) {
   const edge = edgeById(edgeId);
   if (!edge || edge.kind !== "wire") {

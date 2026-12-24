@@ -161,12 +161,13 @@ function importDocFromCurrentScene(grid = DEFAULT_GRID, subdivisions = DEFAULT_S
   const safeSub = Math.max(1, Math.min(20, Math.round(Number(subdivisions) || DEFAULT_SUBDIVISIONS)));
   const step = effectiveGridStep(safeGrid, safeSub);
   const mapScale = Math.max(0.25, Math.min(2.5, Number(state.prefs?.mapScale) || 1));
+  const normScale = mapScale;
   const devices = [];
   const junctions = [];
   const nodePosMap = /* @__PURE__ */ new Map();
   for (const node of scene?.nodes || []) {
     const pos = node.position || { x: 0, y: 0 };
-    const snappedNode = { x: snap(pos.x * mapScale, step), y: snap(pos.y * mapScale, step) };
+    const snappedNode = { x: snap(pos.x * normScale, step), y: snap(pos.y * normScale, step) };
     nodePosMap.set(node.id, snappedNode);
     if (node.kind === "node" || node.kind === "ground") {
       junctions.push({
@@ -186,8 +187,8 @@ function importDocFromCurrentScene(grid = DEFAULT_GRID, subdivisions = DEFAULT_S
       kind: String(node.params?.element || ""),
       name: String(node.name || node.id),
       value: formatDeviceValue(node.params),
-      x: pos.x * mapScale,
-      y: pos.y * mapScale,
+      x: pos.x * normScale,
+      y: pos.y * normScale,
       rotation: Number(node.data?.rotation) || 0,
       mirror,
       pins: [],
@@ -289,76 +290,223 @@ function ensureStudioStyles() {
   `;
   document.head.appendChild(style);
 }
-export {
-  DEFAULT_GRID,
-  DEFAULT_SUBDIVISIONS,
-  FALLBACK_SYMBOLS,
-  STYLE_ID,
-  SVG_NS,
-  computeDevicePins,
-  effectiveGridStep,
-  ensureStudioStyles,
-  escapeXml,
-  formatDeviceValue,
-  importDocFromCurrentScene,
-  isOnGrid,
-  rawPinsForKind,
-  routeWithStubs,
-  snap,
-  snapDeviceByBestPin,
-  transformPinLocal,
-  uid
+const UNIVERSAL_CATEGORY_LABELS = {
+  circuit: "\u7535\u8DEF\u56FE",
+  flow: "\u6D41\u7A0B\u56FE",
+  control: "\u63A7\u5236\u7F51\u7EDC",
+  block: "\u65B9\u6846\u56FE",
+  nn: "\u795E\u7ECF\u7F51\u7EDC"
 };
-
-export const UNIVERSAL_CATEGORY_LABELS = {
-  circuit: "电路图",
-  flow: "流程图",
-  control: "控制网络",
-  block: "方框图",
-  nn: "神经网络",
+const UNIVERSAL_SYMBOLS = {
+  // 流程图
+  flow_start: {
+    category: "flow",
+    label: "\u5F00\u59CB/\u7ED3\u675F",
+    prefix: "S",
+    pins: [{ name: "in", x: -20, y: 0 }, { name: "out", x: 20, y: 0 }],
+    svg: '<rect x="-18" y="-10" width="36" height="20" rx="10" fill="none" stroke="currentColor" stroke-width="1.6"/>'
+  },
+  flow_process: {
+    category: "flow",
+    label: "\u5904\u7406\u6B65\u9AA4",
+    prefix: "P",
+    pins: [{ name: "in", x: -20, y: 0 }, { name: "out", x: 20, y: 0 }, { name: "t", x: 0, y: -20 }, { name: "b", x: 0, y: 20 }],
+    svg: '<rect x="-18" y="-12" width="36" height="24" rx="3" fill="none" stroke="currentColor" stroke-width="1.6"/>'
+  },
+  flow_decision: {
+    category: "flow",
+    label: "\u5224\u65AD\u5206\u652F",
+    prefix: "IF",
+    pins: [{ name: "in", x: -20, y: 0 }, { name: "yes", x: 20, y: 0 }, { name: "no", x: 0, y: 20 }],
+    svg: '<polygon points="0,-16 18,0 0,16 -18,0" fill="none" stroke="currentColor" stroke-width="1.6"/>'
+  },
+  flow_io: {
+    category: "flow",
+    label: "\u8F93\u5165/\u8F93\u51FA",
+    prefix: "IO",
+    pins: [{ name: "in", x: -20, y: 0 }, { name: "out", x: 20, y: 0 }],
+    svg: '<polygon points="-14,-11 20,-11 14,11 -20,11" fill="none" stroke="currentColor" stroke-width="1.6"/>'
+  },
+  flow_sub: {
+    category: "flow",
+    label: "\u5B50\u6D41\u7A0B",
+    prefix: "SUB",
+    pins: [{ name: "in", x: -20, y: 0 }, { name: "out", x: 20, y: 0 }],
+    svg: '<rect x="-18" y="-12" width="36" height="24" fill="none" stroke="currentColor" stroke-width="1.6"/><line x1="-13" y1="-12" x2="-13" y2="12" stroke="currentColor" stroke-width="1.2"/><line x1="13" y1="-12" x2="13" y2="12" stroke="currentColor" stroke-width="1.2"/>'
+  },
+  flow_data: {
+    category: "flow",
+    label: "\u6570\u636E\u5B58\u50A8",
+    prefix: "DB",
+    pins: [{ name: "in", x: -20, y: 0 }, { name: "out", x: 20, y: 0 }],
+    svg: '<ellipse cx="0" cy="-9" rx="14" ry="4" fill="none" stroke="currentColor" stroke-width="1.5"/><path d="M-14 -9 V9 A14 4 0 0 0 14 9 V-9" fill="none" stroke="currentColor" stroke-width="1.5"/>'
+  },
+  // 控制网络
+  ctrl_sum: {
+    category: "control",
+    label: "\u6C42\u548C\u70B9 \xB1",
+    prefix: "SUM",
+    pins: [{ name: "in1", x: -20, y: 0 }, { name: "in2", x: 0, y: 20 }, { name: "out", x: 20, y: 0 }],
+    svg: '<circle cx="0" cy="0" r="12" fill="none" stroke="currentColor" stroke-width="1.6"/><line x1="-8" y1="-8" x2="8" y2="8" stroke="currentColor" stroke-width="1.2"/><line x1="8" y1="-8" x2="-8" y2="8" stroke="currentColor" stroke-width="1.2"/>'
+  },
+  ctrl_gain: {
+    category: "control",
+    label: "\u6BD4\u4F8B K",
+    prefix: "K",
+    pins: [{ name: "in", x: -20, y: 0 }, { name: "out", x: 20, y: 0 }],
+    svg: '<polygon points="-14,-13 -14,13 16,0" fill="none" stroke="currentColor" stroke-width="1.6"/><text x="-4" y="4" font-size="9" text-anchor="middle" fill="currentColor">K</text>'
+  },
+  ctrl_integrator: {
+    category: "control",
+    label: "\u79EF\u5206 1/s",
+    prefix: "INT",
+    pins: [{ name: "in", x: -20, y: 0 }, { name: "out", x: 20, y: 0 }],
+    svg: '<rect x="-18" y="-12" width="36" height="24" rx="2" fill="none" stroke="currentColor" stroke-width="1.6"/><text x="0" y="4" font-size="10" text-anchor="middle" fill="currentColor">1/s</text>'
+  },
+  ctrl_tf: {
+    category: "control",
+    label: "\u4F20\u9012\u51FD\u6570 G(s)",
+    prefix: "G",
+    pins: [{ name: "in", x: -20, y: 0 }, { name: "out", x: 20, y: 0 }],
+    svg: '<rect x="-18" y="-13" width="36" height="26" rx="2" fill="none" stroke="currentColor" stroke-width="1.6"/><text x="0" y="4" font-size="9" text-anchor="middle" fill="currentColor">G(s)</text>'
+  },
+  ctrl_pid: {
+    category: "control",
+    label: "PID \u63A7\u5236\u5668",
+    prefix: "PID",
+    pins: [{ name: "in", x: -20, y: 0 }, { name: "out", x: 20, y: 0 }],
+    svg: '<rect x="-18" y="-13" width="36" height="26" rx="2" fill="none" stroke="currentColor" stroke-width="1.6"/><text x="0" y="4" font-size="9" text-anchor="middle" fill="currentColor">PID</text>'
+  },
+  ctrl_sat: {
+    category: "control",
+    label: "\u9650\u5E45\u9971\u548C",
+    prefix: "SAT",
+    pins: [{ name: "in", x: -20, y: 0 }, { name: "out", x: 20, y: 0 }],
+    svg: '<rect x="-16" y="-13" width="32" height="26" fill="none" stroke="currentColor" stroke-width="1.5"/><polyline points="-12,7 -5,7 5,-7 12,-7" fill="none" stroke="currentColor" stroke-width="1.5"/>'
+  },
+  ctrl_delay: {
+    category: "control",
+    label: "\u65F6\u6EDE e\u207B\u02E2\u1D40",
+    prefix: "DLY",
+    pins: [{ name: "in", x: -20, y: 0 }, { name: "out", x: 20, y: 0 }],
+    svg: '<rect x="-18" y="-12" width="36" height="24" rx="2" fill="none" stroke="currentColor" stroke-width="1.6"/><text x="0" y="4" font-size="9" text-anchor="middle" fill="currentColor">e\u207B\u02E2\u1D40</text>'
+  },
+  ctrl_step: {
+    category: "control",
+    label: "\u9636\u8DC3\u8F93\u5165",
+    prefix: "STP",
+    pins: [{ name: "out", x: 20, y: 0 }],
+    svg: '<rect x="-16" y="-12" width="32" height="24" fill="none" stroke="currentColor" stroke-width="1.5"/><polyline points="-12,6 -2,6 -2,-6 12,-6" fill="none" stroke="currentColor" stroke-width="1.5"/>'
+  },
+  // 方框图
+  blk_module: {
+    category: "block",
+    label: "\u529F\u80FD\u65B9\u6846",
+    prefix: "M",
+    pins: [{ name: "in1", x: -20, y: 0 }, { name: "out1", x: 20, y: 0 }, { name: "top", x: 0, y: -20 }, { name: "bot", x: 0, y: 20 }],
+    svg: '<rect x="-18" y="-14" width="36" height="28" rx="4" fill="none" stroke="currentColor" stroke-width="1.7"/>'
+  },
+  blk_bus: {
+    category: "block",
+    label: "\u603B\u7EBF\u6C47\u6D41",
+    prefix: "BUS",
+    pins: [{ name: "p1", x: -20, y: -10 }, { name: "p2", x: -20, y: 10 }, { name: "out", x: 20, y: 0 }],
+    svg: '<line x1="-6" y1="-16" x2="-6" y2="16" stroke="currentColor" stroke-width="3.2"/><line x1="-20" y1="-10" x2="-6" y2="-10" stroke="currentColor" stroke-width="1.4"/><line x1="-20" y1="10" x2="-6" y2="10" stroke="currentColor" stroke-width="1.4"/><line x1="-6" y1="0" x2="20" y2="0" stroke="currentColor" stroke-width="2"/>'
+  },
+  blk_interface: {
+    category: "block",
+    label: "\u7CFB\u7EDF\u63A5\u53E3",
+    prefix: "IF",
+    pins: [{ name: "in", x: -20, y: 0 }, { name: "out", x: 20, y: 0 }],
+    svg: '<polygon points="-18,-10 10,-10 18,0 10,10 -18,10" fill="none" stroke="currentColor" stroke-width="1.6"/>'
+  },
+  blk_mux: {
+    category: "block",
+    label: "\u591A\u8DEF\u590D\u7528",
+    prefix: "MUX",
+    pins: [{ name: "a", x: -20, y: -10 }, { name: "b", x: -20, y: 10 }, { name: "out", x: 20, y: 0 }],
+    svg: '<polygon points="-10,-16 10,-8 10,8 -10,16" fill="none" stroke="currentColor" stroke-width="1.6"/>'
+  },
+  blk_demux: {
+    category: "block",
+    label: "\u89E3\u590D\u7528\u5668",
+    prefix: "DMX",
+    pins: [{ name: "in", x: -20, y: 0 }, { name: "a", x: 20, y: -10 }, { name: "b", x: 20, y: 10 }],
+    svg: '<polygon points="-10,-8 10,-16 10,16 -10,8" fill="none" stroke="currentColor" stroke-width="1.6"/>'
+  },
+  blk_sensor: {
+    category: "block",
+    label: "\u4F20\u611F\u5668",
+    prefix: "SEN",
+    pins: [{ name: "in", x: -20, y: 0 }, { name: "out", x: 20, y: 0 }],
+    svg: '<circle cx="0" cy="0" r="12" fill="none" stroke="currentColor" stroke-width="1.6"/><text x="0" y="4" font-size="9" text-anchor="middle" fill="currentColor">S</text>'
+  },
+  // 神经网络
+  nn_input: {
+    category: "nn",
+    label: "\u8F93\u5165\u5C42 Input",
+    prefix: "IN",
+    pins: [{ name: "out", x: 20, y: 0 }],
+    svg: '<rect x="-16" y="-14" width="32" height="28" rx="6" fill="none" stroke="currentColor" stroke-width="1.6"/><text x="0" y="4" font-size="8.5" text-anchor="middle" fill="currentColor">IN</text>'
+  },
+  nn_dense: {
+    category: "nn",
+    label: "\u5168\u8FDE\u63A5 Dense",
+    prefix: "FC",
+    pins: [{ name: "in", x: -20, y: 0 }, { name: "out", x: 20, y: 0 }],
+    svg: '<rect x="-18" y="-14" width="36" height="28" rx="3" fill="none" stroke="currentColor" stroke-width="1.6"/><text x="0" y="4" font-size="8.5" text-anchor="middle" fill="currentColor">FC</text>'
+  },
+  nn_conv: {
+    category: "nn",
+    label: "\u5377\u79EF Conv2D",
+    prefix: "CV",
+    pins: [{ name: "in", x: -20, y: 0 }, { name: "out", x: 20, y: 0 }],
+    svg: '<rect x="-18" y="-12" width="32" height="22" fill="none" stroke="currentColor" stroke-width="1.4"/><rect x="-14" y="-8" width="32" height="22" fill="none" stroke="currentColor" stroke-width="1.4"/><text x="2" y="6" font-size="7.5" text-anchor="middle" fill="currentColor">Conv</text>'
+  },
+  nn_pool: {
+    category: "nn",
+    label: "\u6C60\u5316 Pool",
+    prefix: "PL",
+    pins: [{ name: "in", x: -20, y: 0 }, { name: "out", x: 20, y: 0 }],
+    svg: '<polygon points="-16,-12 16,-8 16,8 -16,12" fill="none" stroke="currentColor" stroke-width="1.6"/><text x="0" y="4" font-size="8" text-anchor="middle" fill="currentColor">Pool</text>'
+  },
+  nn_act: {
+    category: "nn",
+    label: "\u6FC0\u6D3B ReLU/\u03C3",
+    prefix: "ACT",
+    pins: [{ name: "in", x: -20, y: 0 }, { name: "out", x: 20, y: 0 }],
+    svg: '<rect x="-16" y="-12" width="32" height="24" rx="4" fill="none" stroke="currentColor" stroke-width="1.5"/><polyline points="-11,6 -1,6 9,-6" fill="none" stroke="currentColor" stroke-width="1.6"/>'
+  },
+  nn_norm: {
+    category: "nn",
+    label: "\u5F52\u4E00\u5316 Norm",
+    prefix: "LN",
+    pins: [{ name: "in", x: -20, y: 0 }, { name: "out", x: 20, y: 0 }],
+    svg: '<rect x="-16" y="-12" width="32" height="24" rx="3" fill="none" stroke="currentColor" stroke-width="1.5"/><text x="0" y="4" font-size="8.5" text-anchor="middle" fill="currentColor">Norm</text>'
+  },
+  nn_attn: {
+    category: "nn",
+    label: "\u6CE8\u610F\u529B Attn",
+    prefix: "ATT",
+    pins: [{ name: "q", x: -20, y: -10 }, { name: "k", x: -20, y: 0 }, { name: "v", x: -20, y: 10 }, { name: "out", x: 20, y: 0 }],
+    svg: '<rect x="-18" y="-14" width="36" height="28" rx="4" fill="none" stroke="currentColor" stroke-width="1.6"/><text x="0" y="4" font-size="8" text-anchor="middle" fill="currentColor">Attn</text>'
+  },
+  nn_output: {
+    category: "nn",
+    label: "\u8F93\u51FA\u5C42 Out",
+    prefix: "OUT",
+    pins: [{ name: "in", x: -20, y: 0 }],
+    svg: '<rect x="-16" y="-14" width="32" height="28" rx="6" fill="none" stroke="currentColor" stroke-width="1.8"/><text x="0" y="4" font-size="8.5" text-anchor="middle" fill="currentColor">OUT</text>'
+  }
 };
-
-export const UNIVERSAL_SYMBOLS = {
-  flow_start: { category: "flow", label: "开始/结束", prefix: "S", pins: [{ name: "in", x: -20, y: 0 }, { name: "out", x: 20, y: 0 }], svg: '<rect x="-18" y="-10" width="36" height="20" rx="10" fill="none" stroke="currentColor" stroke-width="1.6"/>' },
-  flow_process: { category: "flow", label: "处理步骤", prefix: "P", pins: [{ name: "in", x: -20, y: 0 }, { name: "out", x: 20, y: 0 }, { name: "t", x: 0, y: -20 }, { name: "b", x: 0, y: 20 }], svg: '<rect x="-18" y="-12" width="36" height="24" rx="3" fill="none" stroke="currentColor" stroke-width="1.6"/>' },
-  flow_decision: { category: "flow", label: "判断分支", prefix: "IF", pins: [{ name: "in", x: -20, y: 0 }, { name: "yes", x: 20, y: 0 }, { name: "no", x: 0, y: 20 }], svg: '<polygon points="0,-16 18,0 0,16 -18,0" fill="none" stroke="currentColor" stroke-width="1.6"/>' },
-  flow_io: { category: "flow", label: "输入/输出", prefix: "IO", pins: [{ name: "in", x: -20, y: 0 }, { name: "out", x: 20, y: 0 }], svg: '<polygon points="-14,-11 20,-11 14,11 -20,11" fill="none" stroke="currentColor" stroke-width="1.6"/>' },
-  flow_sub: { category: "flow", label: "子流程", prefix: "SUB", pins: [{ name: "in", x: -20, y: 0 }, { name: "out", x: 20, y: 0 }], svg: '<rect x="-18" y="-12" width="36" height="24" fill="none" stroke="currentColor" stroke-width="1.6"/><line x1="-13" y1="-12" x2="-13" y2="12" stroke="currentColor" stroke-width="1.2"/><line x1="13" y1="-12" x2="13" y2="12" stroke="currentColor" stroke-width="1.2"/>' },
-  flow_data: { category: "flow", label: "数据存储", prefix: "DB", pins: [{ name: "in", x: -20, y: 0 }, { name: "out", x: 20, y: 0 }], svg: '<ellipse cx="0" cy="-9" rx="14" ry="4" fill="none" stroke="currentColor" stroke-width="1.5"/><path d="M-14 -9 V9 A14 4 0 0 0 14 9 V-9" fill="none" stroke="currentColor" stroke-width="1.5"/>' },
-  ctrl_sum: { category: "control", label: "求和点 ±", prefix: "SUM", pins: [{ name: "in1", x: -20, y: 0 }, { name: "in2", x: 0, y: 20 }, { name: "out", x: 20, y: 0 }], svg: '<circle cx="0" cy="0" r="12" fill="none" stroke="currentColor" stroke-width="1.6"/><line x1="-8" y1="-8" x2="8" y2="8" stroke="currentColor" stroke-width="1.2"/><line x1="8" y1="-8" x2="-8" y2="8" stroke="currentColor" stroke-width="1.2"/>' },
-  ctrl_gain: { category: "control", label: "比例 K", prefix: "K", pins: [{ name: "in", x: -20, y: 0 }, { name: "out", x: 20, y: 0 }], svg: '<polygon points="-14,-13 -14,13 16,0" fill="none" stroke="currentColor" stroke-width="1.6"/><text x="-4" y="4" font-size="9" text-anchor="middle" fill="currentColor">K</text>' },
-  ctrl_integrator: { category: "control", label: "积分 1/s", prefix: "INT", pins: [{ name: "in", x: -20, y: 0 }, { name: "out", x: 20, y: 0 }], svg: '<rect x="-18" y="-12" width="36" height="24" rx="2" fill="none" stroke="currentColor" stroke-width="1.6"/><text x="0" y="4" font-size="10" text-anchor="middle" fill="currentColor">1/s</text>' },
-  ctrl_tf: { category: "control", label: "传递函数 G(s)", prefix: "G", pins: [{ name: "in", x: -20, y: 0 }, { name: "out", x: 20, y: 0 }], svg: '<rect x="-18" y="-13" width="36" height="26" rx="2" fill="none" stroke="currentColor" stroke-width="1.6"/><text x="0" y="4" font-size="9" text-anchor="middle" fill="currentColor">G(s)</text>' },
-  ctrl_pid: { category: "control", label: "PID 控制器", prefix: "PID", pins: [{ name: "in", x: -20, y: 0 }, { name: "out", x: 20, y: 0 }], svg: '<rect x="-18" y="-13" width="36" height="26" rx="2" fill="none" stroke="currentColor" stroke-width="1.6"/><text x="0" y="4" font-size="9" text-anchor="middle" fill="currentColor">PID</text>' },
-  ctrl_sat: { category: "control", label: "限幅饱和", prefix: "SAT", pins: [{ name: "in", x: -20, y: 0 }, { name: "out", x: 20, y: 0 }], svg: '<rect x="-16" y="-13" width="32" height="26" fill="none" stroke="currentColor" stroke-width="1.5"/><polyline points="-12,7 -5,7 5,-7 12,-7" fill="none" stroke="currentColor" stroke-width="1.5"/>' },
-  ctrl_delay: { category: "control", label: "时滞 e⁻ˢᵀ", prefix: "DLY", pins: [{ name: "in", x: -20, y: 0 }, { name: "out", x: 20, y: 0 }], svg: '<rect x="-18" y="-12" width="36" height="24" rx="2" fill="none" stroke="currentColor" stroke-width="1.6"/><text x="0" y="4" font-size="9" text-anchor="middle" fill="currentColor">e⁻ˢᵀ</text>' },
-  ctrl_step: { category: "control", label: "阶跃输入", prefix: "STP", pins: [{ name: "out", x: 20, y: 0 }], svg: '<rect x="-16" y="-12" width="32" height="24" fill="none" stroke="currentColor" stroke-width="1.5"/><polyline points="-12,6 -2,6 -2,-6 12,-6" fill="none" stroke="currentColor" stroke-width="1.5"/>' },
-  blk_module: { category: "block", label: "功能方框", prefix: "M", pins: [{ name: "in1", x: -20, y: 0 }, { name: "out1", x: 20, y: 0 }, { name: "top", x: 0, y: -20 }, { name: "bot", x: 0, y: 20 }], svg: '<rect x="-18" y="-14" width="36" height="28" rx="4" fill="none" stroke="currentColor" stroke-width="1.7"/>' },
-  blk_bus: { category: "block", label: "总线汇流", prefix: "BUS", pins: [{ name: "p1", x: -20, y: -10 }, { name: "p2", x: -20, y: 10 }, { name: "out", x: 20, y: 0 }], svg: '<line x1="-6" y1="-16" x2="-6" y2="16" stroke="currentColor" stroke-width="3.2"/><line x1="-20" y1="-10" x2="-6" y2="-10" stroke="currentColor" stroke-width="1.4"/><line x1="-20" y1="10" x2="-6" y2="10" stroke="currentColor" stroke-width="1.4"/><line x1="-6" y1="0" x2="20" y2="0" stroke="currentColor" stroke-width="2"/>' },
-  blk_interface: { category: "block", label: "系统接口", prefix: "IF", pins: [{ name: "in", x: -20, y: 0 }, { name: "out", x: 20, y: 0 }], svg: '<polygon points="-18,-10 10,-10 18,0 10,10 -18,10" fill="none" stroke="currentColor" stroke-width="1.6"/>' },
-  blk_mux: { category: "block", label: "多路复用", prefix: "MUX", pins: [{ name: "a", x: -20, y: -10 }, { name: "b", x: -20, y: 10 }, { name: "out", x: 20, y: 0 }], svg: '<polygon points="-10,-16 10,-8 10,8 -10,16" fill="none" stroke="currentColor" stroke-width="1.6"/>' },
-  blk_demux: { category: "block", label: "解复用器", prefix: "DMX", pins: [{ name: "in", x: -20, y: 0 }, { name: "a", x: 20, y: -10 }, { name: "b", x: 20, y: 10 }], svg: '<polygon points="-10,-8 10,-16 10,16 -10,8" fill="none" stroke="currentColor" stroke-width="1.6"/>' },
-  blk_sensor: { category: "block", label: "传感器", prefix: "SEN", pins: [{ name: "in", x: -20, y: 0 }, { name: "out", x: 20, y: 0 }], svg: '<circle cx="0" cy="0" r="12" fill="none" stroke="currentColor" stroke-width="1.6"/><text x="0" y="4" font-size="9" text-anchor="middle" fill="currentColor">S</text>' },
-  nn_input: { category: "nn", label: "输入层 Input", prefix: "IN", pins: [{ name: "out", x: 20, y: 0 }], svg: '<rect x="-16" y="-14" width="32" height="28" rx="6" fill="none" stroke="currentColor" stroke-width="1.6"/><text x="0" y="4" font-size="8.5" text-anchor="middle" fill="currentColor">IN</text>' },
-  nn_dense: { category: "nn", label: "全连接 Dense", prefix: "FC", pins: [{ name: "in", x: -20, y: 0 }, { name: "out", x: 20, y: 0 }], svg: '<rect x="-18" y="-14" width="36" height="28" rx="3" fill="none" stroke="currentColor" stroke-width="1.6"/><text x="0" y="4" font-size="8.5" text-anchor="middle" fill="currentColor">FC</text>' },
-  nn_conv: { category: "nn", label: "卷积 Conv2D", prefix: "CV", pins: [{ name: "in", x: -20, y: 0 }, { name: "out", x: 20, y: 0 }], svg: '<rect x="-18" y="-12" width="32" height="22" fill="none" stroke="currentColor" stroke-width="1.4"/><rect x="-14" y="-8" width="32" height="22" fill="none" stroke="currentColor" stroke-width="1.4"/><text x="2" y="6" font-size="7.5" text-anchor="middle" fill="currentColor">Conv</text>' },
-  nn_pool: { category: "nn", label: "池化 Pool", prefix: "PL", pins: [{ name: "in", x: -20, y: 0 }, { name: "out", x: 20, y: 0 }], svg: '<polygon points="-16,-12 16,-8 16,8 -16,12" fill="none" stroke="currentColor" stroke-width="1.6"/><text x="0" y="4" font-size="8" text-anchor="middle" fill="currentColor">Pool</text>' },
-  nn_act: { category: "nn", label: "激活 ReLU/σ", prefix: "ACT", pins: [{ name: "in", x: -20, y: 0 }, { name: "out", x: 20, y: 0 }], svg: '<rect x="-16" y="-12" width="32" height="24" rx="4" fill="none" stroke="currentColor" stroke-width="1.5"/><polyline points="-11,6 -1,6 9,-6" fill="none" stroke="currentColor" stroke-width="1.6"/>' },
-  nn_norm: { category: "nn", label: "归一化 Norm", prefix: "LN", pins: [{ name: "in", x: -20, y: 0 }, { name: "out", x: 20, y: 0 }], svg: '<rect x="-16" y="-12" width="32" height="24" rx="3" fill="none" stroke="currentColor" stroke-width="1.5"/><text x="0" y="4" font-size="8.5" text-anchor="middle" fill="currentColor">Norm</text>' },
-  nn_attn: { category: "nn", label: "注意力 Attn", prefix: "ATT", pins: [{ name: "q", x: -20, y: -10 }, { name: "k", x: -20, y: 0 }, { name: "v", x: -20, y: 10 }, { name: "out", x: 20, y: 0 }], svg: '<rect x="-18" y="-14" width="36" height="28" rx="4" fill="none" stroke="currentColor" stroke-width="1.6"/><text x="0" y="4" font-size="8" text-anchor="middle" fill="currentColor">Attn</text>' },
-  nn_output: { category: "nn", label: "输出层 Out", prefix: "OUT", pins: [{ name: "in", x: -20, y: 0 }], svg: '<rect x="-16" y="-14" width="32" height="28" rx="6" fill="none" stroke="currentColor" stroke-width="1.8"/><text x="0" y="4" font-size="8.5" text-anchor="middle" fill="currentColor">OUT</text>' },
-};
-
-export function lookupSymbolDef(kind) {
+function lookupSymbolDef(kind) {
   return UNIVERSAL_SYMBOLS[kind] || FALLBACK_SYMBOLS[kind];
 }
-
-export function gridPinScale(grid) {
+function gridPinScale(grid) {
   const safe = Math.max(5, Number(grid) || DEFAULT_GRID);
-  return Math.round((safe / DEFAULT_GRID) * 1e4) / 1e4;
+  return Math.round(safe / DEFAULT_GRID * 1e4) / 1e4;
 }
-
-export function projectPointToSegment(p, a, b) {
+function projectPointToSegment(p, a, b) {
   const dx = b.x - a.x;
   const dy = b.y - a.y;
   const len2 = dx * dx + dy * dy;
@@ -367,16 +515,14 @@ export function projectPointToSegment(p, a, b) {
   const pt = { x: a.x + t * dx, y: a.y + t * dy };
   return { pt, dist: Math.hypot(p.x - pt.x, p.y - pt.y), t };
 }
-
-export const STUDIO_WORKSPACE_KEY = "netlab.studio.workspace.v2";
-
-export function saveStudioWorkspace(store) {
+const STUDIO_WORKSPACE_KEY = "netlab.studio.workspace.v2";
+function saveStudioWorkspace(store) {
   try {
     localStorage.setItem(STUDIO_WORKSPACE_KEY, JSON.stringify(store));
-  } catch (_err) {}
+  } catch (_err) {
+  }
 }
-
-export function loadStudioWorkspace() {
+function loadStudioWorkspace() {
   try {
     const raw = localStorage.getItem(STUDIO_WORKSPACE_KEY);
     if (!raw) return null;
@@ -387,11 +533,13 @@ export function loadStudioWorkspace() {
     return null;
   }
 }
-
-export function runStudioEdaLayout(doc, algorithm = "sugiyama") {
+function runStudioEdaLayout(doc, algorithm = "sugiyama") {
   const s = effectiveGridStep(doc.grid, doc.subdivisions);
   const scale = gridPinScale(doc.grid);
-  const nodeIds = [...doc.devices.map((d) => d.id), ...doc.junctions.map((j) => j.id)];
+  const nodeIds = [
+    ...doc.devices.map((d) => d.id),
+    ...doc.junctions.map((j) => j.id)
+  ];
   if (!nodeIds.length) return;
   const getPos = (id) => {
     const d = doc.devices.find((x) => x.id === id);
@@ -414,9 +562,12 @@ export function runStudioEdaLayout(doc, algorithm = "sugiyama") {
       j.y = snap(y, s);
     }
   };
-  const adjOut = new Map();
-  const adjIn = new Map();
-  for (const id of nodeIds) { adjOut.set(id, []); adjIn.set(id, []); }
+  const adjOut = /* @__PURE__ */ new Map();
+  const adjIn = /* @__PURE__ */ new Map();
+  for (const id of nodeIds) {
+    adjOut.set(id, []);
+    adjIn.set(id, []);
+  }
   for (const w of doc.wires) {
     if (adjOut.has(w.fromNodeId) && adjIn.has(w.toNodeId) && w.fromNodeId !== w.toNodeId) {
       adjOut.get(w.fromNodeId).push(w.toNodeId);
@@ -424,56 +575,75 @@ export function runStudioEdaLayout(doc, algorithm = "sugiyama") {
     }
   }
   if (algorithm === "force") {
-    const pos = new Map();
-    const disp = new Map();
+    const pos = /* @__PURE__ */ new Map();
+    const disp = /* @__PURE__ */ new Map();
     nodeIds.forEach((id, i) => {
       const p = getPos(id);
-      pos.set(id, { x: p.x || (i % 5) * 100 * scale, y: p.y || Math.floor(i / 5) * 80 * scale });
+      pos.set(id, { x: p.x || i % 5 * 100 * scale, y: p.y || Math.floor(i / 5) * 80 * scale });
       disp.set(id, { x: 0, y: 0 });
     });
     const k = 110 * scale;
     let temp = 80 * scale;
     for (let iter = 0; iter < 60; iter += 1) {
-      for (const id of nodeIds) { const d = disp.get(id); d.x = 0; d.y = 0; }
+      for (const id of nodeIds) {
+        const d = disp.get(id);
+        d.x = 0;
+        d.y = 0;
+      }
       for (let i = 0; i < nodeIds.length; i += 1) {
         for (let j = i + 1; j < nodeIds.length; j += 1) {
-          const u = nodeIds[i]; const v = nodeIds[j];
-          const pu = pos.get(u); const pv = pos.get(v);
-          let dx = pu.x - pv.x; let dy = pu.y - pv.y;
+          const u = nodeIds[i];
+          const v = nodeIds[j];
+          const pu = pos.get(u);
+          const pv = pos.get(v);
+          let dx = pu.x - pv.x;
+          let dy = pu.y - pv.y;
           const dist = Math.max(1, Math.hypot(dx, dy));
-          const rep = (k * k) / dist;
-          dx /= dist; dy /= dist;
-          disp.get(u).x += dx * rep; disp.get(u).y += dy * rep;
-          disp.get(v).x -= dx * rep; disp.get(v).y -= dy * rep;
+          const rep = k * k / dist;
+          dx /= dist;
+          dy /= dist;
+          disp.get(u).x += dx * rep;
+          disp.get(u).y += dy * rep;
+          disp.get(v).x -= dx * rep;
+          disp.get(v).y -= dy * rep;
         }
       }
       for (const w of doc.wires) {
-        const pu = pos.get(w.fromNodeId); const pv = pos.get(w.toNodeId);
+        const pu = pos.get(w.fromNodeId);
+        const pv = pos.get(w.toNodeId);
         if (!pu || !pv || w.fromNodeId === w.toNodeId) continue;
-        let dx = pu.x - pv.x; let dy = pu.y - pv.y;
+        let dx = pu.x - pv.x;
+        let dy = pu.y - pv.y;
         const dist = Math.max(1, Math.hypot(dx, dy));
-        const att = (dist * dist) / k;
-        dx /= dist; dy /= dist;
-        disp.get(w.fromNodeId).x -= dx * att; disp.get(w.fromNodeId).y -= dy * att;
-        disp.get(w.toNodeId).x += dx * att; disp.get(w.toNodeId).y += dy * att;
+        const att = dist * dist / k;
+        dx /= dist;
+        dy /= dist;
+        disp.get(w.fromNodeId).x -= dx * att;
+        disp.get(w.fromNodeId).y -= dy * att;
+        disp.get(w.toNodeId).x += dx * att;
+        disp.get(w.toNodeId).y += dy * att;
       }
       for (const id of nodeIds) {
-        const p = pos.get(id); const d = disp.get(id);
+        const p = pos.get(id);
+        const d = disp.get(id);
         const dl = Math.max(1e-6, Math.hypot(d.x, d.y));
         const stepLen = Math.min(dl, temp);
-        p.x += (d.x / dl) * stepLen;
-        p.y += (d.y / dl) * stepLen;
+        p.x += d.x / dl * stepLen;
+        p.y += d.y / dl * stepLen;
       }
       temp *= 0.94;
     }
-    for (const id of nodeIds) { const p = pos.get(id); setPos(id, p.x, p.y); }
+    for (const id of nodeIds) {
+      const p = pos.get(id);
+      setPos(id, p.x, p.y);
+    }
   } else {
-    const indeg = new Map();
+    const indeg = /* @__PURE__ */ new Map();
     nodeIds.forEach((id) => indeg.set(id, (adjIn.get(id) || []).length));
-    const rank = new Map();
+    const rank = /* @__PURE__ */ new Map();
     const q = nodeIds.filter((id) => (indeg.get(id) || 0) === 0);
     q.forEach((id) => rank.set(id, 0));
-    const seen = new Set();
+    const seen = /* @__PURE__ */ new Set();
     while (seen.size < nodeIds.length) {
       if (!q.length) {
         const rem = nodeIds.filter((id) => !seen.has(id)).sort((a, b) => (indeg.get(a) || 0) - (indeg.get(b) || 0));
@@ -491,7 +661,7 @@ export function runStudioEdaLayout(doc, algorithm = "sugiyama") {
         if ((indeg.get(nxt) || 0) === 0 && !seen.has(nxt)) q.push(nxt);
       }
     }
-    const groups = new Map();
+    const groups = /* @__PURE__ */ new Map();
     nodeIds.forEach((id) => {
       const r = rank.get(id) || 0;
       if (!groups.has(r)) groups.set(r, []);
@@ -503,8 +673,8 @@ export function runStudioEdaLayout(doc, algorithm = "sugiyama") {
         const prev = new Map(groups.get(ranks[i - 1]).map((id, idx) => [id, idx]));
         const cur = groups.get(ranks[i]);
         cur.sort((a, b) => {
-          const pa = (adjIn.get(a) || []).map((x) => prev.get(x)).filter((v) => v !== undefined);
-          const pb = (adjIn.get(b) || []).map((x) => prev.get(x)).filter((v) => v !== undefined);
+          const pa = (adjIn.get(a) || []).map((x) => prev.get(x)).filter((v) => v !== void 0);
+          const pb = (adjIn.get(b) || []).map((x) => prev.get(x)).filter((v) => v !== void 0);
           const ba = pa.length ? pa.reduce((t, v) => t + v, 0) / pa.length : cur.indexOf(a);
           const bb = pb.length ? pb.reduce((t, v) => t + v, 0) / pb.length : cur.indexOf(b);
           return ba - bb;
@@ -514,35 +684,66 @@ export function runStudioEdaLayout(doc, algorithm = "sugiyama") {
         const next = new Map(groups.get(ranks[i + 1]).map((id, idx) => [id, idx]));
         const cur = groups.get(ranks[i]);
         cur.sort((a, b) => {
-          const sa = (adjOut.get(a) || []).map((x) => next.get(x)).filter((v) => v !== undefined);
-          const sb = (adjOut.get(b) || []).map((x) => next.get(x)).filter((v) => v !== undefined);
+          const sa = (adjOut.get(a) || []).map((x) => next.get(x)).filter((v) => v !== void 0);
+          const sb = (adjOut.get(b) || []).map((x) => next.get(x)).filter((v) => v !== void 0);
           const ba = sa.length ? sa.reduce((t, v) => t + v, 0) / sa.length : cur.indexOf(a);
           const bb = sb.length ? sb.reduce((t, v) => t + v, 0) / sb.length : cur.indexOf(b);
           return ba - bb;
         });
       }
     }
-    const rStep = Math.round((120 * scale) / s) * s;
-    const lStep = Math.round((80 * scale) / s) * s;
+    const rStep = Math.round(120 * scale / s) * s;
+    const lStep = Math.round(80 * scale / s) * s;
     const maxLen = Math.max(...ranks.map((r) => groups.get(r).length), 1);
     ranks.forEach((r, ri) => {
       const ids = groups.get(r);
       const yOff = (maxLen - ids.length) / 2;
-      ids.forEach((id, li) => { setPos(id, ri * rStep, (li + yOff) * lStep); });
+      ids.forEach((id, li) => {
+        setPos(id, ri * rStep, (li + yOff) * lStep);
+      });
     });
   }
   for (const w of doc.wires) {
     const devA = doc.devices.find((d) => d.id === w.fromNodeId);
     const jnA = doc.junctions.find((j) => j.id === w.fromNodeId);
-    const pinA = devA ? (devA.pins.find((p) => p.name === w.fromPin) || devA.pins[0]) : null;
-    const aPt = pinA ? { x: pinA.x, y: pinA.y } : (jnA ? { x: jnA.x, y: jnA.y } : w.points[0]);
+    const pinA = devA ? devA.pins.find((p) => p.name === w.fromPin) || devA.pins[0] : null;
+    const aPt = pinA ? { x: pinA.x, y: pinA.y } : jnA ? { x: jnA.x, y: jnA.y } : w.points[0];
     const aN = pinA ? { x: pinA.nx, y: pinA.ny } : { x: 0, y: 0 };
     const devB = doc.devices.find((d) => d.id === w.toNodeId);
     const jnB = doc.junctions.find((j) => j.id === w.toNodeId);
-    const pinB = devB ? (devB.pins.find((p) => p.name === w.toPin) || devB.pins[0]) : null;
-    const bPt = pinB ? { x: pinB.x, y: pinB.y } : (jnB ? { x: jnB.x, y: jnB.y } : w.points[w.points.length - 1]);
+    const pinB = devB ? devB.pins.find((p) => p.name === w.toPin) || devB.pins[0] : null;
+    const bPt = pinB ? { x: pinB.x, y: pinB.y } : jnB ? { x: jnB.x, y: jnB.y } : w.points[w.points.length - 1];
     const bN = pinB ? { x: pinB.nx, y: pinB.ny } : { x: 0, y: 0 };
     w.points = routeWithStubs(aPt, aN, bPt, bN, s);
     w.manual = false;
   }
 }
+export {
+  DEFAULT_GRID,
+  DEFAULT_SUBDIVISIONS,
+  FALLBACK_SYMBOLS,
+  STUDIO_WORKSPACE_KEY,
+  STYLE_ID,
+  SVG_NS,
+  UNIVERSAL_CATEGORY_LABELS,
+  UNIVERSAL_SYMBOLS,
+  computeDevicePins,
+  effectiveGridStep,
+  ensureStudioStyles,
+  escapeXml,
+  formatDeviceValue,
+  gridPinScale,
+  importDocFromCurrentScene,
+  isOnGrid,
+  loadStudioWorkspace,
+  lookupSymbolDef,
+  projectPointToSegment,
+  rawPinsForKind,
+  routeWithStubs,
+  runStudioEdaLayout,
+  saveStudioWorkspace,
+  snap,
+  snapDeviceByBestPin,
+  transformPinLocal,
+  uid
+};

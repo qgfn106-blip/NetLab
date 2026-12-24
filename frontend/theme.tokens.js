@@ -341,21 +341,7 @@ const CHART_PALETTE_CB_DARK = [
   "#44AA99",
   "#882255"
 ];
-export {
-  CANVAS_DARK,
-  CANVAS_LIGHT,
-  CHART_PALETTE_CB_DARK,
-  CHART_PALETTE_CB_LIGHT,
-  CHART_PALETTE_HC_DARK,
-  CHART_PALETTE_HC_LIGHT,
-  DARK,
-  LIGHT
-};
-
-// ---- CSS 变量令牌（独立主题 html[data-theme="glass"]：布鲁克蓝·磨砂玻璃）----
-// 设计参考：The Masses' Travels / YHMX — 白灰基底 + 布鲁克蓝/深蓝装饰 + 玻璃磨砂质感 + 三维深浅。
-// 仅改变外观、纹理与颜色，不改变任何布局结构。
-export const GLASS = {
+const GLASS = {
   "paper": "#edf1f7",
   "paper-2": "#f6f9fd",
   "paper-3": "#e1e8f2",
@@ -381,8 +367,8 @@ export const GLASS = {
   "red": "#a33341",
   "red-rgb": "163, 51, 65",
   "radius": "4px",
-  "mono": "\"Cascadia Code\", \"JetBrains Mono\", Consolas, \"SFMono-Regular\", monospace",
-  "sans": "\"MiSans\", \"Mi Sans\", \"PingFang SC\", \"Microsoft YaHei\", system-ui, sans-serif",
+  "mono": '"Cascadia Code", "JetBrains Mono", Consolas, "SFMono-Regular", monospace',
+  "sans": '"MiSans", "Mi Sans", "PingFang SC", "Microsoft YaHei", system-ui, sans-serif',
   "ok": "var(--green)",
   "warn": "var(--amber)",
   "danger": "var(--red)",
@@ -434,10 +420,9 @@ export const GLASS = {
   "segmented-bg": "rgba(225, 233, 244, 0.72)",
   "segmented-bg-active": "#163f78",
   "badge-bg": "rgba(215, 229, 247, 0.85)",
-  "tip-bg": "#102c52",
+  "tip-bg": "#102c52"
 };
-
-export const CANVAS_GLASS = {
+const CANVAS_GLASS = {
   "toneWhite": "#ffffff",
   "toneBlack": "#0d1726",
   "ink": GLASS["ink"],
@@ -495,10 +480,30 @@ export const CANVAS_GLASS = {
   "tfCalloutBg": "rgba(246, 249, 253, 0.92)",
   "tfGhostLine": "rgba(30, 90, 168, 0.55)",
   "tfLeftTint": "rgba(30, 90, 168, 0.08)",
-  "nyqLabel": "#3b5f8c",
+  "nyqLabel": "#3b5f8c"
 };
-
-export const CHART_PALETTE_GLASS = [
-  "#1e5aa8", "#1d6f6a", "#102c52", "#3b82c4", "#5c6bc0",
-  "#4f7cac", "#a33341", "#b0741f", "#2e6f95", "#607d9b",
+const CHART_PALETTE_GLASS = [
+  "#1e5aa8",
+  "#1d6f6a",
+  "#102c52",
+  "#3b82c4",
+  "#5c6bc0",
+  "#4f7cac",
+  "#a33341",
+  "#b0741f",
+  "#2e6f95",
+  "#607d9b"
 ];
+export {
+  CANVAS_DARK,
+  CANVAS_GLASS,
+  CANVAS_LIGHT,
+  CHART_PALETTE_CB_DARK,
+  CHART_PALETTE_CB_LIGHT,
+  CHART_PALETTE_GLASS,
+  CHART_PALETTE_HC_DARK,
+  CHART_PALETTE_HC_LIGHT,
+  DARK,
+  GLASS,
+  LIGHT
+};

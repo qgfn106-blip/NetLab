@@ -17,7 +17,7 @@ let appearanceActions = {
 function setAppearanceActions(actions) {
   appearanceActions = actions;
 }
-const ACCENT_SWATCHES = ["", "#9b7247", "#565c46", "#3f5d6b", "#8a4234", "#6b6257", "#7a5a33", "#5f7a52"];
+const ACCENT_SWATCHES = ["", "#9b7247", "#565c46", "#3f5d6b", "#8a4234", "#6b6257", "#7a5a33", "#5f7a52", "#1e5aa8", "#102c52"];
 const PREF_CACHE_KEY = "netlab.ui.prefs";
 const PREF_DEFAULTS = {
   theme: "system",
@@ -105,7 +105,7 @@ function applyAppearance() {
   }
 }
 function resolveTheme(pref) {
-  if (pref === "light" || pref === "dark") return pref;
+  if (pref === "light" || pref === "dark" || pref === "glass") return pref;
   return window.matchMedia("(prefers-color-scheme: dark)").matches ? "dark" : "light";
 }
 function readPrefCache() {
@@ -130,7 +130,7 @@ async function loadUiPrefs() {
     const response = await jsonRequest("/api/settings", "GET");
     const stored = response.settings || {};
     state.settings = stored;
-    state.prefs.theme = ["system", "light", "dark"].includes(stored.theme) ? stored.theme : "system";
+    state.prefs.theme = ["system", "light", "dark", "glass"].includes(stored.theme) ? stored.theme : "system";
     state.prefs.motion = ["off", "low", "med", "high"].includes(stored.ui_motion) ? stored.ui_motion : "low";
     state.prefs.perf = ["perf", "balanced", "quality"].includes(stored.ui_perf) ? stored.ui_perf : "perf";
     state.prefs.accent = typeof stored.ui_accent === "string" ? stored.ui_accent : "";
@@ -138,6 +138,10 @@ async function loadUiPrefs() {
     if (typeof stored.autosave_enabled === "boolean") state.project.autosave = stored.autosave_enabled;
     const interval = Number(stored.autosave_interval_seconds);
     if (Number.isFinite(interval) && interval >= 5) state.project.autosaveInterval = interval * 1e3;
+    const keepRecent = Number(stored.autosave_keep_recent);
+    if (Number.isFinite(keepRecent) && keepRecent >= 1) state.project.autosaveKeepRecent = Math.round(keepRecent);
+    const keepDaily = Number(stored.autosave_keep_daily);
+    if (Number.isFinite(keepDaily) && keepDaily >= 0) state.project.autosaveKeepDaily = Math.round(keepDaily);
     applyAppearance();
   } catch (error) {
   }
@@ -175,6 +179,12 @@ function syncPrefControls() {
   paint($("#segDrawPage"), String(state.ui?.drawingPage || 1));
   paint($("#segAutosave"), state.project.autosave ? "on" : "off");
   if ($("#selAutosaveInterval")) $("#selAutosaveInterval").value = String(Math.round(state.project.autosaveInterval / 1e3));
+  if ($("#inpAutosaveKeepRecent")) $("#inpAutosaveKeepRecent").value = String(state.project.autosaveKeepRecent || 10);
+  if ($("#inpAutosaveKeepDaily")) $("#inpAutosaveKeepDaily").value = String(state.project.autosaveKeepDaily ?? 1);
+  paint($("#segMapScale"), String(prefs.mapScale || "1"));
+  paint($("#segNodeShape"), String(state.ui?.nodeStyle || "circle"));
+  paint($("#segSymbolStyle"), String(prefs.symbolStyle || "gb"));
+  if ($("#rngPinSize")) $("#rngPinSize").value = String(prefs.pinSize ?? 3.5);
   paint($("#segFont"), String(prefs.fontScale ?? PREF_DEFAULTS.fontScale));
   paint($("#segDensity"), String(prefs.density ?? PREF_DEFAULTS.density));
   paint($("#segRadius"), String(prefs.radius ?? PREF_DEFAULTS.radius));

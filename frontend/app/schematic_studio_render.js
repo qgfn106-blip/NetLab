@@ -1,6 +1,6 @@
 import { gbSymbolSpec } from "./gb_symbols.js";
 import { orthogonalPoints } from "./wire_route.js";
-import { FALLBACK_SYMBOLS, SVG_NS, escapeXml, isOnGrid, lookupSymbolDef, gridPinScale } from "./schematic_studio_core.js";
+import { SVG_NS, escapeXml, isOnGrid, lookupSymbolDef, gridPinScale } from "./schematic_studio_core.js";
 function createStudioRenderKit(ctx) {
   const { doc, step, isVisible } = ctx;
   const renderPrimitives = (dev) => {
@@ -25,10 +25,13 @@ function createStudioRenderKit(ctx) {
         }
         return "";
       }).join("");
-    } else if (lookupSymbolDef(dev.kind)) {
-      inner = lookupSymbolDef(dev.kind).svg;
     } else {
-      inner = '<rect x="-18" y="-12" width="36" height="24" fill="none" stroke="currentColor" stroke-width="1.6"/>';
+      const sym = lookupSymbolDef(dev.kind);
+      if (sym) {
+        inner = sym.svg;
+      } else {
+        inner = '<rect x="-18" y="-12" width="36" height="24" fill="none" stroke="currentColor" stroke-width="1.6"/>';
+      }
     }
     const gScale = gridPinScale(doc.grid);
     return `<g transform="translate(${dev.x},${dev.y}) rotate(${dev.rotation}) scale(${fx * gScale},${-fy * gScale})">${inner}</g>`;
@@ -111,7 +114,7 @@ function createStudioRenderKit(ctx) {
         }
       }
     }
-    if (includeInteractive && ctx.dragState?.kind === 'marquee') {
+    if (includeInteractive && ctx.dragState?.kind === "marquee") {
       const mx = Math.min(ctx.dragState.startPt.x, ctx.dragState.currentPt.x);
       const my = Math.min(ctx.dragState.startPt.y, ctx.dragState.currentPt.y);
       const mw = Math.abs(ctx.dragState.currentPt.x - ctx.dragState.startPt.x);

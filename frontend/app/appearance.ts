@@ -20,7 +20,7 @@ export function setAppearanceActions(actions: { drawModulePreview: () => void; s
   appearanceActions = actions;
 }
 
-export const ACCENT_SWATCHES = ['', '#9b7247', '#565c46', '#3f5d6b', '#8a4234', '#6b6257', '#7a5a33', '#5f7a52'];
+export const ACCENT_SWATCHES = ['', '#9b7247', '#565c46', '#3f5d6b', '#8a4234', '#6b6257', '#7a5a33', '#5f7a52', '#1e5aa8', '#102c52'];
 export const PREF_CACHE_KEY = 'netlab.ui.prefs';
 
   /* ---- P-A4 外观面板：默认值、档位枚举与运行期覆盖层 ----
@@ -52,7 +52,7 @@ export function activeAccent(theme: string, pal: Record<string, string>): string
   }
 
   // 计算运行期覆盖：只记录与默认不同的键（强调色 / 明暗强度微调）。
-export function computeRuntimeOverride(theme: 'light' | 'dark'): Record<string, string> {
+export function computeRuntimeOverride(theme: 'light' | 'dark' | 'glass'): Record<string, string> {
     const base = THEME_TOKENS[theme] as Record<string, string>;
     const pref = state.prefs || {};
     const override: Record<string, string> = {};
@@ -125,7 +125,7 @@ export function applyAppearance() {
   }
 
 export function resolveTheme(pref: string) {
-    if (pref === 'light' || pref === 'dark') return pref;
+    if (pref === 'light' || pref === 'dark' || pref === 'glass') return pref;
     return window.matchMedia('(prefers-color-scheme: dark)').matches ? 'dark' : 'light';
   }
 
@@ -155,7 +155,7 @@ export async function loadUiPrefs() {
       const response = await jsonRequest('/api/settings', 'GET');
       const stored = response.settings || {};
       state.settings = stored;
-      state.prefs.theme = ['system', 'light', 'dark'].includes(stored.theme) ? stored.theme : 'system';
+      state.prefs.theme = ['system', 'light', 'dark', 'glass'].includes(stored.theme) ? stored.theme : 'system';
       state.prefs.motion = ['off', 'low', 'med', 'high'].includes(stored.ui_motion) ? stored.ui_motion : 'low';
       state.prefs.perf = ['perf', 'balanced', 'quality'].includes(stored.ui_perf) ? stored.ui_perf : 'perf';
       state.prefs.accent = typeof stored.ui_accent === 'string' ? stored.ui_accent : '';
@@ -164,6 +164,10 @@ export async function loadUiPrefs() {
       if (typeof stored.autosave_enabled === 'boolean') state.project.autosave = stored.autosave_enabled;
       const interval = Number(stored.autosave_interval_seconds);
       if (Number.isFinite(interval) && interval >= 5) state.project.autosaveInterval = interval * 1000;
+      const keepRecent = Number(stored.autosave_keep_recent);
+      if (Number.isFinite(keepRecent) && keepRecent >= 1) state.project.autosaveKeepRecent = Math.round(keepRecent);
+      const keepDaily = Number(stored.autosave_keep_daily);
+      if (Number.isFinite(keepDaily) && keepDaily >= 0) state.project.autosaveKeepDaily = Math.round(keepDaily);
       applyAppearance();
     } catch (error) {
       // 后端离线时使用缓存
@@ -205,6 +209,12 @@ export function syncPrefControls() {
     paint($('#segDrawPage'), String(state.ui?.drawingPage || 1));
     paint($('#segAutosave'), state.project.autosave ? 'on' : 'off');
     if ($('#selAutosaveInterval')) ($('#selAutosaveInterval') as HTMLInputElement).value = String(Math.round(state.project.autosaveInterval / 1000));
+    if ($('#inpAutosaveKeepRecent')) ($('#inpAutosaveKeepRecent') as HTMLInputElement).value = String(state.project.autosaveKeepRecent || 10);
+    if ($('#inpAutosaveKeepDaily')) ($('#inpAutosaveKeepDaily') as HTMLInputElement).value = String(state.project.autosaveKeepDaily ?? 1);
+    paint($('#segMapScale'), String(prefs.mapScale || '1'));
+    paint($('#segNodeShape'), String(state.ui?.nodeStyle || 'circle'));
+    paint($('#segSymbolStyle'), String(prefs.symbolStyle || 'gb'));
+    if ($('#rngPinSize')) ($('#rngPinSize') as HTMLInputElement).value = String(prefs.pinSize ?? 3.5);
     // P-A4 新增 6 项外观控件回填
     paint($('#segFont'), String(prefs.fontScale ?? PREF_DEFAULTS.fontScale));
     paint($('#segDensity'), String(prefs.density ?? PREF_DEFAULTS.density));

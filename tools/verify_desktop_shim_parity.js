@@ -1,6 +1,6 @@
 // Independent AST-normalized equivalence check for the desktop-shim.js -> desktop-shim.ts migration.
 // Run from NetlabHome with TypeScript available, e.g.:
-//   $env:NODE_PATH = "$PWD\vscode-extensions\netlab-sidebar\node_modules"; node tools/verify_desktop_shim_parity.js
+//   $env:NODE_PATH = "$PWD\frontend\node_modules"; node tools/verify_desktop_shim_parity.js
 // Usage: node tools/verify_desktop_shim_parity.js [<git-ref-of-original>]
 const ts = require('typescript');
 const { execSync } = require('child_process');

@@ -10,7 +10,23 @@ function openStandaloneSchematicStudio(options = {}) {
   ensureStudioStyles();
   const initialGrid = Number(state.ui?.grid) || DEFAULT_GRID;
   const initialSub = Number(state.ui?.gridSubdivisions) || DEFAULT_SUBDIVISIONS;
-  const doc = importDocFromCurrentScene(initialGrid, initialSub);
+  const savedWs = loadStudioWorkspace();
+  const wsStore = savedWs || {
+    schema: 'netlab-studio-workspace/2',
+    activeTabId: 'tab-1',
+    tabs: [{ id: 'tab-1', name: options.title || '主画布 1', doc: importDocFromCurrentScene(initialGrid, initialSub), updatedAt: Date.now() }],
+  };
+  let activeTab = wsStore.tabs.find((tb) => tb.id === wsStore.activeTabId) || wsStore.tabs[0];
+  wsStore.activeTabId = activeTab.id;
+  const doc = activeTab.doc;
+  let persistTimer = null;
+  const persistWorkspace = () => {
+    activeTab.updatedAt = Date.now();
+    if (persistTimer) clearTimeout(persistTimer);
+    persistTimer = setTimeout(() => saveStudioWorkspace(wsStore), 180);
+  };
+  const studioClipboard = { devices: [], junctions: [], wires: [], texts: [] };
+  const multiSel = { devices: new Set(), junctions: new Set(), texts: new Set() };
   const undoStack = [];
   const redoStack = [];
   let tool = "select";
@@ -29,6 +45,7 @@ function openStandaloneSchematicStudio(options = {}) {
     undoStack.push(JSON.stringify(doc));
     if (undoStack.length > 60) undoStack.shift();
     redoStack.length = 0;
+    persistWorkspace();
   };
   const restore = (raw) => {
     const parsed = JSON.parse(raw);
@@ -107,7 +124,19 @@ function openStandaloneSchematicStudio(options = {}) {
         best = { d, nodeId: jn.id, pin: "", pt: { x: jn.x, y: jn.y } };
       }
     }
-    return best ? { nodeId: best.nodeId, pin: best.pin, pt: best.pt } : null;
+    if (best) return { nodeId: best.nodeId, pin: best.pin, pt: best.pt };
+    // 检测现有导线中间段，支持自动吸附并建立 T 型分支节点
+    let bestSeg = null;
+    const segThreshold = Math.max(7, step() * 0.65);
+    for (const w of doc.wires) {
+      for (let i = 0; i < w.points.length - 1; i += 1) {
+        const proj = projectPointToSegment(worldPt, w.points[i], w.points[i + 1]);
+        if (proj.dist <= segThreshold && (!bestSeg || proj.dist < bestSeg.d)) {
+          bestSeg = { d: proj.dist, wireId: w.id, pt: { x: snap(proj.pt.x, step()), y: snap(proj.pt.y, step()) } };
+        }
+      }
+    }
+    return bestSeg ? { nodeId: '', pin: '', pt: bestSeg.pt, wireId: bestSeg.wireId } : null;
   };
   const addDeviceAtWorld = (kind, wx, wy) => {
     if (!isEditable("symbols")) return;
@@ -117,7 +146,7 @@ function openStandaloneSchematicStudio(options = {}) {
     const prefix = fb?.prefix || kind.slice(0, 1).toUpperCase() || "U";
     const existing = doc.devices.filter((d) => d.kind === kind).length + 1;
     const temp = { kind, rotation: 0, mirror: "" };
-    const pos = snapDeviceByBestPin(temp, wx, wy, s, doc.snapEnabled);
+    const pos = snapDeviceByBestPin(temp, wx, wy, s, doc.snapEnabled, doc.grid);
     const dev = {
       id: uid("dev"),
       kind,
@@ -131,7 +160,7 @@ function openStandaloneSchematicStudio(options = {}) {
       labelOffset: { x: 0, y: -26 },
       valueOffset: { x: 0, y: 28 }
     };
-    dev.pins = computeDevicePins(dev);
+    dev.pins = computeDevicePins(dev, doc.grid);
     doc.devices.push(dev);
     clearSelection();
     selectedDevId = dev.id;
@@ -235,10 +264,10 @@ function openStandaloneSchematicStudio(options = {}) {
     if (!dev || !isEditable("symbols")) return;
     pushHistory();
     dev.rotation = (dev.rotation + 90) % 360;
-    const snapped = snapDeviceByBestPin(dev, dev.x, dev.y, step(), doc.snapEnabled);
+    const snapped = snapDeviceByBestPin(dev, dev.x, dev.y, step(), doc.snapEnabled, doc.grid);
     dev.x = snapped.x;
     dev.y = snapped.y;
-    dev.pins = computeDevicePins(dev);
+    dev.pins = computeDevicePins(dev, doc.grid);
     updateWiresForNode(dev.id);
     render();
     refreshInspector();
@@ -252,10 +281,10 @@ function openStandaloneSchematicStudio(options = {}) {
     } else {
       dev.mirror = dev.mirror === "y" ? "" : dev.mirror === "x" ? "xy" : dev.mirror === "xy" ? "x" : "y";
     }
-    const snapped = snapDeviceByBestPin(dev, dev.x, dev.y, step(), doc.snapEnabled);
+    const snapped = snapDeviceByBestPin(dev, dev.x, dev.y, step(), doc.snapEnabled, doc.grid);
     dev.x = snapped.x;
     dev.y = snapped.y;
-    dev.pins = computeDevicePins(dev);
+    dev.pins = computeDevicePins(dev, doc.grid);
     updateWiresForNode(dev.id);
     render();
     refreshInspector();
@@ -393,7 +422,53 @@ function openStandaloneSchematicStudio(options = {}) {
     URL.revokeObjectURL(url);
     options.notify?.("\u5DF2\u5BFC\u51FA\u539F\u7406\u56FE JSON \u5FEB\u7167", "ok");
   });
-  toolbar.append(gTools, gHist, gTransform, gGrid, gView, btnExportSvg, btnExportJson);
+  const gridSizeSelect = document.createElement('select');
+  gridSizeSelect.className = 'studio-select';
+  gridSizeSelect.title = '网格大小（元件引脚同步缩放）';
+  [10, 16, 20, 24, 32, 40].forEach((gs) => {
+    const opt = document.createElement('option');
+    opt.value = String(gs);
+    opt.textContent = `网格 ${gs}px`;
+    if (gs === doc.grid) opt.selected = true;
+    gridSizeSelect.appendChild(opt);
+  });
+  gridSizeSelect.addEventListener('change', () => {
+    pushHistory();
+    const oldGrid = doc.grid || DEFAULT_GRID;
+    const newGrid = Math.max(5, Number(gridSizeSelect.value) || DEFAULT_GRID);
+    const ratio = newGrid / oldGrid;
+    doc.grid = newGrid;
+    const ns = step();
+    for (const d of doc.devices) {
+      d.x = snap(d.x * ratio, ns); d.y = snap(d.y * ratio, ns);
+      d.pins = computeDevicePins(d, doc.grid);
+    }
+    for (const j of doc.junctions) { j.x = snap(j.x * ratio, ns); j.y = snap(j.y * ratio, ns); }
+    for (const w of doc.wires) {
+      const a = findEndpoint(w.fromNodeId, w.fromPin) || { pt: { x: w.points[0].x * ratio, y: w.points[0].y * ratio }, n: { x: 0, y: 0 } };
+      const b = findEndpoint(w.toNodeId, w.toPin) || { pt: { x: w.points[w.points.length - 1].x * ratio, y: w.points[w.points.length - 1].y * ratio }, n: { x: 0, y: 0 } };
+      w.points = routeWithStubs(a.pt, a.n, b.pt, b.n, ns);
+    }
+    render(); refreshInspector(); updateStatus(); persistWorkspace();
+    options.notify?.(`网格已调至 ${newGrid}px，引脚与导线已同步对齐`, 'ok');
+  });
+  gGrid.prepend(gridSizeSelect);
+
+  const gEda = div('studio-tool-group');
+  const btnEdaSugiyama = button('EDA分层布局', 'btn', () => {
+    pushHistory();
+    runStudioEdaLayout(doc, 'sugiyama');
+    render(); fitView(); persistWorkspace();
+    options.notify?.('已完成 EDA 分层自动布局（可 Ctrl+Z 撤回）', 'ok');
+  });
+  const btnEdaForce = button('EDA力导向', 'btn', () => {
+    pushHistory();
+    runStudioEdaLayout(doc, 'force');
+    render(); fitView(); persistWorkspace();
+    options.notify?.('已完成 EDA 力导向自动布局（可 Ctrl+Z 撤回）', 'ok');
+  });
+  gEda.append(btnEdaSugiyama, btnEdaForce);
+  toolbar.append(gTools, gHist, gTransform, gGrid, gEda, gView, btnExportSvg, btnExportJson);
   const layerBox = div("studio-layers");
   const rebuildLayers = () => {
     layerBox.replaceChildren(el("h4", null, "\u56FE\u5C42\u63A7\u5236"));
@@ -531,7 +606,57 @@ function openStandaloneSchematicStudio(options = {}) {
   canvasWrap.append(svg);
   const bodyWrap = div("schematic-studio-body");
   bodyWrap.append(canvasWrap, sidePanel);
-  root.append(header, toolbar, bodyWrap, statusBar);
+  const tabBar = div('studio-tabbar');
+  tabBar.style.cssText = 'display:flex;align-items:center;gap:6px;flex-wrap:wrap;padding:4px 8px;background:rgba(30,90,168,0.06);border:1px solid #cbd5e1;border-radius:8px;font-size:12px;';
+  const rebuildTabs = () => {
+    tabBar.replaceChildren();
+    for (const tb of wsStore.tabs) {
+      const b = button(tb.name, tb.id === wsStore.activeTabId ? 'btn active' : 'btn', () => {
+        if (tb.id === wsStore.activeTabId) return;
+        saveStudioWorkspace(wsStore);
+        wsStore.activeTabId = tb.id;
+        activeTab = tb;
+        Object.assign(doc, tb.doc);
+        clearSelection();
+        rebuildLayers(); rebuildTabs(); render(); refreshInspector(); fitView();
+      });
+      b.style.padding = '2px 8px';
+      tabBar.appendChild(b);
+    }
+    const btnNewTab = button('+ 新建画布', 'btn', () => {
+      const name = window.prompt('输入新画布名称：', `画布 ${wsStore.tabs.length + 1}`);
+      if (!name) return;
+      const newTab = { id: uid('tab'), name: name.trim(), doc: { schema: 'netlab-studio-doc/1', grid: doc.grid, subdivisions: doc.subdivisions, snapEnabled: true, showGrid: true, junctions: [], layers: JSON.parse(JSON.stringify(doc.layers)), devices: [], wires: [], texts: [] }, updatedAt: Date.now() };
+      wsStore.tabs.push(newTab);
+      wsStore.activeTabId = newTab.id;
+      activeTab = newTab;
+      Object.assign(doc, newTab.doc);
+      clearSelection(); saveStudioWorkspace(wsStore);
+      rebuildLayers(); rebuildTabs(); render(); refreshInspector();
+    });
+    const btnImportScene = button('从主场景同步', 'btn', () => {
+      pushHistory();
+      const fresh = importDocFromCurrentScene(doc.grid, doc.subdivisions);
+      Object.assign(doc, fresh);
+      render(); refreshInspector(); fitView(); persistWorkspace();
+      options.notify?.('已按当前映射比例从主图网络同步', 'ok');
+    });
+    const btnDelTab = button('删画布', 'btn danger', () => {
+      if (wsStore.tabs.length <= 1) { options.notify?.('至少保留一个画布', 'warn'); return; }
+      wsStore.tabs = wsStore.tabs.filter((x) => x.id !== wsStore.activeTabId);
+      activeTab = wsStore.tabs[0];
+      wsStore.activeTabId = activeTab.id;
+      Object.assign(doc, activeTab.doc);
+      saveStudioWorkspace(wsStore);
+      rebuildLayers(); rebuildTabs(); render(); refreshInspector();
+    });
+    btnNewTab.style.padding = '2px 8px';
+    btnImportScene.style.padding = '2px 8px';
+    btnDelTab.style.padding = '2px 8px';
+    tabBar.append(btnNewTab, btnImportScene, btnDelTab);
+  };
+  rebuildTabs();
+  root.append(header, tabBar, toolbar, bodyWrap, statusBar);
   const updateStatus = () => {
     const toolLabel = { select: "\u9009\u62E9", wire: "\u5BFC\u7EBF\u8FDE\u7EBF", junction: "\u4E2D\u5FC3\u8282\u70B9", text: "\u653E\u7F6E\u6587\u5B57" }[tool];
     statusLeft.textContent = `\u5DE5\u5177: ${toolLabel}  |  \u5750\u6807: (${Math.round(cursorWorld.x)}, ${Math.round(cursorWorld.y)})  |  \u7F51\u683C\u6B65\u957F: ${step()} (${doc.grid}\xF7${doc.subdivisions})  |  \u5438\u9644: ${doc.snapEnabled ? "\u5F00" : "\u5173"}`;
@@ -589,10 +714,10 @@ function openStandaloneSchematicStudio(options = {}) {
     } else if (active.kind === "device") {
       const dev = doc.devices.find((d) => d.id === active.devId);
       if (!dev) return;
-      const snapped = snapDeviceByBestPin(dev, w.x - active.offsetX, w.y - active.offsetY, s, doc.snapEnabled);
+      const snapped = snapDeviceByBestPin(dev, w.x - active.offsetX, w.y - active.offsetY, s, doc.snapEnabled, doc.grid);
       dev.x = snapped.x;
       dev.y = snapped.y;
-      dev.pins = computeDevicePins(dev);
+      dev.pins = computeDevicePins(dev, doc.grid);
       updateWiresForNode(dev.id);
       render();
     } else if (active.kind === "junction") {
@@ -626,6 +751,9 @@ function openStandaloneSchematicStudio(options = {}) {
       }
       wire.manual = true;
       render();
+    } else if (active.kind === "marquee") {
+      active.currentPt = w;
+      render();
     } else if (active.kind === "wire-draw") {
       const hover = findNearestWireEndpoint(w, active.fromNodeId, active.fromPin);
       active.hoverTarget = hover;
@@ -637,6 +765,29 @@ function openStandaloneSchematicStudio(options = {}) {
   const onWindowPointerUp = () => {
     const active = dragState;
     dragState = null;
+    if (active && active.kind === "marquee") {
+      const minX = Math.min(active.startPt.x, active.currentPt.x);
+      const maxX = Math.max(active.startPt.x, active.currentPt.x);
+      const minY = Math.min(active.startPt.y, active.currentPt.y);
+      const maxY = Math.max(active.startPt.y, active.currentPt.y);
+      multiSel.devices.clear(); multiSel.junctions.clear(); multiSel.texts.clear();
+      for (const d of doc.devices) {
+        if (d.x >= minX && d.x <= maxX && d.y >= minY && d.y <= maxY) {
+          multiSel.devices.add(d.id);
+          if (!selectedDevId) selectedDevId = d.id;
+        }
+      }
+      for (const j of doc.junctions) {
+        if (j.x >= minX && j.x <= maxX && j.y >= minY && j.y <= maxY) multiSel.junctions.add(j.id);
+      }
+      for (const x of doc.texts) {
+        if (x.x >= minX && x.x <= maxX && x.y >= minY && x.y <= maxY) multiSel.texts.add(x.id);
+      }
+      const total = multiSel.devices.size + multiSel.junctions.size + multiSel.texts.size;
+      if (total > 0) options.notify?.(`已框选 ${total} 项（可 Ctrl+C 复制 / Ctrl+X 剪切）`, "ok");
+      render(); refreshInspector();
+      return;
+    }
     if (active && active.kind === "wire-draw") {
       if (active.hoverTarget) {
         pushHistory();
@@ -676,6 +827,77 @@ function openStandaloneSchematicStudio(options = {}) {
       else btnUndo.click();
       return;
     }
+    if ((evt.ctrlKey || evt.metaKey) && evt.key.toLowerCase() === "c") {
+      const selDevs = doc.devices.filter((d) => d.id === selectedDevId || multiSel.devices.has(d.id));
+      const selJns = doc.junctions.filter((j) => j.id === selectedJunctionId || multiSel.junctions.has(j.id));
+      const selTxts = doc.texts.filter((x) => x.id === selectedTextId || multiSel.texts.has(x.id));
+      const nodeSet = new Set([...selDevs.map((d) => d.id), ...selJns.map((j) => j.id)]);
+      const selWires = doc.wires.filter((w) => nodeSet.has(w.fromNodeId) && nodeSet.has(w.toNodeId));
+      studioClipboard.devices = JSON.parse(JSON.stringify(selDevs));
+      studioClipboard.junctions = JSON.parse(JSON.stringify(selJns));
+      studioClipboard.wires = JSON.parse(JSON.stringify(selWires));
+      studioClipboard.texts = JSON.parse(JSON.stringify(selTxts));
+      options.notify?.(`已复制 ${selDevs.length + selJns.length + selTxts.length} 项`, "ok");
+      return;
+    }
+    if ((evt.ctrlKey || evt.metaKey) && evt.key.toLowerCase() === "x") {
+      const selDevs = doc.devices.filter((d) => d.id === selectedDevId || multiSel.devices.has(d.id));
+      const selJns = doc.junctions.filter((j) => j.id === selectedJunctionId || multiSel.junctions.has(j.id));
+      const selTxts = doc.texts.filter((x) => x.id === selectedTextId || multiSel.texts.has(x.id));
+      if (!selDevs.length && !selJns.length && !selTxts.length) return;
+      pushHistory();
+      const nodeSet = new Set([...selDevs.map((d) => d.id), ...selJns.map((j) => j.id)]);
+      const selWires = doc.wires.filter((w) => nodeSet.has(w.fromNodeId) && nodeSet.has(w.toNodeId));
+      studioClipboard.devices = JSON.parse(JSON.stringify(selDevs));
+      studioClipboard.junctions = JSON.parse(JSON.stringify(selJns));
+      studioClipboard.wires = JSON.parse(JSON.stringify(selWires));
+      studioClipboard.texts = JSON.parse(JSON.stringify(selTxts));
+      doc.devices = doc.devices.filter((d) => !nodeSet.has(d.id));
+      doc.junctions = doc.junctions.filter((j) => !nodeSet.has(j.id));
+      doc.wires = doc.wires.filter((w) => !nodeSet.has(w.fromNodeId) && !nodeSet.has(w.toNodeId));
+      const txtSet = new Set(selTxts.map((x) => x.id));
+      doc.texts = doc.texts.filter((x) => !txtSet.has(x.id));
+      clearSelection();
+      multiSel.devices.clear(); multiSel.junctions.clear(); multiSel.texts.clear();
+      render(); refreshInspector(); persistWorkspace();
+      options.notify?.(`已剪切 ${selDevs.length + selJns.length + selTxts.length} 项`, "ok");
+      return;
+    }
+    if ((evt.ctrlKey || evt.metaKey) && evt.key.toLowerCase() === "v") {
+      if (!studioClipboard.devices.length && !studioClipboard.junctions.length && !studioClipboard.texts.length) return;
+      pushHistory();
+      const s = step();
+      const off = s * 2;
+      const idMap = new Map();
+      multiSel.devices.clear(); multiSel.junctions.clear(); multiSel.texts.clear();
+      for (const orig of studioClipboard.devices) {
+        const nid = uid("dev"); idMap.set(orig.id, nid);
+        const cloneDev = JSON.parse(JSON.stringify(orig));
+        cloneDev.id = nid; cloneDev.name = `${orig.name}_copy`;
+        cloneDev.x = snap(orig.x + off, s); cloneDev.y = snap(orig.y + off, s);
+        cloneDev.pins = computeDevicePins(cloneDev, doc.grid);
+        doc.devices.push(cloneDev); multiSel.devices.add(nid); selectedDevId = nid;
+      }
+      for (const orig of studioClipboard.junctions) {
+        const nid = uid("junc"); idMap.set(orig.id, nid);
+        const cloneJn = JSON.parse(JSON.stringify(orig));
+        cloneJn.id = nid; cloneJn.x = snap(orig.x + off, s); cloneJn.y = snap(orig.y + off, s);
+        doc.junctions.push(cloneJn); multiSel.junctions.add(nid);
+      }
+      for (const orig of studioClipboard.wires) {
+        const fn2 = idMap.get(orig.fromNodeId); const tn2 = idMap.get(orig.toNodeId);
+        if (!fn2 || !tn2) continue;
+        doc.wires.push({ id: uid("wire"), fromNodeId: fn2, fromPin: orig.fromPin, toNodeId: tn2, toPin: orig.toPin, points: orig.points.map((p) => ({ x: p.x + off, y: p.y + off })), manual: orig.manual });
+      }
+      for (const orig of studioClipboard.texts) {
+        const nid = uid("txt");
+        doc.texts.push({ id: nid, content: orig.content, x: snap(orig.x + off, s), y: snap(orig.y + off, s), fontSize: orig.fontSize, color: orig.color });
+        multiSel.texts.add(nid);
+      }
+      render(); refreshInspector(); persistWorkspace();
+      options.notify?.("已粘贴选中元素", "ok");
+      return;
+    }
     if ((evt.ctrlKey || evt.metaKey) && evt.key.toLowerCase() === "y") {
       evt.preventDefault();
       btnRedo.click();
@@ -706,6 +928,7 @@ function openStandaloneSchematicStudio(options = {}) {
     }
   };
   const cleanup = () => {
+    saveStudioWorkspace(wsStore);
     window.removeEventListener("pointermove", onWindowPointerMove);
     window.removeEventListener("pointerup", onWindowPointerUp);
     window.removeEventListener("keydown", onWindowKeyDown);
@@ -763,7 +986,11 @@ function openStandaloneSchematicStudio(options = {}) {
     }
     clearSelection();
     refreshInspector();
-    dragState = { kind: "pan", startClientX: evt.clientX, startClientY: evt.clientY, startPanX: pan.x, startPanY: pan.y };
+    if (tool === "select" && evt.shiftKey) {
+      dragState = { kind: "marquee", startPt: w, currentPt: w };
+    } else {
+      dragState = { kind: "pan", startClientX: evt.clientX, startClientY: evt.clientY, startPanX: pan.x, startPanY: pan.y };
+    }
     render();
   });
   const renderKit = createStudioRenderKit({

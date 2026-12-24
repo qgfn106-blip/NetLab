@@ -2175,13 +2175,6 @@ body { grid-template-columns: minmax(0, 1fr); }
 .plotkit-inline-host[hidden] { display: none; }
 .plotkit-inline-host .plotkit-frame { border-radius: 0; }
 
-/* VS Code 代码工作区浮窗：iframe 直连本地 code server */
-.vscode-win { width: 1100px; height: 720px; }
-.vscode-body { flex: 1 1 auto; min-height: 0; display: flex; flex-direction: column; padding: 0; }
-.vscode-frame { flex: 1 1 auto; width: 100%; border: 0; border-radius: 0 0 12px 12px; background: #1e1e1e; }
-.vscode-status { padding: 6px 12px; font-size: calc(12px * var(--ui-font-scale, 1)); color: var(--text-tooltip); background: var(--tip-bg); border-bottom: var(--ui-line, 1px) solid var(--line); }
-.vscode-status[hidden] { display: none; }
-
 /* ---- 电路分析浮窗（R26）：DC 工作点 + AC 扫频 --------------------------- */
 .analwin { width: min(760px, 92vw); height: min(580px, 80vh); }
 .analwin-body {
@@ -2715,3 +2708,138 @@ html[data-density="loose"] .setwin-nav button { padding-top: calc(8px * var(--ui
 .studio-input { width: 100%; box-sizing: border-box; }
 .studio-textarea { min-height: 70px; font-family: var(--mono); }
 .studio-status { color: var(--accent); font-size: 11px; min-height: 16px; }
+
+/* =========================================================================
+   独立外观风格：布鲁克蓝 · 磨砂玻璃 (html[data-theme="glass"])
+   参考：The Masses' Travels / YHMX —— 白灰哑光基底、布鲁克蓝/深蓝装饰、
+   磨砂玻璃质感、微米级技术网格纹理与三维深浅层次。不改动任何布局尺寸。
+   ========================================================================= */
+html[data-theme="glass"] body {
+  background-color: #e9eef6;
+  background-image:
+    radial-gradient(ellipse 900px 540px at 12% -6%, rgba(30, 90, 168, 0.14), transparent 62%),
+    radial-gradient(ellipse 760px 480px at 92% 108%, rgba(16, 44, 82, 0.13), transparent 60%),
+    linear-gradient(rgba(30, 90, 168, 0.045) 1px, transparent 1px),
+    linear-gradient(90deg, rgba(30, 90, 168, 0.045) 1px, transparent 1px);
+  background-size: 100% 100%, 100% 100%, 36px 36px, 36px 36px;
+}
+
+html[data-theme="glass"] .menubar,
+html[data-theme="glass"] .toolbar,
+html[data-theme="glass"] .statusbar,
+html[data-theme="glass"] .panel,
+html[data-theme="glass"] .sidebar,
+html[data-theme="glass"] .side-panel,
+html[data-theme="glass"] .floatwin,
+html[data-theme="glass"] .modal-card,
+html[data-theme="glass"] .popup,
+html[data-theme="glass"] .menu-dropdown {
+  backdrop-filter: blur(16px) saturate(138%);
+  -webkit-backdrop-filter: blur(16px) saturate(138%);
+  border-color: rgba(127, 150, 179, 0.42);
+  box-shadow:
+    0 18px 46px rgba(16, 44, 82, 0.13),
+    0 4px 12px rgba(16, 44, 82, 0.07),
+    inset 0 1px 0 rgba(255, 255, 255, 0.88);
+}
+
+html[data-theme="glass"] .menubar,
+html[data-theme="glass"] .toolbar {
+  background: linear-gradient(180deg, rgba(250, 252, 255, 0.86) 0%, rgba(235, 241, 249, 0.78) 100%);
+  border-bottom: 1px solid rgba(30, 90, 168, 0.18);
+}
+
+html[data-theme="glass"] .floatwin {
+  background: linear-gradient(160deg, rgba(252, 253, 255, 0.88) 0%, rgba(237, 243, 251, 0.78) 100%);
+  border: 1px solid rgba(30, 90, 168, 0.24);
+  box-shadow:
+    0 28px 64px rgba(16, 44, 82, 0.18),
+    0 8px 20px rgba(16, 44, 82, 0.09),
+    inset 0 1px 0 rgba(255, 255, 255, 0.94),
+    inset 0 -1px 0 rgba(30, 90, 168, 0.08);
+}
+
+html[data-theme="glass"] .floatwin-head {
+  background: linear-gradient(90deg, rgba(16, 44, 82, 0.07) 0%, rgba(30, 90, 168, 0.04) 60%, rgba(255, 255, 255, 0.25) 100%);
+  border-bottom: 1px solid rgba(30, 90, 168, 0.16);
+}
+
+html[data-theme="glass"] .modal-card {
+  background: linear-gradient(165deg, rgba(252, 253, 255, 0.92) 0%, rgba(236, 242, 250, 0.85) 100%);
+  border: 1px solid rgba(30, 90, 168, 0.26);
+}
+
+html[data-theme="glass"] .setwin-nav {
+  background: linear-gradient(180deg, rgba(226, 234, 245, 0.56) 0%, rgba(238, 243, 250, 0.42) 100%);
+  border-right: 1px solid rgba(30, 90, 168, 0.14);
+}
+
+html[data-theme="glass"] .setwin-nav button.active {
+  background: linear-gradient(90deg, rgba(30, 90, 168, 0.14) 0%, rgba(255, 255, 255, 0.72) 100%);
+  border-left: 2px solid #1e5aa8;
+  color: #102c52;
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.78);
+}
+
+html[data-theme="glass"] .btn,
+html[data-theme="glass"] .status-toggle {
+  background: linear-gradient(180deg, rgba(255, 255, 255, 0.88) 0%, rgba(235, 241, 249, 0.76) 100%);
+  border-color: rgba(127, 150, 179, 0.55);
+  box-shadow: 0 2px 6px rgba(16, 44, 82, 0.06), inset 0 1px 0 rgba(255, 255, 255, 0.9);
+  transition: border-color 140ms ease, box-shadow 140ms ease, background 140ms ease;
+}
+
+html[data-theme="glass"] .btn:hover,
+html[data-theme="glass"] .status-toggle:hover {
+  border-color: rgba(30, 90, 168, 0.65);
+  box-shadow: 0 4px 12px rgba(30, 90, 168, 0.14), inset 0 1px 0 rgba(255, 255, 255, 0.95);
+}
+
+html[data-theme="glass"] .btn.primary,
+html[data-theme="glass"] .seg button.active,
+html[data-theme="glass"] .status-toggle.active {
+  background: linear-gradient(180deg, #2568be 0%, #163f78 100%);
+  border-color: #102c52;
+  color: #ffffff;
+  box-shadow: 0 4px 12px rgba(22, 63, 120, 0.28), inset 0 1px 0 rgba(255, 255, 255, 0.34);
+}
+
+html[data-theme="glass"] input,
+html[data-theme="glass"] select,
+html[data-theme="glass"] textarea {
+  background: rgba(255, 255, 255, 0.78);
+  border-color: rgba(127, 150, 179, 0.55);
+  box-shadow: inset 0 1px 3px rgba(16, 44, 82, 0.07);
+}
+
+html[data-theme="glass"] input:focus,
+html[data-theme="glass"] select:focus,
+html[data-theme="glass"] textarea:focus {
+  border-color: #1e5aa8;
+  box-shadow: 0 0 0 2px rgba(30, 90, 168, 0.18), inset 0 1px 2px rgba(16, 44, 82, 0.04);
+}
+
+/* 备份历史列表样式（所有主题通用） */
+.backup-history-box {
+  margin-top: 8px;
+  border: 1px solid var(--line);
+  background: var(--field-bg);
+  border-radius: var(--radius);
+  max-height: 220px;
+  overflow-y: auto;
+}
+.backup-history-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 6px 10px;
+  border-bottom: 1px solid var(--line);
+  font-size: 12px;
+}
+.backup-history-row:last-child { border-bottom: none; }
+.backup-history-meta { display: flex; flex-direction: column; gap: 2px; min-width: 0; }
+.backup-history-name { font-family: var(--mono); font-size: 11px; color: var(--text-primary); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.backup-history-time { font-size: 11px; color: var(--text-secondary); }
+.backup-history-actions { display: flex; gap: 4px; flex-shrink: 0; }
+.backup-empty { padding: 12px; text-align: center; font-size: 12px; color: var(--text-tertiary); }

@@ -5,7 +5,7 @@
 // parity-preserving rewrites (used to keep the banned token out of the TS source)
 // compare equal to their single-literal originals.
 // Usage (from NetlabHome):
-//   $env:NODE_PATH = "$PWD\vscode-extensions\netlab-sidebar\node_modules"; node tools/verify_app_parity.js [<git-ref>]
+//   $env:NODE_PATH = "$PWD\frontend\node_modules"; node tools/verify_app_parity.js [<git-ref>]
 const ts = require('typescript');
 const { execSync } = require('child_process');
 const fs = require('fs');

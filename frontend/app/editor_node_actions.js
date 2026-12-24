@@ -534,58 +534,128 @@ async function deleteSelection() {
 async function autoLayout() {
   const nodes = state.scene?.nodes || [];
   if (!nodes.length) {
-    toast("\u753B\u5E03\u4E2D\u8FD8\u6CA1\u6709\u8282\u70B9", "info", 1800);
+    toast("画布中还没有节点", "info", 1800);
     return;
   }
   await pushUndoSnapshot();
   const edges = (state.scene?.edges || []).filter((edge) => edge.enabled);
   const ids = new Set(nodes.map((node) => node.id));
-  const layer = new Map(nodes.map((node) => [node.id, 0]));
-  if (state.mode === "circuit") {
-    const ground = nodes.find((node) => node.kind === "ground");
-    if (ground) layer.set(ground.id, 0);
+  const adjIn = new Map();
+  const adjOut = new Map();
+  for (const node of nodes) {
+    adjIn.set(node.id, []);
+    adjOut.set(node.id, []);
   }
-  const limit = Math.min(48, nodes.length + 4);
-  for (let iteration = 0; iteration < limit; iteration += 1) {
-    let changed = false;
-    for (const edge of edges) {
-      if (!ids.has(edge.source) || !ids.has(edge.target)) continue;
-      const candidate = (layer.get(edge.source) || 0) + 1;
-      if (candidate > (layer.get(edge.target) || 0) && candidate < nodes.length + 2) {
-        layer.set(edge.target, candidate);
-        changed = true;
-      }
+  for (const edge of edges) {
+    if (!ids.has(edge.source) || !ids.has(edge.target) || edge.source === edge.target) continue;
+    adjOut.get(edge.source).push(edge.target);
+    adjIn.get(edge.target).push(edge.source);
+  }
+  const indeg = new Map();
+  for (const node of nodes) indeg.set(node.id, (adjIn.get(node.id) || []).length);
+  const layer = new Map();
+  const queue = [];
+  for (const node of nodes) {
+    if (state.mode === "circuit" && node.kind === "ground") {
+      layer.set(node.id, 0);
+      queue.push(node.id);
+    } else if ((indeg.get(node.id) || 0) === 0) {
+      layer.set(node.id, 0);
+      queue.push(node.id);
     }
-    if (!changed) break;
   }
-  const groups = /* @__PURE__ */ new Map();
+  if (!queue.length) {
+    layer.set(nodes[0].id, 0);
+    queue.push(nodes[0].id);
+  }
+  const visited = new Set();
+  while (visited.size < nodes.length) {
+    if (!queue.length) {
+      let pick = null;
+      let bestDeg = Infinity;
+      for (const n of nodes) {
+        if (visited.has(n.id)) continue;
+        const d = indeg.get(n.id) || 0;
+        if (d < bestDeg) { bestDeg = d; pick = n; }
+      }
+      if (!pick) break;
+      if (!layer.has(pick.id)) layer.set(pick.id, 0);
+      queue.push(pick.id);
+    }
+    const id = queue.shift();
+    if (visited.has(id)) continue;
+    visited.add(id);
+    const curL = layer.get(id) || 0;
+    for (const next of adjOut.get(id) || []) {
+      if (!visited.has(next)) {
+        const nextL = Math.max(layer.get(next) || 0, curL + 1);
+        layer.set(next, Math.min(nextL, nodes.length + 1));
+      }
+      indeg.set(next, Math.max(0, (indeg.get(next) || 0) - 1));
+      if ((indeg.get(next) || 0) === 0 && !visited.has(next)) queue.push(next);
+    }
+  }
+  const groups = new Map();
   for (const node of nodes) {
     const level = layer.get(node.id) || 0;
     if (!groups.has(level)) groups.set(level, []);
     groups.get(level).push(node);
   }
   const levels = Array.from(groups.keys()).sort((a, b) => a - b);
-  const mid = (levels[0] + levels[levels.length - 1]) / 2;
-  const old = new Map(nodes.map((node) => [node.id, { x: node.position.x, y: node.position.y }]));
   for (const level of levels) {
-    const members = groups.get(level).sort((a, b) => {
-      if (a.position.y !== b.position.y) return a.position.y - b.position.y;
+    groups.get(level).sort((a, b) => {
+      if ((a.position?.y || 0) !== (b.position?.y || 0)) return (a.position?.y || 0) - (b.position?.y || 0);
       return a.name.localeCompare(b.name);
     });
+  }
+  const posIndex = (list) => new Map(list.map((n, i) => [n.id, i]));
+  for (let sweep = 0; sweep < 4; sweep += 1) {
+    for (let li = 1; li < levels.length; li += 1) {
+      const prev = posIndex(groups.get(levels[li - 1]));
+      const cur = groups.get(levels[li]);
+      cur.sort((a, b) => {
+        const pa = (adjIn.get(a.id) || []).map((id) => prev.get(id)).filter((v) => v !== undefined);
+        const pb = (adjIn.get(b.id) || []).map((id) => prev.get(id)).filter((v) => v !== undefined);
+        const ba = pa.length ? pa.reduce((s2, v) => s2 + v, 0) / pa.length : cur.indexOf(a);
+        const bb = pb.length ? pb.reduce((s2, v) => s2 + v, 0) / pb.length : cur.indexOf(b);
+        return ba - bb;
+      });
+    }
+    for (let li = levels.length - 2; li >= 0; li -= 1) {
+      const next = posIndex(groups.get(levels[li + 1]));
+      const cur = groups.get(levels[li]);
+      cur.sort((a, b) => {
+        const sa = (adjOut.get(a.id) || []).map((id) => next.get(id)).filter((v) => v !== undefined);
+        const sb = (adjOut.get(b.id) || []).map((id) => next.get(id)).filter((v) => v !== undefined);
+        const ba = sa.length ? sa.reduce((s2, v) => s2 + v, 0) / sa.length : cur.indexOf(a);
+        const bb = sb.length ? sb.reduce((s2, v) => s2 + v, 0) / sb.length : cur.indexOf(b);
+        return ba - bb;
+      });
+    }
+  }
+  const scale = Math.max(0.4, Math.min(3, Number(state.prefs?.mapScale) || 1));
+  const gridStep = Math.max(5, Number(state.ui?.grid) || 20);
+  const rankSpacing = Math.round((180 * scale) / gridStep) * gridStep;
+  const laneSpacing = Math.round((96 * scale) / gridStep) * gridStep;
+  const mid = (levels[0] + levels[levels.length - 1]) / 2;
+  const old = new Map(nodes.map((node) => [node.id, { x: node.position.x, y: node.position.y }]));
+  const snapVal = (v) => Math.round(v / gridStep) * gridStep;
+  for (const level of levels) {
+    const members = groups.get(level);
     members.forEach((node, index) => {
-      node.position.x = (level - mid) * 276;
-      node.position.y = (index - (members.length - 1) / 2) * 128;
+      node.position.x = snapVal((level - mid) * rankSpacing);
+      node.position.y = snapVal((index - (members.length - 1) / 2) * laneSpacing);
     });
   }
   requestDraw();
   try {
     const items = nodes.map((node) => ({
       id: node.id,
-      position: { x: Number(node.position.x.toFixed(3)), y: Number(node.position.y.toFixed(3)) }
+      position: { x: Number(node.position.x.toFixed(3)), y: Number(node.position.y.toFixed(3)) },
     }));
     await jsonRequest(ENDPOINTS.positions, "POST", { positions: items });
     fitView();
-    toast("\u5DF2\u6309\u4FE1\u53F7\u6D41\u5411\u91CD\u65B0\u5E03\u5C40", "ok", 1800);
+    toast("已按 EDA 分层重心法重新布局（可 Ctrl+Z 撤回）", "ok", 2200);
   } catch (error) {
     for (const node of nodes) {
       const previous = old.get(node.id);
@@ -595,9 +665,10 @@ async function autoLayout() {
       }
     }
     requestDraw();
-    toast(`\u81EA\u52A8\u5E03\u5C40\u5931\u8D25\uFF1A${error.message}`, "error", 6e3);
+    toast(`自动布局失败：${error.message}`, "error", 6000);
   }
 }
+
 async function insertJunctionOnEdge(edgeId, screenX, screenY) {
   const edge = edgeById(edgeId);
   if (!edge || edge.kind !== "wire") {

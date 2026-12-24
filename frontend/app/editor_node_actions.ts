@@ -58,7 +58,7 @@ import { setGeometryActions, worldToScreen, screenToWorld, nodeDiameter, nodeRec
 import { analysisSignalKey, analysisGet, setAnalysisOutput, runAnalysisMetrics, runAnalysisSpectrum, runAnalysisPeriod, runAnalysisMath, runAnalysisTransfer, fmtComplex, analysisTFSummary, runAnalysisTF, drawAnalysisTF, tfRange, drawTFBode, tfBodeCursorFromEvent, attachTfCursor, drawTFStep, drawTFPoles, exportTFStateSpace, sendCurveToPlotKit, sendTFToPlotKit, phaseSeriesForPlotKit, sendPhaseToPlotKit, exportAnalysisCsv, drawAnalysisSpectrum, setAnalysisActions } from './analysis.js';
 import { analEscape, analNum, analToken, analysisWarn, openAnalysis, closeAnalysis, selectAnalTab, runOperatingPoint } from './ac_analysis.js';
 import { pkChannelCache, pkKeyShort, pkCheckedKeys, renderPkChannels, showPkChannelLoadError, refreshPkChannels, retryPlotkit, reloadPlotkitFrame, PrecomputeProgress, mountPrecomputeBar, paintPrecomputeBar, runPrecomputeWithProgress, syncAfterPrecompute, applyPkChannels, pkKeysForSelectedNode, initPlotkitDataBar, setPlotkitDataActions } from './plotkit_data.js';
-import { plotkitReady, layoutPlotkitWindow, togglePlotkitDock, ensurePlotkitFrame, placePlotkit, openPlotkit, closePlotkit, vscodeStarting, ensureVscodeFrame, openVscode, closeVscode, vscodeWasUsed, maybePrewarmVscode } from './plotkit_frame.js';
+import { plotkitReady, layoutPlotkitWindow, togglePlotkitDock, ensurePlotkitFrame, placePlotkit, openPlotkit, closePlotkit } from './plotkit_frame.js';
 import { initAnalWin, initDocWin, setWindowActions } from './windows.js';
 import { ensureDocs, docBySlug, openDoc, closeDoc, renderDocNav, renderDocBody, renderInline, renderMarkdown, docSearchSeq, searchDocs, setDocsActions } from './docs.js';
 import { openSettings, closeSettings, setSettingsPane, initSettingsWin, showGuide, hideGuide, selectGuideMode, enterGuideScene, initGuide, setGuideActions } from './settings_guide.js';
@@ -611,45 +611,119 @@ export async function autoLayout() {
   await pushUndoSnapshot();
   const edges = (state.scene?.edges || []).filter((edge) => edge.enabled);
   const ids = new Set(nodes.map((node) => node.id));
-  const layer = new Map(nodes.map((node) => [node.id, 0]));
-
-  if (state.mode === 'circuit') {
-    const ground = nodes.find((node) => node.kind === 'ground');
-    if (ground) layer.set(ground.id, 0);
+  const adjIn = new Map<string, string[]>();
+  const adjOut = new Map<string, string[]>();
+  for (const node of nodes) {
+    adjIn.set(node.id, []);
+    adjOut.set(node.id, []);
+  }
+  for (const edge of edges) {
+    if (!ids.has(edge.source) || !ids.has(edge.target) || edge.source === edge.target) continue;
+    adjOut.get(edge.source)!.push(edge.target);
+    adjIn.get(edge.target)!.push(edge.source);
   }
 
-  const limit = Math.min(48, nodes.length + 4);
-  for (let iteration = 0; iteration < limit; iteration += 1) {
-    let changed = false;
-    for (const edge of edges) {
-      if (!ids.has(edge.source) || !ids.has(edge.target)) continue;
-      const candidate = (layer.get(edge.source) || 0) + 1;
-      if (candidate > (layer.get(edge.target) || 0) && candidate < nodes.length + 2) {
-        layer.set(edge.target, candidate);
-        changed = true;
-      }
+  // Phase 1: 抗环拓扑分层（Kahn + 反馈环回退）
+  const indeg = new Map<string, number>();
+  for (const node of nodes) indeg.set(node.id, (adjIn.get(node.id) || []).length);
+  const layer = new Map<string, number>();
+  const queue: string[] = [];
+  for (const node of nodes) {
+    if (state.mode === 'circuit' && node.kind === 'ground') {
+      layer.set(node.id, 0);
+      queue.push(node.id);
+    } else if ((indeg.get(node.id) || 0) === 0) {
+      layer.set(node.id, 0);
+      queue.push(node.id);
     }
-    if (!changed) break;
+  }
+  if (!queue.length) {
+    layer.set(nodes[0].id, 0);
+    queue.push(nodes[0].id);
+  }
+  const visited = new Set<string>();
+  while (visited.size < nodes.length) {
+    if (!queue.length) {
+      // 环路破环：选未访问中入度最小者继续
+      let pick: NodeItem | null = null;
+      let bestDeg = Infinity;
+      for (const n of nodes) {
+        if (visited.has(n.id)) continue;
+        const d = indeg.get(n.id) || 0;
+        if (d < bestDeg) { bestDeg = d; pick = n; }
+      }
+      if (!pick) break;
+      if (!layer.has(pick.id)) layer.set(pick.id, 0);
+      queue.push(pick.id);
+    }
+    const id = queue.shift()!;
+    if (visited.has(id)) continue;
+    visited.add(id);
+    const curL = layer.get(id) || 0;
+    for (const next of adjOut.get(id) || []) {
+      if (!visited.has(next)) {
+        const nextL = Math.max(layer.get(next) || 0, curL + 1);
+        layer.set(next, Math.min(nextL, nodes.length + 1));
+      }
+      indeg.set(next, Math.max(0, (indeg.get(next) || 0) - 1));
+      if ((indeg.get(next) || 0) === 0 && !visited.has(next)) queue.push(next);
+    }
   }
 
-  const groups = new Map();
+  // Phase 2: 分组 + 4 轮 EDA 重心法交叉最小化（Barycenter Sweeps）
+  const groups = new Map<number, NodeItem[]>();
   for (const node of nodes) {
     const level = layer.get(node.id) || 0;
     if (!groups.has(level)) groups.set(level, []);
-    groups.get(level).push(node);
+    groups.get(level)!.push(node);
   }
   const levels = Array.from(groups.keys()).sort((a, b) => a - b);
-  const mid = (levels[0] + levels[levels.length - 1]) / 2;
-  const old = new Map(nodes.map((node) => [node.id, { x: node.position!.x, y: node.position!.y }]));
-
   for (const level of levels) {
-    const members = groups.get(level).sort((a: NodeItem, b: NodeItem) => {
-      if (a.position!.y !== b.position!.y) return a.position!.y - b.position!.y;
+    groups.get(level)!.sort((a, b) => {
+      if ((a.position?.y || 0) !== (b.position?.y || 0)) return (a.position?.y || 0) - (b.position?.y || 0);
       return a.name.localeCompare(b.name);
     });
-    members.forEach((node: NodeItem, index: number) => {
-      node.position!.x = (level - mid) * 276;
-      node.position!.y = (index - (members.length - 1) / 2) * 128;
+  }
+  const posIndex = (list: NodeItem[]) => new Map(list.map((n, i) => [n.id, i]));
+  for (let sweep = 0; sweep < 4; sweep += 1) {
+    for (let li = 1; li < levels.length; li += 1) {
+      const prev = posIndex(groups.get(levels[li - 1])!);
+      const cur = groups.get(levels[li])!;
+      cur.sort((a, b) => {
+        const pa = (adjIn.get(a.id) || []).map((id) => prev.get(id)).filter((v): v is number => v !== undefined);
+        const pb = (adjIn.get(b.id) || []).map((id) => prev.get(id)).filter((v): v is number => v !== undefined);
+        const ba = pa.length ? pa.reduce((s, v) => s + v, 0) / pa.length : cur.indexOf(a);
+        const bb = pb.length ? pb.reduce((s, v) => s + v, 0) / pb.length : cur.indexOf(b);
+        return ba - bb;
+      });
+    }
+    for (let li = levels.length - 2; li >= 0; li -= 1) {
+      const next = posIndex(groups.get(levels[li + 1])!);
+      const cur = groups.get(levels[li])!;
+      cur.sort((a, b) => {
+        const sa = (adjOut.get(a.id) || []).map((id) => next.get(id)).filter((v): v is number => v !== undefined);
+        const sb = (adjOut.get(b.id) || []).map((id) => next.get(id)).filter((v): v is number => v !== undefined);
+        const ba = sa.length ? sa.reduce((s, v) => s + v, 0) / sa.length : cur.indexOf(a);
+        const bb = sb.length ? sb.reduce((s, v) => s + v, 0) / sb.length : cur.indexOf(b);
+        return ba - bb;
+      });
+    }
+  }
+
+  // Phase 3: 统一映射尺寸 + 网格对齐合法化
+  const scale = Math.max(0.4, Math.min(3, Number(state.prefs?.mapScale) || 1));
+  const gridStep = Math.max(5, Number(state.ui?.grid) || 20);
+  const rankSpacing = Math.round((180 * scale) / gridStep) * gridStep;
+  const laneSpacing = Math.round((96 * scale) / gridStep) * gridStep;
+  const mid = (levels[0] + levels[levels.length - 1]) / 2;
+  const old = new Map(nodes.map((node) => [node.id, { x: node.position!.x, y: node.position!.y }]));
+  const snapVal = (v: number) => Math.round(v / gridStep) * gridStep;
+
+  for (const level of levels) {
+    const members = groups.get(level)!;
+    members.forEach((node, index) => {
+      node.position!.x = snapVal((level - mid) * rankSpacing);
+      node.position!.y = snapVal((index - (members.length - 1) / 2) * laneSpacing);
     });
   }
 
@@ -661,7 +735,7 @@ export async function autoLayout() {
     }));
     await jsonRequest(ENDPOINTS.positions, 'POST', { positions: items });
     fitView();
-    toast('已按信号流向重新布局', 'ok', 1800);
+    toast('已按 EDA 分层重心法重新布局（可 Ctrl+Z 撤回）', 'ok', 2200);
   } catch (error) {
     for (const node of nodes) {
       const previous = old.get(node.id);

@@ -334,169 +334,254 @@
     <div class="floatwin-body">
       <nav class="setwin-nav" aria-label="设置分组">
         <span class="nav-label">SETTINGS</span>
-        <button type="button" data-pane="project" class="active"><b>工程设置</b><em>工作模式 / 模板 / 文件 / 画布网格</em></button>
-        <button type="button" data-pane="view"><b>视图与外观</b><em>主题 / 强调色 / 动效 / 性能</em></button>
-        <button type="button" data-pane="interact"><b>交互与文档</b><em>启动引导 / 自动保存 / 快捷键</em></button>
-        <button type="button" data-pane="diag"><b>诊断</b><em>遥测质量 / 误差合同</em></button>
+        <button type="button" data-pane="project" class="active"><b>工程与精度</b><em>工作模式 / 模板 / 精度 / 映射比例</em></button>
+        <button type="button" data-pane="canvas"><b>画布与网格</b><em>网格密度 / 吸附细节 / 节点与符号外形</em></button>
+        <button type="button" data-pane="view"><b>视图与外观</b><em>主题 / 玻璃质感 / 强调色 / 字体密度</em></button>
+        <button type="button" data-pane="backup"><b>图纸与备份</b><em>图纸幅面 / 自动保存 / 历史备份</em></button>
+        <button type="button" data-pane="diag"><b>诊断与帮助</b><em>遥测质量 / 误差合同 / 快捷键</em></button>
       </nav>
       <div class="setwin-main">
         <div class="setwin-pane active" data-pane="project">
           <div id="settingsScene"></div>
           <div class="set-row">
-            <label>数值精度<em>工程级设置（随工程保存）：仅影响符号/传函分析，数值仿真仍 float64；小信号旁路 G(s) 由数值系数按显示位数格式化</em></label>
+            <label>数值精度<em>工程级设置（随工程保存）：仅影响符号/传函分析，数值仿真仍 float64</em></label>
             <div class="set-control"><div class="seg" id="segNumPrec">
-              <button type="button" data-value="exact">精确（符号用精确有理数）</button>
+              <button type="button" data-value="exact">精确（有理数）</button>
               <button type="button" data-value="standard">标准（float64）</button>
             </div></div>
           </div>
           <div class="set-row">
-            <label>显示有效位数<em>工程级设置（随工程保存）：仅影响界面与图表显示（含 G(s) 数值系数格式化），不影响计算（3–17，默认 6）</em></label>
+            <label>显示有效位数<em>仅影响界面与图表显示，不影响计算（3–17，默认 6）</em></label>
             <div class="set-control"><input id="inpNumDigits" type="number" min="3" max="17" step="1" value="6" inputmode="numeric"></div>
           </div>
+          <div class="set-row">
+            <label>图网络→画布映射比例<em>统一控制主图网络自动布局及导入绘图工作室时的尺寸缩放，避免图过大、符号过小</em></label>
+            <div class="set-control"><div class="seg" id="segMapScale">
+              <button type="button" data-value="0.5">0.5×</button>
+              <button type="button" data-value="0.75">0.75×</button>
+              <button type="button" data-value="1">1×</button>
+              <button type="button" data-value="1.5">1.5×</button>
+              <button type="button" data-value="2">2×</button>
+            </div></div>
+          </div>
+        </div>
+        <div class="setwin-pane" data-pane="canvas">
+          <div class="set-row">
+            <label>主网格间距<em>调整后将同步对齐元件引脚与连线端点，避免倾斜错位（5–80 px）</em></label>
+            <div class="set-control">
+              <select id="selGridSpacing">
+                <option value="10">10 px（高密）</option>
+                <option value="16">16 px（紧凑）</option>
+                <option value="20" selected>20 px（标准）</option>
+                <option value="24">24 px（舒适）</option>
+                <option value="32">32 px（宽松）</option>
+                <option value="40">40 px（大格）</option>
+              </select>
+            </div>
+          </div>
+          <div class="set-row">
+            <label>网格细分密度<em>每主格内的子网格吸附步数（1–10）</em></label>
+            <div class="set-control">
+              <select id="selGridSubdiv">
+                <option value="1">1（仅主格）</option>
+                <option value="2" selected>2（半格）</option>
+                <option value="4">4（四分格）</option>
+                <option value="5">5（精细）</option>
+                <option value="10">10（超精细）</option>
+              </select>
+            </div>
+          </div>
+          <div class="set-row">
+            <label>网格与吸附开关<em>显示栅格、拖动吸附、捕捉点高亮、电路正交走线</em></label>
+            <div class="set-control" style="display:flex;gap:6px;flex-wrap:wrap;">
+              <button type="button" class="btn tiny" id="btnSetGridToggle">显示栅格</button>
+              <button type="button" class="btn tiny" id="btnSetSnapToggle">启用吸附</button>
+              <button type="button" class="btn tiny" id="btnSetSnapMarkToggle">捕捉点高亮</button>
+              <button type="button" class="btn tiny" id="btnSetOrthoToggle">正交走线</button>
+            </div>
+          </div>
+          <div class="set-row">
+            <label>节点外观外形<em>切换主画布节点显示样式：空心圆 / 实心点 / 方框</em></label>
+            <div class="set-control"><div class="seg" id="segNodeShape">
+              <button type="button" data-value="circle">空心圆</button>
+              <button type="button" data-value="dot">实心点</button>
+              <button type="button" data-value="box">方框</button>
+            </div></div>
+          </div>
+          <div class="set-row">
+            <label>元件库外形风格<em>切换原理图与通用图元件符号显示风格</em></label>
+            <div class="set-control"><div class="seg" id="segSymbolStyle">
+              <button type="button" data-value="gb">国标 GB</button>
+              <button type="button" data-value="classic">经典简约</button>
+              <button type="button" data-value="modern">现代圆角</button>
+            </div></div>
+          </div>
+          <div class="set-row">
+            <label>连接节点（引脚）尺寸<em>控制引脚圆点与连接热区大小（2.5–6 px）</em></label>
+            <div class="set-control"><div class="tone-wrap">
+              <input type="range" id="rngPinSize" min="2.5" max="6" step="0.5" value="3.5" />
+              <span class="tone-val" id="rngPinSizeVal">3.5</span>
+            </div></div>
+          </div>
+          <p class="help">提示：状态栏保留快捷切换按钮，完整网格/吸附/外形参数统一在本页管理，避免重复设置。</p>
         </div>
         <div class="setwin-pane" data-pane="view">
-        <div class="set-row">
-          <label>外观主题<em>跟随系统会随系统深浅色切换</em></label>
-          <div class="set-control"><div class="seg" id="segTheme">
-            <button type="button" data-value="system">跟随系统</button>
-            <button type="button" data-value="light">浅色</button>
-            <button type="button" data-value="dark">深色</button>
-          </div></div>
-        </div>
-        <div class="set-row">
-          <label>强调色<em>仅影响界面主色，不改图纸符号</em></label>
-          <div class="set-control"><div class="swatches" id="accentSwatches"></div></div>
-        </div>
-        <div class="set-row">
-          <label>动效程度<em>面板滑入、页签与帮助卡片的时长与位移</em></label>
-          <div class="set-control"><div class="seg" id="segMotion">
-            <button type="button" data-value="off">关</button>
-            <button type="button" data-value="low">低</button>
-            <button type="button" data-value="med">中</button>
-            <button type="button" data-value="high">高</button>
-          </div></div>
-        </div>
-        <div class="set-row">
-          <label>UI 性能<em>性能优先会关闭模糊与阴影、限制画布像素比</em></label>
-          <div class="set-control"><div class="seg" id="segPerf">
-            <button type="button" data-value="perf">性能</button>
-            <button type="button" data-value="balanced">平衡</button>
-            <button type="button" data-value="quality">画质</button>
-          </div></div>
-        </div>
-        <div class="set-row">
-          <label>全局字号<em>整体界面文字缩放：11 / 12 / 13 / 14 px</em></label>
-          <div class="set-control"><div class="seg" id="segFont">
-            <button type="button" data-value="11">11</button>
-            <button type="button" data-value="12">12</button>
-            <button type="button" data-value="13">13</button>
-            <button type="button" data-value="14">14</button>
-          </div></div>
-        </div>
-        <div class="set-row">
-          <label>界面密度<em>行高与控件间距：紧凑 / 标准 / 宽松</em></label>
-          <div class="set-control"><div class="seg" id="segDensity">
-            <button type="button" data-value="compact">紧凑</button>
-            <button type="button" data-value="standard">标准</button>
-            <button type="button" data-value="loose">宽松</button>
-          </div></div>
-        </div>
-        <div class="set-row">
-          <label>明暗强度<em>在当前色板基础上微调纸面/表面明暗（−1 更暗 · +1 更亮）</em></label>
-          <div class="set-control"><div class="tone-wrap">
-            <input type="range" id="rngTone" min="-1" max="1" step="0.05" value="0" />
-            <span class="tone-val" id="rngToneVal">0</span>
-          </div></div>
-        </div>
-        <div class="set-row">
-          <label>圆角<em>控件圆角半径</em></label>
-          <div class="set-control"><div class="seg" id="segRadius">
-            <button type="button" data-value="0">0</button>
-            <button type="button" data-value="2">2</button>
-            <button type="button" data-value="4">4</button>
-          </div></div>
-        </div>
-        <div class="set-row">
-          <label>线条粗细<em>边框/分隔线粗细</em></label>
-          <div class="set-control"><div class="seg" id="segLine">
-            <button type="button" data-value="1">1 px</button>
-            <button type="button" data-value="1.5">1.5 px</button>
-          </div></div>
-        </div>
-        <div class="set-row">
-          <label>画布配色<em>图表/画布取色方案</em></label>
-          <div class="set-control"><div class="seg" id="segChart">
-            <button type="button" data-value="theme">跟随主题</button>
-            <button type="button" data-value="high-contrast">高对比</button>
-            <button type="button" data-value="colorblind">色盲友好</button>
-          </div></div>
-        </div>
-        <div class="set-row">
-          <label>恢复默认<em>把上面 9 项外观偏好恢复为当前默认外观</em></label>
-          <div class="set-control"><button type="button" class="btn tiny" id="btnResetAppearance">恢复默认</button></div>
-        </div>
-        <div class="set-row">
-          <label>顶部信息条<em>菜单栏右侧的工程/网络/运行摘要</em></label>
-          <div class="set-control"><div class="seg" id="segInfoBar">
-            <button type="button" data-value="on">显示</button>
-            <button type="button" data-value="off">隐藏</button>
-          </div></div>
-        </div>
-        <div class="set-row">
-          <label>图纸幅面<em>仅电路模式的「图纸」视图生效；A4–A1</em></label>
-          <div class="set-control"><div class="seg" id="segSheet">
-            <button type="button" data-value="A4">A4</button>
-            <button type="button" data-value="A3">A3</button>
-            <button type="button" data-value="A2">A2</button>
-            <button type="button" data-value="A1">A1</button>
-          </div></div>
-        </div>
-        <div class="set-row">
-          <label>图纸标注<em>线号与端子号；密集时建议关闭</em></label>
-          <div class="set-control"><div class="seg" id="segDrawLabels">
-            <button type="button" data-value="on">显示</button>
-            <button type="button" data-value="off">隐藏</button>
-          </div></div>
-        </div>
-        <div class="set-row">
-          <label>图幅页码<em>标题栏「第 N 页」，1–9</em></label>
-          <div class="set-control"><div class="seg" id="segDrawPage">
-            <button type="button" data-value="1">1</button>
-            <button type="button" data-value="2">2</button>
-            <button type="button" data-value="3">3</button>
-            <button type="button" data-value="4">4</button>
-          </div></div>
-        </div>
-        <p class="help">主题、强调色、动效与性能是「跟人走」的全局偏好（存 settings.json）；字号、密度、明暗强度、圆角、线条与画布配色也「跟人走」，存本机 localStorage。图纸风格、GB 符号、网格与节点样式属于工程，随工程保存。</p>
-      </div>
-      <div class="setwin-pane" data-pane="interact">
-        <div class="set-row">
-          <label>自动保存<em>按间隔写工程 backups/ 快照，不影响正本</em></label>
-          <div class="set-control"><div class="seg" id="segAutosave">
-            <button type="button" data-value="on">开</button>
-            <button type="button" data-value="off">关</button>
-          </div></div>
-        </div>
-        <div class="set-row">
-          <label>快照间隔<em>自动保存写盘的最小间隔</em></label>
-          <div class="set-control">
-            <select id="selAutosaveInterval">
-              <option value="30">30 秒</option>
-              <option value="60">60 秒</option>
-              <option value="120">2 分钟</option>
-              <option value="300">5 分钟</option>
-            </select>
+          <div class="set-row">
+            <label>外观主题<em>内置「布鲁克蓝玻璃」独立磨砂质感主题，仅改变外观纹理与配色，不改变布局</em></label>
+            <div class="set-control"><div class="seg" id="segTheme">
+              <button type="button" data-value="system">跟随系统</button>
+              <button type="button" data-value="light">浅色</button>
+              <button type="button" data-value="dark">深色</button>
+              <button type="button" data-value="glass">布鲁克蓝玻璃</button>
+            </div></div>
+          </div>
+          <div class="set-row">
+            <label>强调色<em>仅影响界面主色，不改图纸符号</em></label>
+            <div class="set-control"><div class="swatches" id="accentSwatches"></div></div>
+          </div>
+          <div class="set-row">
+            <label>动效程度<em>面板滑入、页签与帮助卡片的时长与位移</em></label>
+            <div class="set-control"><div class="seg" id="segMotion">
+              <button type="button" data-value="off">关</button>
+              <button type="button" data-value="low">低</button>
+              <button type="button" data-value="med">中</button>
+              <button type="button" data-value="high">高</button>
+            </div></div>
+          </div>
+          <div class="set-row">
+            <label>UI 性能<em>性能优先会关闭模糊与阴影、限制画布像素比</em></label>
+            <div class="set-control"><div class="seg" id="segPerf">
+              <button type="button" data-value="perf">性能</button>
+              <button type="button" data-value="balanced">平衡</button>
+              <button type="button" data-value="quality">画质</button>
+            </div></div>
+          </div>
+          <div class="set-row">
+            <label>全局字号<em>整体界面文字缩放：11 / 12 / 13 / 14 px</em></label>
+            <div class="set-control"><div class="seg" id="segFont">
+              <button type="button" data-value="11">11</button>
+              <button type="button" data-value="12">12</button>
+              <button type="button" data-value="13">13</button>
+              <button type="button" data-value="14">14</button>
+            </div></div>
+          </div>
+          <div class="set-row">
+            <label>界面密度<em>行高与控件间距：紧凑 / 标准 / 宽松</em></label>
+            <div class="set-control"><div class="seg" id="segDensity">
+              <button type="button" data-value="compact">紧凑</button>
+              <button type="button" data-value="standard">标准</button>
+              <button type="button" data-value="loose">宽松</button>
+            </div></div>
+          </div>
+          <div class="set-row">
+            <label>明暗强度<em>在当前色板基础上微调纸面/表面明暗（−1 更暗 · +1 更亮）</em></label>
+            <div class="set-control"><div class="tone-wrap">
+              <input type="range" id="rngTone" min="-1" max="1" step="0.05" value="0" />
+              <span class="tone-val" id="rngToneVal">0</span>
+            </div></div>
+          </div>
+          <div class="set-row">
+            <label>圆角<em>控件圆角半径</em></label>
+            <div class="set-control"><div class="seg" id="segRadius">
+              <button type="button" data-value="0">0</button>
+              <button type="button" data-value="2">2</button>
+              <button type="button" data-value="4">4</button>
+            </div></div>
+          </div>
+          <div class="set-row">
+            <label>线条粗细<em>边框/分隔线粗细</em></label>
+            <div class="set-control"><div class="seg" id="segLine">
+              <button type="button" data-value="1">1 px</button>
+              <button type="button" data-value="1.5">1.5 px</button>
+            </div></div>
+          </div>
+          <div class="set-row">
+            <label>画布配色<em>图表/画布取色方案</em></label>
+            <div class="set-control"><div class="seg" id="segChart">
+              <button type="button" data-value="theme">跟随主题</button>
+              <button type="button" data-value="high-contrast">高对比</button>
+              <button type="button" data-value="colorblind">色盲友好</button>
+            </div></div>
+          </div>
+          <div class="set-row">
+            <label>顶部信息条<em>菜单栏右侧的工程/网络/运行摘要</em></label>
+            <div class="set-control"><div class="seg" id="segInfoBar">
+              <button type="button" data-value="on">显示</button>
+              <button type="button" data-value="off">隐藏</button>
+            </div></div>
+          </div>
+          <div class="set-row">
+            <label>恢复默认<em>把外观偏好恢复为默认配置</em></label>
+            <div class="set-control"><button type="button" class="btn tiny" id="btnResetAppearance">恢复默认</button></div>
           </div>
         </div>
-        <div class="set-row">
-          <label>操作说明<em>快捷键、画布手势与常用工作流</em></label>
-          <div class="set-control">
-            <button type="button" class="btn tiny" data-doc="shortcuts">打开快捷键</button>
-            <button type="button" class="btn tiny" data-doc="quickstart">快速上手</button>
+        <div class="setwin-pane" data-pane="backup">
+          <div class="set-row">
+            <label>图纸幅面<em>仅「图纸」视图生效；A4–A1</em></label>
+            <div class="set-control"><div class="seg" id="segSheet">
+              <button type="button" data-value="A4">A4</button>
+              <button type="button" data-value="A3">A3</button>
+              <button type="button" data-value="A2">A2</button>
+              <button type="button" data-value="A1">A1</button>
+            </div></div>
+          </div>
+          <div class="set-row">
+            <label>图纸标注<em>线号与端子号；密集时建议关闭</em></label>
+            <div class="set-control"><div class="seg" id="segDrawLabels">
+              <button type="button" data-value="on">显示</button>
+              <button type="button" data-value="off">隐藏</button>
+            </div></div>
+          </div>
+          <div class="set-row">
+            <label>图幅页码<em>标题栏「第 N 页」</em></label>
+            <div class="set-control"><div class="seg" id="segDrawPage">
+              <button type="button" data-value="1">1</button>
+              <button type="button" data-value="2">2</button>
+              <button type="button" data-value="3">3</button>
+              <button type="button" data-value="4">4</button>
+            </div></div>
+          </div>
+          <div class="set-row">
+            <label>自动保存<em>按时间间隔自动保存历史快照（工程写 backups/，未落盘写本地多版本历史）</em></label>
+            <div class="set-control"><div class="seg" id="segAutosave">
+              <button type="button" data-value="on">开</button>
+              <button type="button" data-value="off">关</button>
+            </div></div>
+          </div>
+          <div class="set-row">
+            <label>保存时间间隔<em>自动备份触发的最小间隔</em></label>
+            <div class="set-control">
+              <select id="selAutosaveInterval">
+                <option value="10">10 秒</option>
+                <option value="30">30 秒</option>
+                <option value="60">60 秒</option>
+                <option value="120">2 分钟</option>
+                <option value="300">5 分钟</option>
+                <option value="600">10 分钟</option>
+              </select>
+            </div>
+          </div>
+          <div class="set-row">
+            <label>最大历史备份个数<em>自动保留的最新快照数量（1–200，默认 10）</em></label>
+            <div class="set-control"><input id="inpAutosaveKeepRecent" type="number" min="1" max="200" step="1" value="10" inputmode="numeric"></div>
+          </div>
+          <div class="set-row">
+            <label>每日归档保留天数<em>除最近备份外，额外按天保留的份数（0–30，默认 1）</em></label>
+            <div class="set-control"><input id="inpAutosaveKeepDaily" type="number" min="0" max="30" step="1" value="1" inputmode="numeric"></div>
+          </div>
+          <div class="set-row" style="flex-direction:column;align-items:stretch;">
+            <div style="display:flex;align-items:center;justify-content:space-between;gap:8px;">
+              <label style="margin:0;">历史自动备份<em>按时间倒序查询、一键恢复或删除</em></label>
+              <div style="display:flex;gap:6px;">
+                <button type="button" class="btn tiny" id="btnRefreshBackups">刷新列表</button>
+                <button type="button" class="btn tiny primary" id="btnCreateBackupNow">立即创建备份</button>
+              </div>
+            </div>
+            <div id="backupHistoryList" class="backup-history-box">
+              <div class="backup-empty">点击「刷新列表」查看历史自动备份</div>
+            </div>
           </div>
         </div>
-        <p class="help">启动后仿真始终是停止状态；运行播放需要手动点击「运行」（空格）。</p>
-      </div>
       <div class="setwin-pane" data-pane="diag">
         <div class="set-row">
           <label>采样间隔<em>Recorder 最近一次 push 的 sample_dt（秒）</em></label>
@@ -633,22 +718,6 @@
     </header>
     <div class="floatwin-body wb-signal-body" id="wbSignalBody"></div>
     <div class="floatwin-resize" id="wbSignalResize" title="拖动调整大小"></div>
-  </div>
-
-  <!-- VS Code 代码工作区（非模态浮窗；iframe 直连本地 code server，页面与其 WebSocket 同源） -->
-  <div id="vscodeWin" class="floatwin vscode-win" hidden role="dialog" aria-label="代码工作区（VS Code）">
-    <header class="floatwin-head">
-      <b>NETLAB · 代码</b>
-      <span class="floatwin-hint">VS Code Web · 拖动标题栏 · 双击最大化</span>
-      <button type="button" class="floatwin-min" id="vscodeWinMin" title="最小化到右下角">—</button>
-      <button type="button" class="floatwin-max" id="vscodeWinMax" title="最大化 / 还原">▢</button>
-      <button type="button" id="vscodeWinClose" title="关闭（Esc）">✕</button>
-    </header>
-    <div class="vscode-body">
-      <div class="vscode-status" id="vscodeStatus">正在启动 VS Code Server…</div>
-      <iframe id="vscodeFrame" class="vscode-frame" title="VS Code 代码工作区" loading="lazy"></iframe>
-    </div>
-    <div class="floatwin-resize" id="vscodeResize" title="拖动调整大小"></div>
   </div>
 
   <!-- 文档中心（非模态浮窗，R30-5） -->

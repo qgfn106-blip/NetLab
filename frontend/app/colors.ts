@@ -1,11 +1,11 @@
 // 颜色令牌与运行期覆盖：C()/tokens() 的唯一实现。
 // 默认令牌来自 theme.tokens.ts；RT_OVERRIDE 只保存与默认不同的用户覆盖。
-import { CANVAS_LIGHT, CANVAS_DARK } from '../theme.tokens.js';
+import { CANVAS_LIGHT, CANVAS_DARK, CANVAS_GLASS } from '../theme.tokens.js';
 import { themeKey } from './theme.js';
 import { hexToRgb, mixHex } from './color.js';
 import { state } from './state.js';
 
-export const THEME_TOKENS = { light: CANVAS_LIGHT, dark: CANVAS_DARK };
+export const THEME_TOKENS = { light: CANVAS_LIGHT, dark: CANVAS_DARK, glass: CANVAS_GLASS };
 
 const COLOR_ALIAS = {
   '#a8541f': 'accent', '#1f5f5b': 'accent2', '#6f695f': 'muted', '#969083': 'dim',

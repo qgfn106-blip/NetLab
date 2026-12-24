@@ -34,9 +34,6 @@ Keep a Changelog, and versions follow the package metadata in
 - 插件引擎注册期只做无副作用静态校验，不再以 `factory(None)` 探测插件工厂；真实校验推迟到首次装配。
 - 插件加载前执行 manifest 权限闸门：未授权/未登记权限直接拒绝加载；入口插件的 OS 级文件、网络、子进程调用仍由宿主/容器负责，不宣称强制隔离；辅助重计算可选 `plugin_sandbox` 做进程级资源隔离。
 
-- VS Code 集成不再以 `--without-connection-token` 启动：每次拉起生成随机连接
-  token（`--connection-token-file` + `?tkn=`），并停止复用 8790 上已有服务器，
-  避免本机网页直连未鉴权的完整 IDE；见 `docs/VSCODE_INTEGRATION.md`。
 - 桌面 token 守卫：非 ASCII token 头返回 403 而非 500；`/openapi.json`、`/docs`、
   `/redoc` 也要求 token；bootstrap 种 cookie 增加 `Secure` 与 8 小时 `Max-Age`，
   并校验 Host/Origin 必须为本机回环地址。

@@ -1,6 +1,6 @@
 import { gbSymbolSpec } from "./gb_symbols.js";
 import { orthogonalPoints } from "./wire_route.js";
-import { FALLBACK_SYMBOLS, SVG_NS, escapeXml, isOnGrid } from "./schematic_studio_core.js";
+import { FALLBACK_SYMBOLS, SVG_NS, escapeXml, isOnGrid, lookupSymbolDef, gridPinScale } from "./schematic_studio_core.js";
 function createStudioRenderKit(ctx) {
   const { doc, step, isVisible } = ctx;
   const renderPrimitives = (dev) => {
@@ -25,12 +25,13 @@ function createStudioRenderKit(ctx) {
         }
         return "";
       }).join("");
-    } else if (FALLBACK_SYMBOLS[dev.kind]) {
-      inner = FALLBACK_SYMBOLS[dev.kind].svg;
+    } else if (lookupSymbolDef(dev.kind)) {
+      inner = lookupSymbolDef(dev.kind).svg;
     } else {
       inner = '<rect x="-18" y="-12" width="36" height="24" fill="none" stroke="currentColor" stroke-width="1.6"/>';
     }
-    return `<g transform="translate(${dev.x},${dev.y}) rotate(${dev.rotation}) scale(${fx},${-fy})">${inner}</g>`;
+    const gScale = gridPinScale(doc.grid);
+    return `<g transform="translate(${dev.x},${dev.y}) rotate(${dev.rotation}) scale(${fx * gScale},${-fy * gScale})">${inner}</g>`;
   };
   const buildGridMarkup = () => {
     const g = doc.grid;
@@ -109,6 +110,13 @@ function createStudioRenderKit(ctx) {
           parts.push(`<circle data-junction-id="${jn.id}" cx="${jn.x}" cy="${jn.y}" r="4.5" fill="${fill}" stroke="${stroke}" stroke-width="1.8" style="cursor:move"><title>${escapeXml(jn.name)} (${jn.x},${jn.y})</title></circle>`);
         }
       }
+    }
+    if (includeInteractive && ctx.dragState?.kind === 'marquee') {
+      const mx = Math.min(ctx.dragState.startPt.x, ctx.dragState.currentPt.x);
+      const my = Math.min(ctx.dragState.startPt.y, ctx.dragState.currentPt.y);
+      const mw = Math.abs(ctx.dragState.currentPt.x - ctx.dragState.startPt.x);
+      const mh = Math.abs(ctx.dragState.currentPt.y - ctx.dragState.startPt.y);
+      parts.push(`<rect x="${mx}" y="${my}" width="${mw}" height="${mh}" fill="rgba(30,90,168,0.12)" stroke="#1e5aa8" stroke-width="1.2" stroke-dasharray="4 3" pointer-events="none"/>`);
     }
     if (includeInteractive && ctx.dragState?.kind === "wire-draw") {
       const pts = orthogonalPoints(ctx.dragState.startPt, ctx.dragState.currentPt);

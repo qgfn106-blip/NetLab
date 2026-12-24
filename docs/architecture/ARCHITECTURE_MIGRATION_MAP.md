@@ -28,7 +28,7 @@
 | netlab/plugin_api/{v1,v2} | netlab/plugin_api/{v1,v2}（稳定接口，不迁入 plugins） | **done**：稳定 API 包保留，plugins 通过门面适配 |
 | netlab/plugin_center/ | netlab/plugins/{registry,dependencies,permissions} | **done**：生产导入已改 plugins.manager；旧包保留 UI 适配 |
 | netlab/core/compute/simulation.py（Simulation） | netlab/application/services + netlab/core/runtime | partial：`SimulationService` 已提供 Runtime 驱动入口；旧 Simulation 保留为兼容路径 |
-| netlab/vscode_bridge.py、plotkit_bridge.py | netlab/interfaces 适配器 | partial：作为外围适配器保留，未进入核心依赖 |
+| plotkit_bridge.py | netlab/interfaces 适配器 | partial：作为外围适配器保留，未进入核心依赖 |
 
 ## 三、Batch 0–8 执行状态
 

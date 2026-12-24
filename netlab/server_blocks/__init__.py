@@ -32,9 +32,7 @@ _current_workspace: Any = ScopedWorkspace()
 
 
 def build_router(*, service: Any, current_workspace: Any) -> APIRouter:
-    """绑定默认解析器并返回独立路由副本，避免多应用互相覆盖模块级服务。"""
-    _service.bind_default(service)
-    _current_workspace.bind_default(current_workspace)
+    """返回独立路由副本；服务/工作区由请求作用域解析，不写入模块级默认值。"""
     scoped = APIRouter(tags=["blocks"])
     scoped.include_router(router)
     return scoped

@@ -59,7 +59,7 @@ import { setGeometryActions, worldToScreen, screenToWorld, nodeDiameter, nodeRec
 import { analysisSignalKey, analysisGet, setAnalysisOutput, runAnalysisMetrics, runAnalysisSpectrum, runAnalysisPeriod, runAnalysisMath, runAnalysisTransfer, fmtComplex, analysisTFSummary, runAnalysisTF, drawAnalysisTF, tfRange, drawTFBode, tfBodeCursorFromEvent, attachTfCursor, drawTFStep, drawTFPoles, exportTFStateSpace, sendCurveToPlotKit, sendTFToPlotKit, phaseSeriesForPlotKit, sendPhaseToPlotKit, exportAnalysisCsv, drawAnalysisSpectrum, setAnalysisActions } from './analysis.js';
 import { analEscape, analNum, analToken, analysisWarn, openAnalysis, closeAnalysis, selectAnalTab, runOperatingPoint } from './ac_analysis.js';
 import { pkChannelCache, pkKeyShort, pkCheckedKeys, renderPkChannels, showPkChannelLoadError, refreshPkChannels, retryPlotkit, reloadPlotkitFrame, PrecomputeProgress, mountPrecomputeBar, paintPrecomputeBar, runPrecomputeWithProgress, syncAfterPrecompute, applyPkChannels, pkKeysForSelectedNode, initPlotkitDataBar, setPlotkitDataActions } from './plotkit_data.js';
-import { plotkitReady, layoutPlotkitWindow, togglePlotkitDock, ensurePlotkitFrame, placePlotkit, openPlotkit, closePlotkit, vscodeStarting, ensureVscodeFrame, openVscode, closeVscode, vscodeWasUsed, maybePrewarmVscode } from './plotkit_frame.js';
+import { plotkitReady, layoutPlotkitWindow, togglePlotkitDock, ensurePlotkitFrame, placePlotkit, openPlotkit, closePlotkit } from './plotkit_frame.js';
 import { initAnalWin, initDocWin, setWindowActions } from './windows.js';
 import { ensureDocs, docBySlug, openDoc, closeDoc, renderDocNav, renderDocBody, renderInline, renderMarkdown, docSearchSeq, searchDocs, setDocsActions } from './docs.js';
 import { openSettings, closeSettings, setSettingsPane, initSettingsWin, showGuide, hideGuide, selectGuideMode, enterGuideScene, initGuide, setGuideActions } from './settings_guide.js';
@@ -182,8 +182,6 @@ export function menuDefinition() {
         { label: '节点函数', action: () => switchTab('node-fn') },
         { label: '连接函数', action: () => switchTab('edge-fn') },
         { label: '模块与扩展', action: () => switchTab('blocks') },
-        { sep: true },
-        { label: '代码工作区（VS Code）', hint: '本地 IDE · 终端 / 扩展 / 调试', action: () => void openVscode() },
         { sep: true },
         { label: '性能面板', action: () => switchTab('analysis') },
         { label: '缓存体检与清理…', hint: '只清可再生成的缓存，不碰工程与自动保存', action: () => openCacheDialog() },

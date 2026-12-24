@@ -345,17 +345,94 @@ def _rank_map(scene: Any) -> dict[str, tuple[int, int]]:
     return result
 
 
-def auto_layout(scene: Any) -> dict[str, Any]:
-    """确定性自动布局：节点落 20 网格，元件放中点，旋转量化 30°。"""
-    if scene.mode != "circuit":
-        return {"ok": False, "reason": "自动布局仅支持 circuit 场景"}
+def _eda_barycenter_order(
+    ranks: dict[str, int],
+    adj_in: dict[str, set[str]],
+    adj_out: dict[str, set[str]],
+    initial_order: dict[int, list[str]],
+    sweeps: int = 4,
+) -> dict[int, list[str]]:
+    """EDA Sugiyama 重心法交叉最小化（前向 + 后向多轮扫描）。"""
+    layers = {r: list(ids) for r, ids in initial_order.items()}
+    sorted_ranks = sorted(layers)
+    if len(sorted_ranks) <= 1:
+        return layers
+    for _ in range(max(1, sweeps)):
+        # 前向扫描（按前驱平均位置排序）
+        for r in sorted_ranks[1:]:
+            prev_pos = {nid: idx for idx, nid in enumerate(layers.get(r - 1, []))}
+            current = layers[r]
+
+            def _key_in(nid: str, cur: list[str] = current, ppos: dict[str, int] = prev_pos) -> tuple[float, int]:
+                preds = [ppos[p] for p in adj_in.get(nid, ()) if p in ppos]
+                if preds:
+                    return (sum(preds) / len(preds), cur.index(nid))
+                return (float(cur.index(nid)), cur.index(nid))
+            layers[r] = sorted(current, key=_key_in)
+        # 后向扫描（按后继平均位置排序）
+        for r in reversed(sorted_ranks[:-1]):
+            next_pos = {nid: idx for idx, nid in enumerate(layers.get(r + 1, []))}
+            current = layers[r]
+
+            def _key_out(nid: str, cur: list[str] = current, npos: dict[str, int] = next_pos) -> tuple[float, int]:
+                succs = [npos[s] for s in adj_out.get(nid, ()) if s in npos]
+                if succs:
+                    return (sum(succs) / len(succs), cur.index(nid))
+                return (float(cur.index(nid)), cur.index(nid))
+            layers[r] = sorted(current, key=_key_out)
+    return layers
+
+
+def auto_layout(
+    scene: Any,
+    *,
+    grid: float | None = None,
+    rank_step: float | None = None,
+    lane_step: float | None = None,
+    algorithm: str = "eda",
+) -> dict[str, Any]:
+    """确定性 EDA 自动布局（支持 circuit / signal / vector 全模式）。
+
+    采用分层拓扑排序（抗环）+ 重心法交叉最小化 + 居中对齐 + 网格合法化。
+    """
+    node_ids = sorted(scene.nodes)
+    if not node_ids:
+        return {"ok": True, "nodes": {}, "edges": {}, "grid": GRID, "rot_step": ROT_STEP, "algorithm": algorithm}
+    g = max(5.0, float(grid if grid is not None else GRID))
+    r_step = max(g * 2.0, float(rank_step if rank_step is not None else RANK_STEP))
+    l_step = max(g * 2.0, float(lane_step if lane_step is not None else LANE_STEP))
+
     positions = _rank_map(scene)
+    adj_in: dict[str, set[str]] = {nid: set() for nid in node_ids}
+    adj_out: dict[str, set[str]] = {nid: set() for nid in node_ids}
+    for edge in scene.edges.values():
+        if not edge.enabled:
+            continue
+        if edge.source in adj_out and edge.target in adj_in and edge.source != edge.target:
+            adj_out[edge.source].add(edge.target)
+            adj_in[edge.target].add(edge.source)
+
+    ranks = {nid: positions[nid][0] for nid in node_ids}
+    layers: dict[int, list[str]] = {}
+    for nid in sorted(node_ids, key=lambda n: (positions[n][0], positions[n][1], n)):
+        layers.setdefault(ranks[nid], []).append(nid)
+
+    if algorithm == "eda":
+        layers = _eda_barycenter_order(ranks, adj_in, adj_out, layers, sweeps=4)
+
+    max_layer_len = max((len(ids) for ids in layers.values()), default=1)
     nodes: dict[str, dict[str, float]] = {}
-    for node_id, (rank, lane) in positions.items():
-        nodes[node_id] = {
-            "x": float(rank * RANK_STEP),
-            "y": float((lane - 1) * LANE_STEP),
-        }
+    for rank, ids in sorted(layers.items()):
+        # 居中对齐每层，缩短跨层连线总长度
+        y_offset = (max_layer_len - len(ids)) / 2.0
+        for idx, nid in enumerate(ids):
+            raw_x = float(rank * r_step)
+            raw_y = float((idx + y_offset - (max_layer_len - 1) / 2.0) * l_step)
+            nodes[nid] = {
+                "x": round(raw_x / g) * g,
+                "y": round(raw_y / g) * g,
+            }
+
     edges: dict[str, dict[str, Any]] = {}
     for edge in sorted(scene.edges.values(), key=lambda item: item.id):
         source = nodes.get(edge.source)
@@ -364,19 +441,19 @@ def auto_layout(scene: Any) -> dict[str, Any]:
             continue
         dx = target["x"] - source["x"]
         dy = target["y"] - source["y"]
-        # 自动布局优先水平/垂直（0/90），让密集图的符号保持正向、可读。
         rot = 0 if abs(dx) >= abs(dy) else 90
         edges[edge.id] = {
-            "x": round((source["x"] + target["x"]) / 2 / GRID) * GRID,
-            "y": round((source["y"] + target["y"]) / 2 / GRID) * GRID,
+            "x": round((source["x"] + target["x"]) / 2 / g) * g,
+            "y": round((source["y"] + target["y"]) / 2 / g) * g,
             "rot": rot,
         }
     return {
         "ok": True,
         "nodes": nodes,
         "edges": edges,
-        "grid": GRID,
+        "grid": g,
         "rot_step": ROT_STEP,
+        "algorithm": algorithm,
     }
 
 

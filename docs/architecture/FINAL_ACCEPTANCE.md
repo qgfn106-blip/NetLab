@@ -1,12 +1,12 @@
 # 最终架构验收（A01–A18 收敛）
 
-> 最后更新：2026-12-12
-> 验收基线：`main` e525e2a，应用版本 3.20.2。
+> 最后更新：2026-12-23
+> 验收基线：`main` 8b9c43c，应用版本 3.20.2。
 > 本文是本轮架构收敛的验收结论；架构事实见 [FINAL_ARCHITECTURE.md](FINAL_ARCHITECTURE.md)，自动门禁见 [AUTOMATED_CHECKS.md](AUTOMATED_CHECKS.md)。
 
 ## 1. 验收结论
 
-**A01–A18 本轮收敛任务验收：A04、A05 部分通过，其余通过。** 主要边界是 A04 后台线程多应用隔离、A05 执行路径迁移与 A09：插件运行在受信任的进程内，当前提供 manifest/内容摘要权限闸门、运行时审计守卫和进程级资源限制，但**不提供操作系统级强制隔离**；第三方不可信插件不应直接运行。
+**A01–A18 本轮收敛任务验收：A05 部分通过，其余通过。** 主要边界是 A05 执行路径迁移与 A09：插件运行在受信任的进程内，当前提供 manifest/内容摘要权限闸门、运行时审计守卫和进程级资源限制，但**不提供操作系统级强制隔离**；第三方不可信插件不应直接运行。
 
 核心结论：
 
@@ -24,7 +24,7 @@
 | A01 | Runtime 独立于 Scene 运行 | 通过 | `netlab/core/runtime/runtime.py`、`test_runtime_state_boundary.py` |
 | A02 | Model 不可变、可指纹、唯一实现 | 通过 | `netlab/core/model/model.py`、`test_three_layer_architecture.py` |
 | A03 | CompiledModel 为唯一静态编译产物 | 通过 | `netlab/core/compiler/compiled_model.py`、`test_three_layer_architecture.py` |
-| A04 | HTTP `create_app()` 工厂与每应用 AppContainer | 部分通过 | 请求内路由已按容器隔离；无请求上下文的 `ScopedService/ScopedFem` 仍回退最后初始化的默认容器，后台线程多应用隔离未完成。证据：`netlab/interfaces/http/app.py`、`netlab/interfaces/service_scope.py`、`test_http_app_factory.py`、`test_extension_transactions.py` |
+| A04 | HTTP `create_app()` 工厂与每应用 AppContainer | 通过 | 请求内路由与无请求上下文均按请求作用域隔离；无请求上下文时拒绝解析，不再回退最后初始化的默认容器。证据：`netlab/interfaces/http/app.py`、`netlab/interfaces/service_scope.py`、`test_http_app_factory.py`、`test_extension_transactions.py` |
 | A05 | Equation IR 成为 Signal/Circuit 默认执行路径 | 部分通过 | `netlab/core/compiler/equations/`、`netlab/core/compute/assembly.py`、`netlab/core/model/engine_registry.py`、`test_equation_ir_runtime.py`、`test_equation_circuit.py` |
 | A06 | ApplicationServices / 插件作用域隔离 | 通过 | `netlab/application/services/`、`test_application_services.py`、`test_plugin_scope_isolation.py` |
 | A07 | 插件管理器不再暴露生产私有字段 | 通过 | `PluginManager.lock_path`、`plugin_center/diagnostics.py` |
@@ -36,18 +36,18 @@
 | A13 | RuntimeSnapshot 版本/校验/异常恢复 | 通过 | `netlab/core/runtime/runtime.py`、`test_runtime_snapshot_resilience.py` |
 | A14 | 科学数值独立参考与对拍 | 通过 | `netlab/tests/test_scientific_validation.py`、`docs/validation/SCIENTIFIC_VALIDATION.md` |
 | A15 | 架构门禁新增 A8 动态导入检查 | 通过 | `tools/check_architecture.py`、`test_architecture_gate.py` |
-| A16 | 前端 10 条 E2E 全量通过 | 通过（2026-12-06 归档；本地产物已清理，本轮未重跑） | `frontend/e2e/` |
+| A16 | 前端 10 条 E2E 全量通过 | 通过（2026-12-23 本轮重跑 10/10 flows） | `frontend/e2e/`、`reports/e2e/` |
 | A17 | Windows x64 PyInstaller + Inno Setup 安装器 | 通过 | `netlab.spec`、`tools/packaging/netlab.iss`、GitHub Release 资产 `NetLab-Setup-3.20.2-win-x64.exe` |
 | A18 | GitHub Release 自动构建与发布 | 通过 | `.github/workflows/release.yml`、`docs/release/RELEASE_NOTES_v3.20.2.md` |
 
 ## 3. 关键测试证据
 
 - `python tools/check_architecture.py`：A1=0、A2 Python total=0/new=0、A2 TS=0、A3=0、A6=[]、A7=[]、A8=0。
-- `python -m pytest netlab/tests/test_scientific_validation.py -q`：19 passed（参数化 3 档）。
-- `python -m pytest netlab/tests/test_http_app_factory.py netlab/tests/test_help_search.py netlab/tests/test_netlab.py netlab/tests/test_plotkit_frontend_auth.py netlab/tests/test_application_services.py -q`：63 passed。
-- 插件测试组（`test_plugin_*.py`）：82 passed。
+- `python -m pytest netlab/tests/test_scientific_validation.py -q`：23 passed（参数化 3 档）。
+- `python -m pytest netlab/tests/test_http_app_factory.py netlab/tests/test_help_search.py netlab/tests/test_netlab.py netlab/tests/test_plotkit_frontend_auth.py netlab/tests/test_application_services.py -q`：65 passed。
+- 插件测试组（`test_plugin_*.py`）：84 passed。
 - 项目/快照测试组（`test_project_*.py`、`test_runtime_snapshot*.py`）：87 passed。
-- 前端：`node --test tests/*.test.mjs` 99/99（本轮通过）；`npm run e2e` 10/10 flows（2026-12-06 归档，本轮未重跑）。
+- 前端：`node --test tests/*.test.mjs` 121/121（本轮通过）；`npm run e2e` 10/10 flows（2026-12-23 本轮重跑，产物 `reports/e2e/`）。
 - Windows 发布资产：安装器 `NetLab-Setup-3.20.2-win-x64.exe` 51,790,271 bytes（SHA-256 `fd74446a5b1bef9097bde52cf39b0f1ccb60e65ef8ffa336c86b08f167812e0b`），免安装包 `NetLab-3.20.2-win-x64-portable.zip` 75,981,516 bytes；下载后静默安装、`--selftest` 与卸载 smoke 均通过。以上为 GitHub Release 资产；本地 `dist/installer` 可能是旧构建，校验以 Release 资产为准。
 
 ## 4. 保留边界与后续建议

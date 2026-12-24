@@ -1,4 +1,4 @@
-import { api, plotkitFrameUrl } from "./net.js";
+import { plotkitFrameUrl } from "./net.js";
 import { clampFloatWindow, placeFloatWindow, raiseFloatWindow } from "./float.js";
 import { $ } from "./dom.js";
 import { state } from "./state.js";
@@ -99,86 +99,13 @@ function closePlotkit() {
   win.classList.remove("minimized", "maximized");
   state.plotkitGeo = null;
 }
-let vscodeStarting = null;
-async function ensureVscodeFrame() {
-  const frame = $("#vscodeFrame");
-  if (!frame) return null;
-  if (frame.dataset.ready === "1") return frame;
-  if (vscodeStarting) return vscodeStarting;
-  const status = $("#vscodeStatus");
-  if (status) {
-    status.hidden = false;
-    status.textContent = "\u6B63\u5728\u542F\u52A8 VS Code Server\u2026";
-  }
-  vscodeStarting = (async () => {
-    try {
-      const info = await api("/api/vscode/status?start=1", { timeoutMs: 6e4 });
-      if (!info || !info.url) {
-        throw new Error(info && info.error || "VS Code Server \u4E0D\u53EF\u7528");
-      }
-      frame.src = info.url;
-      frame.dataset.ready = "1";
-      if (status) status.hidden = true;
-      try {
-        localStorage.setItem("netlab.vscode.used", "1");
-      } catch (e) {
-      }
-      return frame;
-    } catch (error) {
-      if (status) {
-        status.hidden = false;
-        status.textContent = `VS Code \u542F\u52A8\u5931\u8D25\uFF1A${error.message}`;
-      }
-      toast(`VS Code \u542F\u52A8\u5931\u8D25\uFF1A${error.message}`, "warn", 5e3);
-      return null;
-    } finally {
-      vscodeStarting = null;
-    }
-  })();
-  return vscodeStarting;
-}
-async function openVscode() {
-  const win = $("#vscodeWin");
-  if (!win) return;
-  win.hidden = false;
-  win.classList.remove("minimized");
-  placeFloatWindow(win, "vscodeGeo");
-  raiseFloatWindow(win);
-  await ensureVscodeFrame();
-}
-function closeVscode() {
-  const win = $("#vscodeWin");
-  if (!win) return;
-  win.hidden = true;
-  win.classList.remove("minimized", "maximized");
-  state.vscodeGeo = null;
-}
-function vscodeWasUsed() {
-  try {
-    return localStorage.getItem("netlab.vscode.used") === "1";
-  } catch (e) {
-    return false;
-  }
-}
-function maybePrewarmVscode() {
-  if (!vscodeWasUsed()) return;
-  setTimeout(() => {
-    void ensureVscodeFrame();
-  }, 2500);
-}
 export {
   closePlotkit,
-  closeVscode,
   ensurePlotkitFrame,
-  ensureVscodeFrame,
   layoutPlotkitWindow,
-  maybePrewarmVscode,
   openPlotkit,
-  openVscode,
   placePlotkit,
   plotkitReady,
   setPlotkitFrameActions,
-  togglePlotkitDock,
-  vscodeStarting,
-  vscodeWasUsed
+  togglePlotkitDock
 };

@@ -434,6 +434,7 @@ export async function autosaveProject() {
         if (path) state.project.autosavedAt = Date.now();
       } else {
         localStorage.setItem(AUTOSAVE_KEY, JSON.stringify({ at: Date.now(), text }));
+        appendLocalAutosaveHistory(text, state.project.name || '自动备份');
         state.project.autosavedAt = Date.now();
       }
       updateProjectPanel();
@@ -520,4 +521,155 @@ export function applyNumericProjectUi(uiSettings: Record<string, unknown>): void
   void jsonRequest('/api/numeric-precision', 'POST', { mode: resolved.numericPrecision }).catch(() => {});
   const paint = (window as any).__paintNumeric;
   if (typeof paint === 'function') paint();
+}
+
+export const AUTOSAVE_HISTORY_KEY = 'netlab.autosave.history.v1';
+
+export interface BackupEntry {
+  id: string;
+  source: 'workspace' | 'local';
+  name: string;
+  created: string;
+  size: number;
+}
+
+function readLocalHistory(): Array<{ id: string; at: number; name: string; text: string }> {
+  try {
+    const raw = localStorage.getItem(AUTOSAVE_HISTORY_KEY);
+    const parsed = raw ? JSON.parse(raw) : [];
+    return Array.isArray(parsed) ? parsed : [];
+  } catch (error) {
+    return [];
+  }
+}
+
+function writeLocalHistory(items: Array<{ id: string; at: number; name: string; text: string }>): void {
+  const maxKeep = Math.max(1, Math.min(200, Number(state.project.autosaveKeepRecent || 10)));
+  const trimmed = items.slice(0, maxKeep);
+  try {
+    localStorage.setItem(AUTOSAVE_HISTORY_KEY, JSON.stringify(trimmed));
+  } catch (error) {
+    // 空间不足时逐步裁减旧快照，保留最新可用备份
+    let reduced = trimmed.slice();
+    while (reduced.length > 1) {
+      reduced.pop();
+      try {
+        localStorage.setItem(AUTOSAVE_HISTORY_KEY, JSON.stringify(reduced));
+        break;
+      } catch (_err) {
+        // continue trimming
+      }
+    }
+  }
+}
+
+export function appendLocalAutosaveHistory(text: string, label = '自动备份'): void {
+  const now = Date.now();
+  const id = `local-${now}-${Math.random().toString(36).slice(2, 6)}`;
+  const items = readLocalHistory();
+  items.unshift({ id, at: now, name: label, text });
+  writeLocalHistory(items);
+}
+
+export async function listAutosaveBackups(): Promise<BackupEntry[]> {
+  if (state.project.path) {
+    try {
+      const response = await jsonRequest(`/api/workspace/snapshots?path=${encodeURIComponent(state.project.path)}`, 'GET');
+      const snaps = Array.isArray(response?.snapshots) ? response.snapshots : [];
+      return snaps.map((s: Record<string, unknown>) => ({
+        id: String(s.name || ''),
+        source: 'workspace' as const,
+        name: String(s.name || ''),
+        created: String(s.created || ''),
+        size: Number(s.size || 0),
+      }));
+    } catch (error) {
+      console.warn('list workspace snapshots failed', error);
+    }
+  }
+  return readLocalHistory().map((item) => ({
+    id: item.id,
+    source: 'local' as const,
+    name: item.name || '本地自动备份',
+    created: new Date(item.at).toISOString(),
+    size: item.text ? item.text.length : 0,
+  }));
+}
+
+export async function createManualBackup(label = '手动备份'): Promise<boolean> {
+  try {
+    if (state.project.path) {
+      const response = await jsonRequest('/api/workspace/snapshot', 'POST', {
+        path: state.project.path,
+        name: label,
+      });
+      if (response && response.saved) {
+        state.project.autosavedAt = Date.now();
+        updateProjectPanel();
+        toast('已创建工程历史备份', 'ok', 2200);
+        return true;
+      }
+    }
+    const project = await buildProjectPayload();
+    if (!project) return false;
+    const text = JSON.stringify(project);
+    appendLocalAutosaveHistory(text, label);
+    localStorage.setItem(AUTOSAVE_KEY, JSON.stringify({ at: Date.now(), text }));
+    state.project.autosavedAt = Date.now();
+    updateProjectPanel();
+    toast('已创建本地历史备份', 'ok', 2200);
+    return true;
+  } catch (error) {
+    toast(`创建备份失败：${(error as Error).message}`, 'warn', 3200);
+    return false;
+  }
+}
+
+export async function restoreAutosaveBackup(entry: BackupEntry): Promise<boolean> {
+  const confirmed = await projectConfirmModal(
+    '恢复历史备份？',
+    `确定从 ${entry.name}（${entry.created.replace('T', ' ').slice(0, 19)}）恢复吗？当前未保存修改将被替换。`,
+    '立即恢复',
+    false,
+  );
+  if (!confirmed) return false;
+  try {
+    if (entry.source === 'workspace' && state.project.path) {
+      const response = await jsonRequest('/api/workspace/restore', 'POST', {
+        path: state.project.path,
+        snapshot: entry.id,
+      });
+      if (response) {
+        toast(`已从历史快照恢复：${entry.name}`, 'ok', 2600);
+        return true;
+      }
+    }
+    const found = readLocalHistory().find((item) => item.id === entry.id);
+    if (!found) {
+      toast('未找到该本地备份', 'warn', 2600);
+      return false;
+    }
+    return importProjectText(found.text, state.project.path || '');
+  } catch (error) {
+    toast(`恢复备份失败：${(error as Error).message}`, 'error', 3600);
+    return false;
+  }
+}
+
+export async function deleteAutosaveBackup(entry: BackupEntry): Promise<boolean> {
+  try {
+    if (entry.source === 'workspace' && state.project.path) {
+      await jsonRequest('/api/workspace/snapshot/delete', 'POST', {
+        path: state.project.path,
+        snapshot: entry.id,
+      });
+      return true;
+    }
+    const next = readLocalHistory().filter((item) => item.id !== entry.id);
+    writeLocalHistory(next);
+    return true;
+  } catch (error) {
+    toast(`删除备份失败：${(error as Error).message}`, 'warn', 3000);
+    return false;
+  }
 }

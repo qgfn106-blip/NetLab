@@ -1,6 +1,6 @@
 import { gbSymbolSpec } from './gb_symbols.js';
 import { orthogonalPoints } from './wire_route.js';
-import { FALLBACK_SYMBOLS, SVG_NS, escapeXml, isOnGrid } from './schematic_studio_core.js';
+import { FALLBACK_SYMBOLS, SVG_NS, escapeXml, isOnGrid, lookupSymbolDef, gridPinScale } from './schematic_studio_core.js';
 import type { LayerId, StudioTool, Pt, StudioDevice, StudioDoc, StudioWire, StudioText, StudioJunction, StudioPin } from './schematic_studio_core.js';
 
 export type StudioRenderDragState =
@@ -9,7 +9,8 @@ export type StudioRenderDragState =
   | { kind: 'text'; textId: string; offsetX: number; offsetY: number }
   | { kind: 'segment'; wireId: string; segIndex: number; horiz: boolean }
   | { kind: 'pan'; startClientX: number; startClientY: number; startPanX: number; startPanY: number }
-  | { kind: 'wire-draw'; fromNodeId: string; fromPin: string; startPt: { x: number; y: number }; currentPt: { x: number; y: number }; hoverTarget: { nodeId: string; pin: string; pt: { x: number; y: number } } | null };
+  | { kind: 'wire-draw'; fromNodeId: string; fromPin: string; startPt: { x: number; y: number }; currentPt: { x: number; y: number }; hoverTarget: { nodeId: string; pin: string; pt: { x: number; y: number }; wireId?: string } | null }
+  | { kind: 'marquee'; startPt: Pt; currentPt: Pt };
 
 export interface StudioRenderContext {
   doc: StudioDoc;
@@ -59,13 +60,17 @@ export function createStudioRenderKit(ctx: StudioRenderContext) {
         }
         return '';
       }).join('');
-    } else if (FALLBACK_SYMBOLS[dev.kind]) {
-      inner = FALLBACK_SYMBOLS[dev.kind].svg;
     } else {
-      inner = '<rect x="-18" y="-12" width="36" height="24" fill="none" stroke="currentColor" stroke-width="1.6"/>';
+      const sym = lookupSymbolDef(dev.kind);
+      if (sym) {
+        inner = sym.svg;
+      } else {
+        inner = '<rect x="-18" y="-12" width="36" height="24" fill="none" stroke="currentColor" stroke-width="1.6"/>';
+      }
     }
     // 严格先 mirror 后 rotate，与 Canvas 和后端统一
-    return `<g transform="translate(${dev.x},${dev.y}) rotate(${dev.rotation}) scale(${fx},${-fy})">${inner}</g>`;
+    const gScale = gridPinScale(doc.grid);
+    return `<g transform="translate(${dev.x},${dev.y}) rotate(${dev.rotation}) scale(${fx * gScale},${-fy * gScale})">${inner}</g>`;
   };
 
   const buildGridMarkup = (): string => {
@@ -148,6 +153,13 @@ export function createStudioRenderKit(ctx: StudioRenderContext) {
           parts.push(`<circle data-junction-id="${jn.id}" cx="${jn.x}" cy="${jn.y}" r="4.5" fill="${fill}" stroke="${stroke}" stroke-width="1.8" style="cursor:move"><title>${escapeXml(jn.name)} (${jn.x},${jn.y})</title></circle>`);
         }
       }
+    }
+    if (includeInteractive && ctx.dragState?.kind === 'marquee') {
+      const mx = Math.min(ctx.dragState.startPt.x, ctx.dragState.currentPt.x);
+      const my = Math.min(ctx.dragState.startPt.y, ctx.dragState.currentPt.y);
+      const mw = Math.abs(ctx.dragState.currentPt.x - ctx.dragState.startPt.x);
+      const mh = Math.abs(ctx.dragState.currentPt.y - ctx.dragState.startPt.y);
+      parts.push(`<rect x="${mx}" y="${my}" width="${mw}" height="${mh}" fill="rgba(30,90,168,0.12)" stroke="#1e5aa8" stroke-width="1.2" stroke-dasharray="4 3" pointer-events="none"/>`);
     }
     if (includeInteractive && ctx.dragState?.kind === 'wire-draw') {
       const pts = orthogonalPoints(ctx.dragState.startPt, ctx.dragState.currentPt);

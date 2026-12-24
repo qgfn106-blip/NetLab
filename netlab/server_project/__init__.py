@@ -38,9 +38,8 @@ _last_project_library: str | None = None
 
 
 def init(*, service: Any, fem: Any) -> None:
-    """把当前应用的服务/FEM 绑定为解析器默认值（每应用调用一次，不覆盖模块单例）。"""
-    _service.bind_default(service)
-    _fem.bind_default(fem)
+    """兼容旧调用：服务/FEM 只经请求作用域解析，不再写入模块级默认值。"""
+    return None
 
 
 def _resolved_fem() -> Any:

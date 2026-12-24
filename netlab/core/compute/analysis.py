@@ -3,6 +3,7 @@ analysis_metrics / analysis_transfer / analysis_envelopes / analysis_loop。
 """
 from __future__ import annotations
 
+import contextvars
 import threading
 import time
 from typing import Any, Callable
@@ -54,7 +55,8 @@ def run_with_timeout(
         except BaseException as exc:  # noqa: BLE001 - 原样抛回
             box["error"] = exc
 
-    thread = threading.Thread(target=target, daemon=True)
+    context = contextvars.copy_context()
+    thread = threading.Thread(target=context.run, args=(target,), daemon=True)
     thread.start()
     thread.join(seconds)
     if thread.is_alive():
